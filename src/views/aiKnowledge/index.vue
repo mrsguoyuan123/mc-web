@@ -20,7 +20,7 @@ const tabs = [
   { name: 'document', label: '文档知识', icon: 'Document' },
   { name: 'unresolved', label: '未解决问题', icon: 'QuestionFilled' },
   { name: 'search', label: '检索测试', icon: 'Search' },
-  { name: 'train', label: '训练与发布', icon: 'Promotion' }
+  // { name: 'train', label: '训练与发布', icon: 'Promotion' }
 ]
 
 const fetchBadge = async () => {
@@ -56,15 +56,18 @@ onMounted(() => {
       <el-tab-pane v-for="tab in tabs" :key="tab.name" :name="tab.name">
         <template #label>
           <span class="tab-label">
-            <el-icon><component :is="tab.icon" /></el-icon>
+           <span>
+             <el-icon><component :is="tab.icon" /></el-icon>
             {{ tab.label }}
-            <el-badge
+           </span>
+           <el-badge
               v-if="tab.name === 'unresolved' && pendingCount > 0"
-              :value="pendingCount"
+             :value="pendingCount > 99 ? '99+' : pendingCount"
               class="tab-badge"
               type="danger"
             />
           </span>
+         
         </template>
       </el-tab-pane>
     </el-tabs>
@@ -89,11 +92,7 @@ onMounted(() => {
   color: #1f2937;
 }
 
-.page-header h1 {
-  margin: 0;
-  font-size: 24px;
-  font-weight: 700;
-}
+
 
 .page-header p {
   margin: 8px 0 0;
@@ -109,14 +108,22 @@ onMounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 14px;
+  font-size: 13px;
+      position: relative;
 }
-
+.el-tabs__item{
+  padding: 0 15px;
+}
 .tab-badge {
   margin-left: 4px;
+  position: absolute;
+    right: 0;
 }
 
 :deep(.tab-badge .el-badge__content) {
   transform: translateY(-2px) translateX(100%);
+}
+.el-tabs__item{
+  padding:0 10px !important;
 }
 </style>

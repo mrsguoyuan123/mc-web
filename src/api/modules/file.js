@@ -63,3 +63,14 @@ export default {
   uploadFiles,
   getLocalFile
 }
+
+/* ===== merge3 ===== */
+// POST /files/uploads · 批量上传（其他指标5附件等；需登录） [multipart/form-data，data 传 FormData]
+export function createFilesUploads(data) {
+  return http.post('/files/uploads', data)
+}
+
+// GET /files/{dir}/{filename} · 本地存储读取（开发用；匿名可访问）
+export function getFilesBydirByfilenameById(dir, filename) {
+  return http.get(`/files/${encodeURIComponent(String(dir))}/${encodeURIComponent(String(filename))}`)
+}

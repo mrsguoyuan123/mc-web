@@ -93,3 +93,24 @@ export default {
   getRiskAlertSummary,
   updateRiskAlertById
 }
+
+/* ===== merge3 ===== */
+// GET /risk-alerts · 风险提示列表（PC客服核心模块）
+export function getRiskAlerts(params = {}) {
+  return http.get('/risk-alerts', params)
+}
+
+// POST /risk-alerts · 手动上报风险（兜底）
+export function createRiskAlerts(data) {
+  return http.post('/risk-alerts', data)
+}
+
+// GET /risk-alerts/summary · 风险统计（未处理/高中低）
+export function getRiskAlertsSummary() {
+  return http.get('/risk-alerts/summary')
+}
+
+// PUT /risk-alerts/{id} · 处理/关闭风险提示
+export function updateRiskAlertsById(id, data) {
+  return http.put(`/risk-alerts/${encodeURIComponent(String(id))}`, data)
+}

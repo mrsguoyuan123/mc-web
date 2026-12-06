@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 客服共享知识库模块接口（api/swagger.json 中 tag = kb 的全部接口，共 24 个）
  *
  * 基于 ../frontApikit.js 的 http 封装：
@@ -56,14 +56,12 @@ export function testKbSearch(data) {
 }
 
 /**
- * 近 N 天命中趋势（G1 占位：后端暂无端点，上线后路径以后端为准）
- * 期望返回 [{ date, hit, miss }]；接口缺失时调用方按空态 + 「接口未提供」处理
- * @param {Object} [params]
- * @param {number} [params.days=7] 统计天数
- * @returns {Promise<Array<Object>>}
+ * 知识库近七天命中趋势（GET /kb/hit-trend，无入参）
+ * 北京时间含今天共七天，按日期升序、空日补零
+ * @returns {Promise<Array<Object>>} KbHitDay 数组：[{ date, day, hit, miss }]
  */
-export function getKbHitTrend(params = {}) {
-  return http.get('/kb/hit-trend', params)
+export function getKbHitTrend() {
+  return http.get('/kb/hit-trend')
 }
 
 /**
@@ -419,4 +417,100 @@ export default {
   getKbTrainJobById,
   publishKbVersionById,
   rollbackKbVersion
+}
+
+/* ===== merge3 ===== */
+// GET /kb/documents · 知识库文档分页
+export function getKbDocuments(params = {}) {
+  return http.get('/kb/documents', params)
+}
+
+// POST /kb/documents · 上传知识库文档（解析占位） [multipart/form-data，data 传 FormData]
+export function createKbDocuments(data) {
+  return http.post('/kb/documents', data)
+}
+
+// DELETE /kb/documents/{id} · 删除知识库文档
+export function deleteKbDocumentsById(id) {
+  return http.delete(`/kb/documents/${encodeURIComponent(String(id))}`)
+}
+
+// GET /kb/documents/{id}/chunks · 文档分块
+export function getKbDocumentsChunksById(id, params = {}) {
+  return http.get(`/kb/documents/${encodeURIComponent(String(id))}/chunks`, params)
+}
+
+// POST /kb/documents/{id}/reparse · 重新解析文档（占位）
+export function reparseKbDocumentsById(id) {
+  return http.post(`/kb/documents/${encodeURIComponent(String(id))}/reparse`)
+}
+
+// GET /kb/entries · 知识库问答列表（客服共享）
+export function getKbEntries(params = {}) {
+  return http.get('/kb/entries', params)
+}
+
+// POST /kb/entries · 新增知识条目（管理员或客服）
+export function createKbEntries(data) {
+  return http.post('/kb/entries', data)
+}
+
+// DELETE /kb/entries/batch · 批量删除问答
+export function deleteKbEntriesBatch(data) {
+  return http.delete('/kb/entries/batch', data)
+}
+
+// PUT /kb/entries/batch-status · 批量发布/转草稿
+export function updateKbEntriesBatchStatus(data) {
+  return http.put('/kb/entries/batch-status', data)
+}
+
+// POST /kb/entries/import-csv · 批量导入知识库 CSV 问答 [multipart/form-data，data 传 FormData]
+export function createKbEntriesImportCsv(data) {
+  return http.post('/kb/entries/import-csv', data)
+}
+
+// GET /kb/entries/import-template · 下载知识库 CSV 导入模板
+export function getKbEntriesImportTemplate() {
+  return http.get('/kb/entries/import-template')
+}
+
+// DELETE /kb/entries/{id} · 删除知识条目（人工客服）
+export function deleteKbEntriesById(id) {
+  return http.delete(`/kb/entries/${encodeURIComponent(String(id))}`)
+}
+
+// PUT /kb/entries/{id} · 修改知识条目（管理员或客服）
+export function updateKbEntriesById(id, data) {
+  return http.put(`/kb/entries/${encodeURIComponent(String(id))}`, data)
+}
+
+// PUT /kb/entries/{id}/status · 启用/停用（人工客服）
+export function updateKbEntriesStatusById(id, data) {
+  return http.put(`/kb/entries/${encodeURIComponent(String(id))}/status`, data)
+}
+
+// POST /kb/rollback · 回滚版本（占位）
+export function rollbackKb(data) {
+  return http.post('/kb/rollback', data)
+}
+
+// POST /kb/train · 训练（占位）
+export function trainKb() {
+  return http.post('/kb/train')
+}
+
+// GET /kb/train/{jobId} · 训练任务
+export function getKbTrainByjobIdById(jobId) {
+  return http.get(`/kb/train/${encodeURIComponent(String(jobId))}`)
+}
+
+// GET /kb/unresolved · 未解决问题分页
+export function getKbUnresolved(params = {}) {
+  return http.get('/kb/unresolved', params)
+}
+
+// POST /kb/versions/{id}/publish · 发布版本（占位）
+export function publishKbVersionsById(id) {
+  return http.post(`/kb/versions/${encodeURIComponent(String(id))}/publish`)
 }

@@ -8,15 +8,27 @@ import {
   deleteKbEntryById,
   deleteKbEntryBatch,
   updateKbEntryBatchStatus,
-  importKbEntries
+  importKbEntries,
+  getDictDepartments
 } from '../../../api/index.js'
-import { MISSING_TEXT, isMissing, safeParseJson, toPage } from '@/utils/index.js'
+import { isMissing, safeParseJson, toPage } from '@/utils/index.js'
 
-// 科室下拉（静态字典；后端暂无科室筛选端点，G3）
-const departments = [
-  '产科', '妇科', '儿科', '内科', '外科', '骨科', '皮肤科', '眼科',
-  '耳鼻喉科', '口腔科', '心理科', '营养科', '中医科', '康复科', '急诊科', '全科'
-]
+// 科室下拉：GET /dict/departments，取科室名称去重后作为选项（问答保存的是科室名）
+const departments = ref([])
+const departmentLoading = ref(false)
+
+const fetchDepartments = async () => {
+  departmentLoading.value = true
+  try {
+    const res = await getDictDepartments()
+    const list = Array.isArray(res) ? res : (res?.list || [])
+    departments.value = [...new Set(list.map((item) => item?.name).filter(Boolean))]
+  } catch {
+    departments.value = []
+  } finally {
+    departmentLoading.value = false
+  }
+}
 
 const loading = ref(false)
 const tableData = ref([])
@@ -28,12 +40,19 @@ const selectedRows = ref([])
 // 输入态与应用态分离：回车/清空才发查询（G3：禁止前端本地过滤，会破坏分页）
 const keyword = ref('')
 const appliedKeyword = ref('')
+// 科室/状态筛选：选中即应用；参数名与 KbEntry 字段保持一致，后端未识别时会忽略
+const filterDepartment = ref('')
+const filterPublishStatus = ref('')
+const appliedDepartment = ref('')
+const appliedPublishStatus = ref('')
 
 const fetchList = async () => {
   loading.value = true
   try {
     const res = await getKbEntryPage({
       keyword: appliedKeyword.value || undefined,
+      department: appliedDepartment.value || undefined,
+      publishStatus: appliedPublishStatus.value || undefined,
       page: page.value,
       pageSize: pageSize.value
     })
@@ -51,6 +70,8 @@ const fetchList = async () => {
 
 const handleSearch = () => {
   appliedKeyword.value = keyword.value.trim()
+  appliedDepartment.value = filterDepartment.value
+  appliedPublishStatus.value = filterPublishStatus.value
   page.value = 1
   fetchList()
 }
@@ -216,7 +237,7 @@ const handleDelete = (row) => {
     }
   )
     .then(() => removeIds([String(row.id)]))
-    .catch(() => {})
+    .catch(() => { })
 }
 
 const handleBatchDelete = () => {
@@ -233,7 +254,7 @@ const handleBatchDelete = () => {
     }
   )
     .then(() => removeIds(ids))
-    .catch(() => {})
+    .catch(() => { })
 }
 
 // 批量发布 / 转草稿（语义待联调：先按 publishStatus 字符串透传）
@@ -254,7 +275,7 @@ const downloadTemplate = () => {
   const header = '科室,标准问,相似问,标准答案,标签,状态'
   const sample = '产科,怀孕初期应该注意什么？,孕早期注意事项、早孕注意什么,补充叶酸并定期产检。,孕早期,草稿'
   // BOM 保证 Excel 打开中文不乱码
-  const blob = new Blob([`﻿${header}\n${sample}\n`], { type: 'text/csv;charset=utf-8' })
+  const blob = new Blob([`${header}\n${sample}\n`], { type: 'text/csv;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
@@ -356,6 +377,7 @@ const handleImportFile = async (fileObj) => {
 
 onMounted(() => {
   fetchList()
+  fetchDepartments()
 })
 
 defineExpose({ refresh: fetchList })
@@ -365,50 +387,53 @@ defineExpose({ refresh: fetchList })
   <div class="entry-tab">
     <div class="panel toolbar-card">
       <div class="toolbar-left">
-        <el-input
-          v-model="keyword"
-          class="search-input"
-          clearable
-          placeholder="搜索标准问、相似问、答案或标签"
-          @keyup.enter="handleSearch"
-          @clear="handleSearch"
-        >
+        <el-input v-model="keyword" class="search-input" clearable placeholder="搜索标准问、相似问、答案或标签"
+          @keyup.enter="handleSearch" @clear="handleSearch">
           <template #prefix>
-            <el-icon><Search /></el-icon>
+            <el-icon>
+              <Search />
+            </el-icon>
           </template>
         </el-input>
-        <el-tooltip content="后端待补筛选参数" placement="top">
-          <span class="disabled-select-wrap">
-            <el-select model-value="" disabled class="filter-select" placeholder="科室">
-              <el-option v-for="name in departments" :key="name" :label="name" :value="name" />
-            </el-select>
-          </span>
-        </el-tooltip>
-        <el-tooltip content="后端待补筛选参数" placement="top">
-          <span class="disabled-select-wrap">
-            <el-select model-value="" disabled class="filter-select" placeholder="状态">
-              <el-option label="草稿" value="DRAFT" />
-              <el-option label="已发布" value="PUBLISHED" />
-            </el-select>
-          </span>
-        </el-tooltip>
+        <el-select
+          v-model="filterDepartment"
+          class="filter-select"
+          clearable
+          filterable
+          :loading="departmentLoading"
+          placeholder="选择科室"
+          @change="handleSearch"
+        >
+          <el-option v-for="name in departments" :key="name" :label="name" :value="name" />
+        </el-select>
+        <el-select
+          v-model="filterPublishStatus"
+          class="filter-select"
+          clearable
+          placeholder="状态"
+          @change="handleSearch"
+        >
+          <el-option label="已发布" value="PUBLISHED" />
+          <el-option label="草稿" value="DRAFT" />
+        </el-select>
       </div>
       <div class="toolbar-right">
         <el-button @click="downloadTemplate">
-          <el-icon><Download /></el-icon>下载导入模板
+          <el-icon>
+            <Download />
+          </el-icon>下载导入模板
         </el-button>
-        <el-upload
-          class="import-upload"
-          accept=".csv"
-          :show-file-list="false"
-          :http-request="handleImportFile"
-        >
+        <el-upload class="import-upload" accept=".csv" :show-file-list="false" :http-request="handleImportFile">
           <el-button :loading="importing">
-            <el-icon><Upload /></el-icon>批量导入
+            <el-icon>
+              <Upload />
+            </el-icon>批量导入
           </el-button>
         </el-upload>
         <el-button type="primary" @click="openAdd">
-          <el-icon><Plus /></el-icon>新建问答
+          <el-icon>
+            <Plus />
+          </el-icon>新建问答
         </el-button>
       </div>
     </div>
@@ -421,39 +446,23 @@ defineExpose({ refresh: fetchList })
     </div>
 
     <div class="panel table-card">
-      <el-table
-        v-loading="loading"
-        :data="tableData"
-        stripe
-        table-layout="fixed"
-        @selection-change="handleSelectionChange"
-      >
+      <el-table v-loading="loading" :data="tableData" stripe table-layout="fixed"
+        @selection-change="handleSelectionChange">
         <el-table-column type="selection" width="48" fixed />
         <el-table-column label="科室" width="110">
           <template #default="{ row }">
-            <span v-if="isMissing(row.department)" class="missing">{{ MISSING_TEXT }}</span>
-            <span v-else>{{ row.department }}</span>
+            <span>{{ isMissing(row.department) ? '-' : row.department }}</span>
           </template>
         </el-table-column>
         <el-table-column label="标准问" prop="question" min-width="200" show-overflow-tooltip />
         <el-table-column label="相似问" min-width="180">
           <template #default="{ row }">
             <template v-if="similarTags(row).length">
-              <el-tag
-                v-for="tag in similarTags(row).slice(0, 2)"
-                :key="tag"
-                size="small"
-                effect="plain"
-                class="similar-tag"
-              >
+              <el-tag v-for="tag in similarTags(row).slice(0, 2)" :key="tag" size="small" effect="plain"
+                class="similar-tag">
                 {{ tag }}
               </el-tag>
-              <el-tag
-                v-if="similarTags(row).length > 2"
-                size="small"
-                type="info"
-                effect="plain"
-              >
+              <el-tag v-if="similarTags(row).length > 2" size="small" type="info" effect="plain">
                 +{{ similarTags(row).length - 2 }}
               </el-tag>
             </template>
@@ -466,13 +475,7 @@ defineExpose({ refresh: fetchList })
         </el-table-column>
         <el-table-column label="状态" width="150">
           <template #default="{ row }">
-            <el-tag
-              v-for="meta in statusMeta(row)"
-              :key="meta.label"
-              :type="meta.type"
-              size="small"
-              class="status-tag"
-            >
+            <el-tag v-for="meta in statusMeta(row)" :key="meta.label" :type="meta.type" size="small" class="status-tag">
               {{ meta.label }}
             </el-tag>
           </template>
@@ -489,30 +492,18 @@ defineExpose({ refresh: fetchList })
         </template>
       </el-table>
 
-      <el-pagination
-        class="list-pager"
-        background
-        :current-page="page"
-        :page-size="pageSize"
-        :page-sizes="[10, 20, 50, 100]"
-        :total="total"
-        layout="total, sizes, prev, pager, next"
-        @current-change="handlePageChange"
-        @size-change="handleSizeChange"
-      />
+      <el-pagination class="list-pager" background :current-page="page" :page-size="pageSize"
+        :page-sizes="[10, 20, 50, 100]" :total="total" layout="total, sizes, prev, pager, next"
+        @current-change="handlePageChange" @size-change="handleSizeChange" />
     </div>
 
     <!-- 新增 / 编辑弹窗 -->
-    <el-dialog
-      v-model="formVisible"
-      width="600px"
-      class="kb-dialog"
-      :title="isEdit ? '编辑问答' : '新增标准问答'"
-    >
+    <el-dialog v-model="formVisible" width="600px" class="kb-dialog" :title="isEdit ? '编辑问答' : '新增标准问答'">
       <p class="dialog-subtitle">标准问、相似问和标准答案将作为智能客服的训练数据。</p>
       <el-form ref="formRef" :model="form" :rules="rules" label-position="top">
         <el-form-item label="科室*">
-          <el-select v-model="form.department" class="full-control" clearable placeholder="选择科室">
+          <el-select v-model="form.department" class="full-control" clearable filterable :loading="departmentLoading"
+            placeholder="选择科室">
             <el-option v-for="name in departments" :key="name" :label="name" :value="name" />
           </el-select>
         </el-form-item>
@@ -548,22 +539,12 @@ defineExpose({ refresh: fetchList })
       <template v-if="current">
         <div class="detail-head">
           <span class="detail-id">#{{ String(current.id) }}</span>
-          <el-tag
-            v-for="meta in detailStatus"
-            :key="meta.label"
-            :type="meta.type"
-            size="small"
-          >
+          <span>{{ isMissing(current.department) ? '-' : current.department }}</span>
+
+          <el-tag v-for="meta in detailStatus" :key="meta.label" :type="meta.type" size="small">
             {{ meta.label }}
           </el-tag>
         </div>
-
-        <div class="detail-line">
-          <span class="detail-label">科室</span>
-          <span v-if="isMissing(current.department)" class="missing">{{ MISSING_TEXT }}</span>
-          <span v-else>{{ current.department }}</span>
-        </div>
-
         <div class="detail-block">
           <span class="detail-label">标准问</span>
           <div class="question-box">{{ current.question }}</div>
@@ -634,10 +615,6 @@ defineExpose({ refresh: fetchList })
   width: 300px;
 }
 
-.disabled-select-wrap {
-  display: inline-block;
-}
-
 .filter-select {
   width: 140px;
 }
@@ -664,10 +641,6 @@ defineExpose({ refresh: fetchList })
 .similar-tag,
 .status-tag {
   margin-right: 6px;
-}
-
-.missing {
-  color: #f56c6c;
 }
 
 .placeholder {

@@ -1,106 +1,120 @@
 <script setup>
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
+import { ElMessage } from 'element-plus'
+import { getMessageCenterRules, updateMessageCenterRulesById } from '../../../api/index.js'
 
-// 触发规则暂无后端接口（swagger 无 trigger-rule/红点规则端点），当前为只读内置规则，待接口就绪后接入
-const rules = ref([
-  {
-    key: 'exercise-unconfigured',
-    title: '运动方案未配置',
-    target: '用户详情/管理员与客服提醒',
-    roles: ['管理员', '客服'],
-    dot: true,
-    redirect: '运动分析配置',
-    enabled: true
-  },
-  {
-    key: 'medication-due',
-    title: '用药时间到',
-    target: '用户小程序端',
-    roles: ['用户'],
-    dot: true,
-    redirect: '用药提醒',
-    enabled: true
-  },
-  {
-    key: 'health-group-message',
-    title: '健康管理群新消息',
-    target: '用户消息Tab/首页入口',
-    roles: ['用户', '客服', '驻点', '医生'],
-    dot: true,
-    redirect: '健康管理群',
-    enabled: true
-  },
-  {
-    key: 'cs-to-doctor',
-    title: '客服给医生留言',
-    target: '医生小程序端',
-    roles: ['医生'],
-    dot: true,
-    redirect: '客服留言',
-    enabled: true
-  },
-  {
-    key: 'escort-booking-change',
-    title: '陪诊预约状态变化',
-    target: '用户/驻点小程序端',
-    roles: ['用户', '驻点'],
-    dot: true,
-    redirect: '陪诊服务',
-    enabled: true
-  },
-  {
-    key: 'health-data-abnormal',
-    title: '健康数据异常',
-    target: '健康管理团队成员',
-    roles: ['管理员', '客服', '医生'],
-    dot: true,
-    redirect: '健康数据详情',
-    enabled: false
+// 规则 rolesJson 为角色码 JSON 数组，字典把角色码转成中文展示
+const ROLE_META = {
+  ADMIN: '管理员',
+  PATIENT: '用户',
+  CS: '客服',
+  CAREGIVER: '驻点',
+  DOCTOR: '医生',
+  STAFF: '员工'
+}
+
+const parseJsonArray = (value) => {
+  if (!value) return []
+  if (Array.isArray(value)) return value
+  try {
+    const parsed = JSON.parse(value)
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
   }
-])
+}
+
+const roleText = (code) => ROLE_META[code] || code
+
+// 把 rolesJson 角色码数组转成中文文案（顿号连接），空数组回退 -
+const rolesText = (rule) => {
+  const codes = parseJsonArray(rule.rolesJson)
+  return codes.length ? codes.map(roleText).join('、') : '-'
+}
+
+const loading = ref(false)
+const rules = ref([])
+
+const fetchRules = async () => {
+  loading.value = true
+  try {
+    const res = await getMessageCenterRules()
+    rules.value = Array.isArray(res) ? res : (res?.list || [])
+  } catch (err) {
+    rules.value = []
+    ElMessage.error(err?.message || '触发规则加载失败')
+  } finally {
+    loading.value = false
+  }
+}
+
+// PUT 要求完整规则；scene/code 不可变，回填后仅 enabled 可能变化
+const buildPayload = (rule, enabled) => ({
+  name: rule.name,
+  scene: rule.scene,
+  code: rule.code,
+  rolesJson: rule.rolesJson || '[]',
+  redDot: rule.redDot,
+  jump: rule.jump,
+  enabled
+})
+
+const onEnabledChange = async (rule, value) => {
+  const previous = rule.enabled
+  rule.enabled = value
+  try {
+    await updateMessageCenterRulesById(String(rule.id), buildPayload(rule, value))
+    ElMessage.success(value ? '已启用' : '已停用')
+  } catch (err) {
+    rule.enabled = previous
+    ElMessage.error(err?.message || '状态更新失败')
+  }
+}
+
+onMounted(() => {
+  fetchRules()
+})
 </script>
 
 <template>
   <div>
-    <el-alert
-      class="rule-tip"
-      type="info"
-      :closable="false"
-      show-icon
-      title="触发规则暂无后端接口"
-      description="规则用于解释小程序为什么亮红点。当前为只读内置规则展示，待后端提供规则配置接口后再接入启停与持久化。"
-    />
-
-    <div class="rule-grid">
-      <div v-for="rule in rules" :key="rule.key" class="panel rule-card">
+    <div v-loading="loading" class="rule-grid">
+      <div v-for="rule in rules" :key="rule.id" class="panel rule-card">
         <div class="rule-head">
           <div class="rule-title">
             <el-icon class="rule-icon"><Bell /></el-icon>
-            {{ rule.title }}
+            <span>{{ rule.name }}</span>
           </div>
-          <el-switch :model-value="rule.enabled" disabled />
+          <el-switch :model-value="rule.enabled" @change="(value) => onEnabledChange(rule, value)" />
         </div>
         <div class="rule-target">{{ rule.target }}</div>
         <div class="rule-roles">
-          <el-tag v-for="role in rule.roles" :key="role" size="small" effect="plain" round>{{ role }}</el-tag>
+          <template v-if="parseJsonArray(rule.rolesJson).length">
+            <el-tag
+              v-for="role in parseJsonArray(rule.rolesJson)"
+              :key="role"
+              size="small"
+              effect="plain"
+              round
+            >{{ roleText(role) }}</el-tag>
+          </template>
+          <span v-else class="rule-empty">--</span>
         </div>
         <div class="rule-meta">
           <el-icon><ChatDotRound /></el-icon>
-          <span>{{ rule.dot ? '产生红点' : '不产生红点' }}</span>
+          <span>{{ rule.redDot ? '产生红点' : '不产生红点' }}</span>
           <el-icon class="status-icon"><Clock /></el-icon>
           <span>{{ rule.enabled ? '已启用' : '已停用' }}</span>
         </div>
-        <div class="rule-redirect">跳转：{{ rule.redirect }}</div>
+        <div class="rule-redirect">跳转：{{ rule.jump || '-' }}</div>
       </div>
     </div>
+    <el-empty v-if="!loading && !rules.length" description="暂无触发规则" :image-size="100" />
   </div>
 </template>
 
 <style scoped>
 
-.rule-tip {
-  margin-bottom: 18px;
-}
 .rule-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -135,6 +149,10 @@ const rules = ref([
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+.rule-empty {
+  font-size: 13px;
+  color: #9ca3af;
 }
 .rule-meta {
   margin-top: 12px;

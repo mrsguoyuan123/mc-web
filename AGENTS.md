@@ -10,7 +10,7 @@
 
 ## 写入方式
 - 新建或大改文件一律用 Write 整文件覆盖，不用 apply_patch 逐段追加。
-- 单个 .vue 超过 200 行就拆成父组件 + 子组件。
+
 
 ## 技术约束
 - Vue3 <script setup> + Element Plus，不使用 TypeScript。

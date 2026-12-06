@@ -4,7 +4,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Search, Refresh, Edit, Key, CopyDocument, Delete, Lock } from '@element-plus/icons-vue'
 import { getRolePage, updateRoleStatusById, deleteRoleById } from '../../api/index.js'
 import { MISSING_TEXT, isMissing, TERMINAL_TEXT, DATA_SCOPE_TEXT, formatTime } from '../../utils/index.js'
-import RoleEditDrawer from './components/RoleEditDrawer.vue'
+import  RoleEditDrawer  from './components/RoleEditDrawer.vue'
 
 // 筛选条件（服务端分页，参数透传）
 const query = reactive({
@@ -27,7 +27,8 @@ const buildParams = () => {
   const keyword = query.keyword.trim()
   if (keyword) params.keyword = keyword
   if (query.terminal) params.terminal = query.terminal
-  if (query.status !== '') params.status = Number(query.status)
+  // el-select 点清除叉时模型值变为 undefined，Number(undefined) 会产生 NaN，这里只接受 0/1
+  if (query.status === 0 || query.status === 1) params.status = Number(query.status)
   return params
 }
 
@@ -266,7 +267,7 @@ onBeforeUnmount(() => {
       </div>
 
       <el-table v-loading="loading" :data="tableData" stripe row-key="id" class="role-table">
-        <el-table-column label="角色名称" min-width="180">
+        <el-table-column label="角色名称" min-width="230">
           <template #default="{ row }">
             <div class="name-cell">
               <span class="role-name">{{ isMissing(row.name) ? MISSING_TEXT : row.name }}</span>
@@ -338,41 +339,27 @@ onBeforeUnmount(() => {
           </template>
         </el-table-column>
 
-        <el-table-column label="操作" width="300" fixed="right" label-class-name="operation-header-cell">
+        <el-table-column label="操作" width="320" fixed="right" label-class-name="operation-header-cell">
           <template #default="{ row }">
             <div class="op-cell">
               <el-button link type="primary" :icon="Edit" @click="openDrawer('edit', row)">编辑</el-button>
               <el-button link type="primary" :icon="Key" @click="openDrawer('edit', row, 'permission')">权限配置</el-button>
               <el-button link type="primary" :icon="CopyDocument" @click="openDrawer('copy', row)">复制</el-button>
               <el-switch
+              class="ml-10 mr-10"
                 :model-value="Number(row.status) === 1"
                 inline-prompt
-                active-text="启"
-                inactive-text="停"
+              
                 @change="toggleStatus(row)"
-              />
-              <el-tooltip
-                v-if="hasLinkedAccounts(row)"
-                content="存在关联账号"
-                placement="top"
-              >
-                <span class="delete-wrap">
-                  <el-button link type="danger" :icon="Delete" disabled>删除</el-button>
-                </span>
-              </el-tooltip>
-              <el-button
-                v-else-if="!isSystemRole(row)"
+              />             
+              <el-button               
                 link
                 type="danger"
                 :icon="Delete"
                 @click="handleDelete(row)"
               >删除</el-button>
-              <el-tooltip v-else content="系统内置角色不可删除" placement="top">
-                <span class="delete-wrap">
-                  <el-button link type="danger" :icon="Delete" disabled>删除</el-button>
-                </span>
-              </el-tooltip>
-              <span v-if="hasLinkedAccounts(row)" class="linked-tip">存在关联账号</span>
+              
+             
             </div>
           </template>
         </el-table-column>

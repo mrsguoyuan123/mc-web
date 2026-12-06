@@ -6,7 +6,7 @@ import {
   getCsPatientPhoneStatusById,
   startCsCallById
 } from '../../../api/index.js'
-import { MISSING_TEXT, formatTime, isMissing } from '../../../utils/index.js'
+import { MISSING_TEXT, fieldText, formatFieldText, formatTime, isMissing } from '../../../utils/index.js'
 import { avatarColor, maskPhone } from '../utils.js'
 import CsCallRecordForm from './CsCallRecordForm.vue'
 
@@ -169,7 +169,7 @@ const closeDrawer = () => emit('update:modelValue', false)
           <h3>虚拟电话</h3>
           <!-- 接口未提供：用户编号字段缺失，待后端补 patientCode -->
           <p class="header-sub">
-            当前关联：{{ isMissing(patient.name) ? MISSING_TEXT : patient.name }}
+            当前关联：{{ fieldText(patient.name) }}
             （{{ MISSING_TEXT }}）
           </p>
         </div>
@@ -181,10 +181,10 @@ const closeDrawer = () => emit('update:modelValue', false)
           {{ isMissing(patient.name) ? '?' : String(patient.name).slice(0, 1) }}
         </span>
         <strong class="dark-name">
-          {{ isMissing(patient.name) ? MISSING_TEXT : patient.name }}
+          {{ fieldText(patient.name) }}
         </strong>
         <p class="dark-sub">
-          {{ MISSING_TEXT }} · {{ isMissing(patient.phone) ? MISSING_TEXT : maskPhone(patient.phone) }}
+          {{ MISSING_TEXT }} · {{ formatFieldText(patient.phone, maskPhone) }}
         </p>
         <p class="dark-status">{{ STATUS_TEXT[callState] }}</p>
         <p class="dark-timer">{{ timerText }}</p>

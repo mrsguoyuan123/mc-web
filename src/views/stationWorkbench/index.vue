@@ -5,89 +5,69 @@ import {
   getCaregiverConversationPage,
   getCaregiverConversationStats
 } from '../../api/index.js'
+import {
+  getCaregiverConversationsDepartments,
+  getCaregiverConversationsHospitals
+} from '../../api/modules/caregiver.js'
 import { MISSING_TEXT, formatTime, isMissing, safeParseJson, toPage } from '@/utils/index.js'
 import ChatDetailDialog from './components/ChatDetailDialog.vue'
 
 /* ---------------- 数据范围（getCaregiverScope 返回 scopeJson 字符串，结构做容错解析） ---------------- */
 
-const scopeRaw = ref(null)
-const scopeLoading = ref(false)
-
-// 兼容多种可能结构：{ stationName, hospitalName, hospitals[], departments[] } / { hospitals:[{...}] }
+const scopeRaw = ref('')
+const hospitalOptions = ref([])
+const departmentOptions = ref([])
 const scopeModel = computed(() => {
   const raw = scopeRaw.value
-  if (raw && typeof raw === 'object' && !Array.isArray(raw)) return raw
-  const parsed = safeParseJson(raw, null)
-  return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
+  if (!raw) return {}
+  if (typeof raw === 'object') return raw || {}
+  try {
+    return JSON.parse(raw) || {}
+  } catch {
+    return {}
+  }
 })
 
-const stationName = computed(() => scopeModel.value.stationName || scopeModel.value.caregiverName || '')
+const scopeHospitalIds = computed(() =>
+  Array.isArray(scopeModel.value.hospitalIds) ? scopeModel.value.hospitalIds.map(String) : []
+)
+const scopeDepartmentIds = computed(() =>
+  Array.isArray(scopeModel.value.departmentIds) ? scopeModel.value.departmentIds.map(String) : []
+)
 
-// 医院列表：优先 hospitals 数组，其次单 hospital/hospitalName
-const hospitals = computed(() => {
-  const model = scopeModel.value
-  const list = Array.isArray(model.hospitals) ? model.hospitals : []
-  if (list.length) {
-    return list.map((item) =>
-      typeof item === 'string'
-        ? { id: '', name: item }
-        : {
-            id: item.hospitalId || item.id || '',
-            name: item.hospitalName || item.name || ''
-          }
-    )
-  }
-  const name = model.hospitalName || model.hospital
-  return name ? [{ id: model.hospitalId || '', name }] : []
+const hospitalMap = computed(() => {
+  const m = new Map()
+  hospitalOptions.value.forEach((h) => m.set(String(h.id), h.name))
+  return m
+})
+const departmentMap = computed(() => {
+  const m = new Map()
+  departmentOptions.value.forEach((d) => m.set(String(d.id), d.name))
+  return m
 })
 
-// 科室列表：优先 departments 数组（支持挂在医院对象下），其次单 department/departmentName
-const departments = computed(() => {
-  const model = scopeModel.value
-  let list = Array.isArray(model.departments) ? model.departments : []
-  if (!list.length && Array.isArray(model.hospitals)) {
-    list = model.hospitals.flatMap((hospital) =>
-      Array.isArray(hospital?.departments) ? hospital.departments : []
-    )
-  }
-  if (list.length) {
-    return list.map((item) =>
-      typeof item === 'string'
-        ? { id: '', name: item }
-        : {
-            id: item.departmentId || item.id || '',
-            name: item.departmentName || item.name || ''
-          }
-    )
-  }
-  const name = model.departmentName || model.department
-  return name ? [{ id: model.departmentId || '', name }] : []
-})
-
-// 范围条文案：驻点 · 医院 · 科室列表；科室为空时只显示到院名
 const scopeText = computed(() => {
-  const parts = []
-  if (!isMissing(stationName.value)) parts.push(stationName.value)
-  const hospitalText = hospitals.value.map((item) => item.name).filter((name) => !isMissing(name))
-  if (hospitalText.length) parts.push(hospitalText.join('、'))
-  const departmentText = departments.value
-    .map((item) => item.name)
-    .filter((name) => !isMissing(name))
-  if (departmentText.length) parts.push(departmentText.join('、'))
-  return parts.length ? parts.join(' · ') : MISSING_TEXT
+  const h = scopeHospitalIds.value.map((id) => hospitalMap.value.get(id) || id).join('、')
+  const d = scopeDepartmentIds.value.map((id) => departmentMap.value.get(id) || id).join('、')
+  if (!h && !d) return MISSING_TEXT
+  return [h, d].filter(Boolean).join(' · ')
 })
 
+const scopeLoading = ref(false)
 const fetchScope = async () => {
   scopeLoading.value = true
   try {
+    hospitalOptions.value = (await getCaregiverConversationsHospitals()) || []
+    departmentOptions.value = (await getCaregiverConversationsDepartments({})) || []
     const res = await getCaregiverScope()
-    scopeRaw.value = res?.scopeJson ?? res
+    scopeRaw.value = res?.scopeJson ?? ''
   } catch {
-    scopeRaw.value = null
+    scopeRaw.value = ''
   } finally {
     scopeLoading.value = false
   }
 }
+
 
 /* ---------------- 筛选与分页（M-G1：参数全部透传，禁止前端本地过滤） ---------------- */
 
@@ -133,13 +113,26 @@ const fetchList = async () => {
   }
 }
 
-/* ---------------- 三卡统计（M-G3：同筛选参数透传，副行固定标注当前筛选条件） ---------------- */
+async function fetchHospitalOptions() {
+  hospitalOptions.value = (await getCaregiverConversationsHospitals()) || []
+}
+
+async function fetchDepartmentOptions(hospitalId) {
+  departmentOptions.value = (await getCaregiverConversationsDepartments({ hospitalId })) || []
+}
+
+/* ---------------- 三卡统计（M-G3：同筛选参数透传） ---------------- */
 
 const stats = ref(null)
 
 const statsNumber = (key) => {
   const value = stats.value?.[key]
   return isMissing(value) ? MISSING_TEXT : Number(value).toLocaleString()
+}
+
+const statsSubText = (key, unit) => {
+  const value = stats.value?.[key]
+  return isMissing(value) ? MISSING_TEXT : `${statsNumber(key)} ${unit}`
 }
 
 const fetchStats = async () => {
@@ -155,7 +148,6 @@ const refreshAll = () => {
   fetchStats()
 }
 
-// 搜索框回车/失焦：提交输入态到应用态并回到第 1 页
 const handleSearch = () => {
   keywordApplied.value = keywordInput.value.trim()
   page.value = 1
@@ -165,6 +157,13 @@ const handleSearch = () => {
 const handleFilterChange = () => {
   page.value = 1
   refreshAll()
+}
+
+const handleHospitalChange = (hospitalId) => {
+  departmentOptions.value = []
+  filterDepartmentId.value = ''
+  fetchDepartmentOptions(hospitalId)
+  handleFilterChange()
 }
 
 const handlePageChange = (next) => {
@@ -213,7 +212,8 @@ const cardTags = (row) => {
   return list.slice(0, 3)
 }
 
-const cardTime = (row) => formatTime(row?.lastMessageTime || row?.lastMessageAt || row?.updateTime, true)
+const cardTime = (row) =>
+  formatTime(row?.lastMessageTime || row?.lastMessageAt || row?.updateTime, true)
 
 const messageCountText = (row) => {
   const count = row?.messageCount
@@ -221,11 +221,17 @@ const messageCountText = (row) => {
   return Number(count) === 0 ? '暂无消息' : `${Number(count)} 条消息`
 }
 
-const hospitalNameText = (row) =>
-  isMissing(row?.hospitalName) ? MISSING_TEXT : row.hospitalName
+const hospitalNameText = (row) => {
+  const id = row?.hospitalId
+  if (isMissing(id)) return MISSING_TEXT
+  return hospitalMap.value.get(String(id)) || String(id)
+}
 
-const departmentNameText = (row) =>
-  isMissing(row?.departmentName) ? MISSING_TEXT : row.departmentName
+const departmentNameText = (row) => {
+  const id = row?.departmentId
+  if (isMissing(id)) return MISSING_TEXT
+  return departmentMap.value.get(String(id)) || String(id)
+}
 
 const patientNoText = (row) => (isMissing(row?.patientNo) ? MISSING_TEXT : row.patientNo)
 
@@ -237,7 +243,12 @@ const currentConversation = ref(null)
 const openDetail = (row) => {
   // 先清空上次数据，避免闪现旧记录
   currentConversation.value = null
-  currentConversation.value = row
+  // 把列表按 id 解析出的医院、科室名带进弹窗，保证与列表显示一致
+  currentConversation.value = {
+    ...row,
+    hospitalName: hospitalNameText(row),
+    departmentName: departmentNameText(row)
+  }
   detailVisible.value = true
 }
 
@@ -278,33 +289,35 @@ onMounted(() => {
           </template>
         </el-input>
 
-        <el-select
-          v-model="filterDepartmentId"
-          class="filter-select"
-          placeholder="全部科室"
-          clearable
-          @change="handleFilterChange"
-        >
-          <el-option label="全部科室" value="" />
-          <el-option
-            v-for="item in departments"
-            :key="`dept-${item.id}-${item.name}`"
-            :label="item.name"
-            :value="String(item.id)"
-          />
-        </el-select>
+       
 
         <el-select
           v-model="filterHospitalId"
           class="filter-select"
           placeholder="全部医院"
           clearable
-          @change="handleFilterChange"
+          @change="handleHospitalChange"
         >
           <el-option label="全部医院" value="" />
           <el-option
-            v-for="item in hospitals"
-            :key="`hospital-${item.id}-${item.name}`"
+            v-for="item in hospitalOptions"
+            :key="`hospital-${String(item.id)}`"
+            :label="item.name"
+            :value="String(item.id)"
+          />
+        </el-select>
+         <el-select
+          v-model="filterDepartmentId"
+          class="filter-select"
+          placeholder="全部科室"
+          clearable
+          :disabled="!filterHospitalId"
+          @change="handleFilterChange"
+        >
+          <el-option label="全部科室" value="" />
+          <el-option
+            v-for="item in departmentOptions"
+            :key="`dept-${String(item.id)}`"
             :label="item.name"
             :value="String(item.id)"
           />
@@ -318,21 +331,21 @@ onMounted(() => {
           {{ statsNumber('total') }}
         </div>
         <div class="stat-label">总咨询记录</div>
-        <div class="stat-sub">{{ hasFilter ? '符合筛选条件' : '全部咨询记录' }}</div>
+        <div class="stat-sub">{{ statsSubText('total', '条') }}</div>
       </div>
       <div class="panel stat-card">
         <div class="stat-num" :class="{ missing: isMissing(stats?.departmentCount) }">
           {{ statsNumber('departmentCount') }}
         </div>
         <div class="stat-label">覆盖科室</div>
-        <div class="stat-sub">个科室</div>
+        <div class="stat-sub">{{ statsSubText('departmentCount', '个科室') }}</div>
       </div>
       <div class="panel stat-card">
         <div class="stat-num" :class="{ missing: isMissing(stats?.doctorCount) }">
           {{ statsNumber('doctorCount') }}
         </div>
         <div class="stat-label">医生数量</div>
-        <div class="stat-sub">位医生参与</div>
+        <div class="stat-sub">{{ statsSubText('doctorCount', '位医生参与') }}</div>
       </div>
     </div>
 
@@ -356,8 +369,8 @@ onMounted(() => {
             <span v-if="genderAgeText(row)" class="record-gender-age">{{ genderAgeText(row) }}</span>
           </div>
           <div class="record-line record-sub-line">
-            <span class="record-no" :class="{ missing: patientNoText(row) === MISSING_TEXT }">
-              编号：{{ patientNoText(row) }}
+            <span class="record-no" >
+              编号：{{ row.patientId }}
             </span>
           </div>
           <div class="record-line record-place">
@@ -417,7 +430,7 @@ onMounted(() => {
 
 .page-header h1 {
   margin: 0;
-  font-size: 24px;
+  font-size: 20px;
   font-weight: 700;
 }
 

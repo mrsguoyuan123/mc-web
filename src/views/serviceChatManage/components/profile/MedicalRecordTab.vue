@@ -2,8 +2,9 @@
 import { computed, ref, watch } from 'vue'
 import { getPatientMedicalRecordById } from '../../../../api/index.js'
 import {
-  MISSING_TEXT,
+  fieldText,
   isMissing,
+  missingClass,
   resolveFileUrl,
   safeParseJson
 } from '../../../../utils/index.js'
@@ -139,9 +140,7 @@ const attachments = computed(() => {
         <div class="info-card grid">
           <div v-for="cell in gridCells" :key="cell.label" class="cell">
             <label>{{ cell.label }}</label>
-            <p :class="{ missing: isMissing(cell.value) }">
-              {{ isMissing(cell.value) ? MISSING_TEXT : cell.value }}
-            </p>
+            <p :class="missingClass(cell.value)">{{ fieldText(cell.value) }}</p>
           </div>
         </div>
       </section>

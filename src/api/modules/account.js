@@ -98,11 +98,56 @@ export function getMyOperationLogs(params = {}) {
 export function updateMyAccountProfile(data) {
   return http.put('/me/account/profile', data)
 }
+/**
+ * 获取员工个人资料（JWT 接口）
+ * 路径：GET /me/account/profile
+ * 无请求参数
+ * @returns {Promise<Object>} 
+ */
+export function getMyAccountProfile(data) {
+  return http.get('/me/account/profile', data)
+}
+/**
+ * 获取员工上次登录时间（JWT 接口）
+ * 路径：GET  /me/account/password-status
+ * 无请求参数
+ * @returns {Promise<Object>} 
+ */
+export function getMypassWord(data) {
+  return http.get('/me/account/password-status', data)
+}
 
 export default {
   getMySecuritySettings,
   updateMySecuritySettings,
   getMyLoginLogs,
   getMyOperationLogs,
-  updateMyAccountProfile
+  updateMyAccountProfile,
+  getMyAccountProfile
+}
+
+/* ===== merge3 ===== */
+// PUT /me/account/profile · 员工个人资料编辑
+export function updateMeAccountProfile(data) {
+  return http.put('/me/account/profile', data)
+}
+
+// GET /me/login-logs · 个人登录日志
+export function getMeLoginLogs(params = {}) {
+  return http.get('/me/login-logs', params)
+}
+
+// GET /me/operation-logs · 个人操作日志
+export function getMeOperationLogs(params = {}) {
+  return http.get('/me/operation-logs', params)
+}
+
+// GET /me/security · 个人安全设置
+export function getMeSecurity() {
+  return http.get('/me/security')
+}
+
+// PUT /me/security · 保存个人安全设置
+export function updateMeSecurity(data) {
+  return http.put('/me/security', data)
 }

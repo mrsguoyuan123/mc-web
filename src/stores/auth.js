@@ -15,6 +15,7 @@ const DOCTOR_ROLE_CODE = 'mobile_doctor'
 
 /* 路由首页：保留旧的 getHomePath 签名（role 入参），优先按角色码映射，缺省回数据概览 */
 export const getHomePath = (role = '') => {
+  if (role === 'pc_admin' || role === 'pc_integration_admin') return '/dashboard'
   if (role === 'pc_customer_service' || role === 'service') return '/serviceChatManage'
   if (role === 'pc_hospital_manager' || role === 'hospital') return '/hospitalManage/dashboard'
   if (role === 'pc_department_manager' || role === 'department')
@@ -78,7 +79,7 @@ export const useAuthStore = defineStore('auth', () => {
     if (!role.value) return false
     if (roleCodes.includes(role.value)) return true
     const alias = {
-      admin: ['pc_admin'],
+      admin: ['pc_admin', 'pc_integration_admin'],
       doctor: ['mobile_doctor'],
       service: ['pc_customer_service'],
       hospital: ['pc_hospital_manager'],

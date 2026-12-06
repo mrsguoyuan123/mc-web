@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { ArrowLeft, ArrowRight, Refresh, Plus } from '@element-plus/icons-vue'
+import { ArrowLeft, ArrowRight, Refresh, Plus, Cellphone, PhoneFilled } from '@element-plus/icons-vue'
 import {
   getEscortBookings,
   createEscortBooking,
@@ -10,6 +10,7 @@ import {
   getDictHospitalPage,
   getDictDepartmentList
 } from '../../../api/index.js'
+import { MISSING_TEXT, isMissing, missingClass } from '../../../utils/index.js'
 
 // 预约状态文案/标签
 const STATUS_META = {
@@ -19,8 +20,32 @@ const STATUS_META = {
   COMPLETED: { label: '已服务', type: 'success' },
   CANCELLED: { label: '已取消', type: 'info' }
 }
-const PERIOD_TEXT = { MORNING: '上午', AFTERNOON: '下午', FULLDAY: '全天' }
-const PERIOD_TIME = { MORNING: '09:00—11:00', AFTERNOON: '14:00—16:00', FULLDAY: '09:00—16:00' }
+const PERIOD_TIME = { MORNING: '9-11', AFTERNOON: '14-16', FULLDAY: '9-16' }
+
+
+// 协助新增弹窗：服务类型（仅 4 类陪诊，不含上门协助）
+const SERVICE_TYPE_OPTIONS = [
+  { value: 'HOSPITAL_ESCORT', label: '院内陪诊' },
+  { value: 'FOLLOW_UP_ESCORT', label: '复诊陪诊' },
+  { value: 'EXAM_ESCORT', label: '检查陪同' },
+  { value: 'MEDICATION_PICKUP', label: '取药陪同' }
+]
+
+// 协助新增弹窗：预约状态
+const BOOKING_STATUS_OPTIONS = [
+  { value: 'WAIT_ACCEPT', label: '待确认' },
+  { value: 'CONFIRMED', label: '已确认' },
+  { value: 'IN_SERVICE', label: '进行中' },
+  { value: 'COMPLETED', label: '已完成' },
+  { value: 'CANCELLED', label: '已取消' }
+]
+
+// 协助新增上门：固定服务类型与可选状态
+const HOME_SERVICE_TYPE = 'HOME_ASSIST'
+const HOME_STATUS_OPTIONS = [
+  { value: 'WAIT_ACCEPT', label: '待确认' },
+  { value: 'CONFIRMED', label: '已确认' }
+]
 
 const loading = ref(false)
 const bookings = ref([])
@@ -74,6 +99,55 @@ const bookingsByDate = computed(() => {
   return map
 })
 
+// 接口字段展示约定：字段不存在→红色「接口未提供」；存在但 null/''→「-」；有效值→原值。
+// 解析结果 { text, missing }：missing 仅当接口未返回该字段（hasOwnProperty=false）。
+const resolveDisplayField = (apiValue, hasApiField, fallbackValue) => {
+  if (hasApiField) return { text: isMissing(apiValue) ? '-' : String(apiValue), missing: false }
+  if (!isMissing(fallbackValue)) return { text: String(fallbackValue), missing: false }
+  return { text: MISSING_TEXT, missing: true }
+}
+
+const bookingPatientField = (item) => {
+  const hasField = Object.prototype.hasOwnProperty.call(item, 'patientId')
+  return resolveDisplayField(item.patientId, hasField, patientMap.value[String(item.patientId)]?.name)
+}
+
+const bookingPeriodField = (item) => {
+  const hasField = Object.prototype.hasOwnProperty.call(item, 'period')
+  const text = isMissing(item.period) ? '-' : (PERIOD_TIME[item.period] || String(item.period))
+  return { text, missing: !hasField }
+}
+
+const serviceAreaNameField = (item) =>
+  resolveDisplayField(
+    item.serviceAreaName,
+    Object.prototype.hasOwnProperty.call(item, 'serviceAreaName'),
+    caregiverMap.value[String(item.caregiverId)]?.levelOrArea
+  )
+
+const departmentNameField = (item) =>
+  resolveDisplayField(
+    item.departmentName,
+    Object.prototype.hasOwnProperty.call(item, 'departmentName'),
+    departmentMap.value[String(item.departmentId)]?.name
+  )
+
+const hospitalNameField = (item) =>
+  resolveDisplayField(
+    item.hospitalName,
+    Object.prototype.hasOwnProperty.call(item, 'hospitalName'),
+    hospitalMap.value[String(item.hospitalId)]?.name
+  )
+
+// 内容说明：接口 remark 缺失时回退科室，再回退默认「陪诊服务」
+const bookingContentField = (item) => {
+  if (!isMissing(item.remark)) return { text: String(item.remark), missing: false }
+  const dept = departmentNameField(item)
+  if (dept.text !== '-' && dept.text !== MISSING_TEXT) return { text: dept.text, missing: false }
+  return { text: '陪诊服务', missing: false }
+}
+ 
+
 // 筛选
 const keyword = ref('')
 const filterCaregiverId = ref('')
@@ -83,11 +157,15 @@ const filteredBookings = computed(() => {
   return bookings.value.filter((item) => {
     const patient = patientMap.value[String(item.patientId)]
     const caregiver = caregiverMap.value[String(item.caregiverId)]
-    const hospital = hospitalMap.value[String(item.hospitalId)]
-    const department = departmentMap.value[String(item.departmentId)]
     const matchWord =
       !word ||
-      [patient?.name, caregiver?.name, caregiver?.levelOrArea, hospital?.name, department?.name]
+      [
+        patient?.name,
+        caregiver?.name,
+        serviceAreaNameField(item).text,
+        hospitalNameField(item).text,
+        departmentNameField(item).text
+      ]
         .filter(Boolean)
         .some((value) => String(value).includes(word))
     const matchCaregiver = !filterCaregiverId.value || String(item.caregiverId) === String(filterCaregiverId.value)
@@ -154,6 +232,8 @@ const fetchBookings = async () => {
 
 // 协助新增预约弹窗
 const dialogVisible = ref(false)
+// 协助新增上门（HOME_ASSIST）弹窗
+const homeDialogVisible = ref(false)
 const formRef = ref()
 const submitting = ref(false)
 
@@ -161,24 +241,42 @@ const createForm = () => ({
   patientId: '',
   caregiverId: '',
   serviceDate: '',
-  period: 'MORNING',
+  serviceType: 'HOSPITAL_ESCORT',
+  startTime: '',
+  endTime: '',
+  status: 'WAIT_ACCEPT',
   hospitalId: '',
   departmentId: '',
   remark: ''
 })
 const form = reactive(createForm())
 
+// 起止时间需成对填写，且结束时间晚于开始时间
+const validateTimeRange = (_rule, _value, callback) => {
+  const { startTime, endTime } = form
+  if ((startTime && !endTime) || (!startTime && endTime)) {
+    callback(new Error('开始时间和结束时间需成对填写'))
+    return
+  }
+  if (startTime && endTime && endTime <= startTime) {
+    callback(new Error('结束时间需晚于开始时间'))
+    return
+  }
+  callback()
+}
+
 const rules = {
   patientId: [{ required: true, message: '请选择用户', trigger: 'change' }],
   caregiverId: [{ required: true, message: '请选择驻点人员', trigger: 'change' }],
   serviceDate: [{ required: true, message: '请选择陪诊日期', trigger: 'change' }],
-  period: [{ required: true, message: '请选择服务类型', trigger: 'change' }],
+  serviceType: [{ required: true, message: '请选择服务类型', trigger: 'change' }],
+  startTime: [{ validator: validateTimeRange, trigger: 'change' }],
+  endTime: [{ validator: validateTimeRange, trigger: 'change' }],
   departmentId: [{ required: true, message: '请选择科室', trigger: 'change' }]
 }
 
 const selectedPatient = computed(() => patientMap.value[String(form.patientId)])
 const selectedCaregiver = computed(() => caregiverMap.value[String(form.caregiverId)])
-const timeRangeText = computed(() => PERIOD_TIME[form.period] || '')
 
 const resetForm = () => Object.assign(form, createForm())
 
@@ -199,13 +297,26 @@ const handleSubmit = async () => {
   await formRef.value.validate()
   submitting.value = true
   try {
-    await createEscortBooking({
+    const hasTimeRange = Boolean(form.startTime && form.endTime)
+    const payload = {
       patientId: String(form.patientId),
       caregiverId: String(form.caregiverId),
       serviceDate: form.serviceDate,
-      period: form.period,
+      serviceType: form.serviceType,
+      status: form.status,
+      hospitalId: form.hospitalId ? String(form.hospitalId) : undefined,
       departmentId: form.departmentId ? String(form.departmentId) : undefined,
       remark: form.remark || undefined
+    }
+    if (hasTimeRange) {
+      payload.startTime = form.startTime
+      payload.endTime = form.endTime
+    } else {
+      // 无起止时间时 period 必填，由服务端按默认时段处理
+      payload.period = 'FULLDAY'
+    }
+    await createEscortBooking({
+      ...payload
     })
     ElMessage.success('预约已保存（管理员协助）')
     dialogVisible.value = false
@@ -217,6 +328,87 @@ const handleSubmit = async () => {
   }
 }
 
+// ===== 协助新增上门（HOME_ASSIST）弹窗 =====
+const homeFormRef = ref()
+const homeSubmitting = ref(false)
+const createHomeForm = () => ({
+  patientId: '',
+  caregiverId: '',
+  serviceDate: '',
+  serviceType: HOME_SERVICE_TYPE,
+  startTime: '09:00',
+  endTime: '11:00',
+  status: 'WAIT_ACCEPT',
+  remark: ''
+})
+const homeForm = reactive(createHomeForm())
+const homeSelectedPatient = computed(() => patientMap.value[String(homeForm.patientId)])
+const homeSelectedCaregiver = computed(() => caregiverMap.value[String(homeForm.caregiverId)])
+
+// 上门起止时间需成对，且结束晚于开始
+const validateHomeTimeRange = (_rule, _value, callback) => {
+  if (!homeForm.startTime || !homeForm.endTime) {
+    callback(new Error('请选择开始与结束时间'))
+    return
+  }
+  if (homeForm.endTime <= homeForm.startTime) {
+    callback(new Error('结束时间需晚于开始时间'))
+    return
+  }
+  callback()
+}
+const homeRules = {
+  patientId: [{ required: true, message: '请选择用户', trigger: 'change' }],
+  caregiverId: [{ required: true, message: '请选择驻点人员', trigger: 'change' }],
+  serviceDate: [{ required: true, message: '请选择服务日期', trigger: 'change' }],
+  startTime: [{ required: true, validator: validateHomeTimeRange, trigger: 'change' }],
+  endTime: [{ required: true, validator: validateHomeTimeRange, trigger: 'change' }]
+}
+
+// 上门服务日期仅能选明天起 10 天内
+const disabledHomeDate = (date) => {
+  const start = new Date()
+  start.setHours(0, 0, 0, 0)
+  start.setDate(start.getDate() + 1)
+  const end = new Date(start)
+  end.setDate(end.getDate() + 9)
+  return date < start || date > end
+}
+
+const openHomeAdd = () => {
+  Object.assign(homeForm, createHomeForm())
+  homeDialogVisible.value = true
+  homeFormRef.value?.clearValidate()
+}
+
+const handleHomeSubmit = async () => {
+  try {
+    await homeFormRef.value.validate()
+  } catch {
+    return
+  }
+  homeSubmitting.value = true
+  try {
+    // 上门协助：serviceType=HOME_ASSIST，省略医院与科室；来源/操作人由服务端写入
+    await createEscortBooking({
+      patientId: String(homeForm.patientId),
+      caregiverId: String(homeForm.caregiverId),
+      serviceDate: homeForm.serviceDate,
+      serviceType: homeForm.serviceType,
+      startTime: homeForm.startTime,
+      endTime: homeForm.endTime,
+      status: homeForm.status,
+      remark: homeForm.remark || undefined
+    })
+    ElMessage.success('预约已保存（管理员协助）')
+    homeDialogVisible.value = false
+    fetchBookings()
+  } catch (err) {
+    ElMessage.error(err?.message || '保存预约失败')
+  } finally {
+    homeSubmitting.value = false
+  }
+}
 onMounted(async () => {
   await fetchDictionaries()
   fetchBookings()
@@ -229,19 +421,25 @@ onMounted(async () => {
       <div v-for="item in stats" :key="item.label" class="panel stat-card">
         <div class="stat-label">{{ item.label }}</div>
         <div class="stat-value" :class="{ warn: item.warn, primary: item.primary, purple: item.purple }">{{ item.value
-        }}</div>
+          }}</div>
       </div>
     </div>
 
     <!-- 同步提示 -->
-    <el-alert class="sync-tip" type="primary" :closable="false" show-icon>
-      <template #title>
-        <span class="sync-title">手机端预约与后台实时同步</span>
-      </template>
-      <template #default>
-        驻点人员在小程序与用户确认陪诊时间后，预约会显示在这里。<strong>管理员可协助新增、改期、调整状态或取消预约，保存后会标记为“管理员协助”。</strong>
-      </template>
-    </el-alert>
+    <div class="rule-banner">
+
+      <div class="flex-start blue-dark">
+        <el-icon style="margin-right: 5px;">
+          <Cellphone />
+        </el-icon>
+        <div>手机端预约与后台实时同步</div>
+      </div>
+      <div>
+        驻点人员在小程序与用户确认陪诊或上门协助时间后，预约会显示在这里。管理员可协助新增、改期、调整状态或取消预约，保存后会标记为“管理员协助”。
+      </div>
+
+    </div>
+
 
     <!-- 周历工具栏 -->
     <div class="panel calendar-card">
@@ -255,7 +453,10 @@ onMounted(async () => {
           <el-button :icon="ArrowRight" circle @click="goNextWeek" />
           <el-button :icon="Refresh" @click="goThisWeek">本周</el-button>
         </div>
-        <el-button type="primary" :icon="Plus" @click="openAdd">协助新增预约</el-button>
+        <div>
+          <el-button type="" :icon="Plus" @click="openHomeAdd">协助新增上门</el-button>
+          <el-button type="primary" :icon="Plus" @click="openAdd">协助新增预约</el-button>
+        </div>
       </div>
 
       <!-- 筛选 -->
@@ -292,7 +493,9 @@ onMounted(async () => {
             <div v-for="booking in visibleBookingsByDate[fmtDate(day)] || []" :key="booking.id" class="booking-card"
               :class="`st-${booking.status}`">
               <div class="booking-top">
-                <span class="booking-patient">{{ patientMap[String(booking.patientId)]?.name || '未知用户' }}</span>
+                <span class="booking-patient" :class="missingClass(bookingPatientField(booking).missing)">
+                  {{ bookingPatientField(booking).text }}
+                </span>
                 <el-tag size="small" :type="STATUS_META[booking.status]?.type" round>
                   {{ STATUS_META[booking.status]?.label || booking.status }}
                 </el-tag>
@@ -301,22 +504,25 @@ onMounted(async () => {
                 <el-icon>
                   <Clock />
                 </el-icon>
-                <span class="book-time">
-                  {{ PERIOD_TIME[booking.period] || PERIOD_TEXT[booking.period] }}
+                <span class="book-time" :class="missingClass(bookingPeriodField(booking).missing)">
+                  {{ bookingPeriodField(booking).text }}
                 </span>
               </div>
               <div class="booking-line">
                 <el-icon>
                   <Location />
-                </el-icon>{{ caregiverMap[String(booking.caregiverId)]?.levelOrArea || '-' }}
+                </el-icon>
+                <span :class="missingClass(serviceAreaNameField(booking).missing)">
+                  {{ serviceAreaNameField(booking).text }}
+                </span>
               </div>
-              <div class="booking-content">
-                {{ booking.remark || departmentMap[String(booking.departmentId)]?.name || '陪诊服务' }}
+              <div class="booking-content" :class="missingClass(bookingContentField(booking).missing)">
+                {{ bookingContentField(booking).text }}
               </div>
               <div class="booking-hospital">
-                {{ hospitalMap[String(booking.hospitalId)]?.name || '' }}
-                <template v-if="departmentMap[String(booking.departmentId)]"> · {{
-                  departmentMap[String(booking.departmentId)].name }}</template>
+                <span :class="missingClass(hospitalNameField(booking).missing)">{{ hospitalNameField(booking).text }}</span>
+                <template v-if="!hospitalNameField(booking).missing && hospitalNameField(booking).text !== '-'"> · </template>
+                <span :class="missingClass(departmentNameField(booking).missing)">{{ departmentNameField(booking).text }}</span>
               </div>
               <div class="booking-source">
                 <el-icon>
@@ -368,11 +574,9 @@ onMounted(async () => {
           <el-date-picker v-model="form.serviceDate" class="full-control" type="date" value-format="YYYY-MM-DD"
             placeholder="选择陪诊日期" />
         </el-form-item>
-        <el-form-item label="服务类型" prop="period">
-          <el-select v-model="form.period" class="full-control" placeholder="请选择服务类型">
-            <el-option label="院内陪诊（上午）" value="MORNING" />
-            <el-option label="院内陪诊（下午）" value="AFTERNOON" />
-            <el-option label="全天陪诊" value="FULLDAY" />
+        <el-form-item label="服务类型" prop="serviceType">
+          <el-select v-model="form.serviceType" class="full-control" placeholder="请选择服务类型">
+            <el-option v-for="item in SERVICE_TYPE_OPTIONS" :key="item.value" :label="item.label" :value="item.value" />
           </el-select>
         </el-form-item>
         <el-form-item label="陪诊医院">
@@ -387,14 +591,19 @@ onMounted(async () => {
             <el-option v-for="dept in departmentOptions" :key="dept.id" :label="dept.name" :value="dept.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="开始时间">
-          <el-input :model-value="timeRangeText.split('—')[0] || '-'" size="" readonly />
+        <el-form-item label="开始时间" prop="startTime">
+          <el-time-picker v-model="form.startTime" class="full-control" format="HH:mm" value-format="HH:mm"
+            placeholder="选择开始时间" />
         </el-form-item>
-        <el-form-item label="结束时间">
-          <el-input :model-value="timeRangeText.split('—')[1] || '-'" size="" readonly />
+        <el-form-item label="结束时间" prop="endTime">
+          <el-time-picker v-model="form.endTime" class="full-control" format="HH:mm" value-format="HH:mm"
+            placeholder="选择结束时间" />
         </el-form-item>
-        <el-form-item label="预约状态">
-          <el-input model-value="待接单" size="" readonly />
+        <el-form-item label="预约状态" prop="status">
+          <el-select v-model="form.status" class="full-control" placeholder="请选择预约状态">
+            <el-option v-for="item in BOOKING_STATUS_OPTIONS" :key="item.value" :label="item.label"
+              :value="item.value" />
+          </el-select>
         </el-form-item>
         <el-form-item label="预约来源">
           <el-input model-value="管理员协助（保存后标记）" size="" readonly />
@@ -409,6 +618,84 @@ onMounted(async () => {
         <el-button type="primary" size="" :loading="submitting" @click="handleSubmit">保存预约</el-button>
       </template>
     </el-dialog>
+
+    <!-- 协助新增上门（HOME_ASSIST） -->
+    <el-dialog v-model="homeDialogVisible" width="760px" class="booking-dialog home-dialog">
+      <template #header>
+        <div class="dialog-heading">
+          <h3>协助新增服务预约</h3>
+          <p>上门协助健康管理仅需确认用户和预约时间，具体地址由驻点人员电话沟通。</p>
+        </div>
+      </template>
+
+      <el-alert class="dialog-tip" type="primary" :closable="false" show-icon
+        title="请核对用户、驻点人员与服务时间。同一驻点人员在同一时段不能存在重叠预约。" />
+
+      <el-form ref="homeFormRef" :model="homeForm" :rules="homeRules" label-position="top" class="booking-form">
+        <el-form-item label="用户姓名" prop="patientId">
+          <el-select v-model="homeForm.patientId" class="full-control" filterable placeholder="请输入用户姓名">
+            <el-option v-for="patient in patientOptions" :key="patient.id" :label="patient.name" :value="patient.id">
+              <span>{{ patient.name }}</span>
+              <span class="option-phone">{{ patient.phone }}</span>
+            </el-option>
+          </el-select>
+        </el-form-item>
+        <el-form-item label="用户手机号">
+          <el-input :model-value="homeSelectedPatient?.phone || ''" placeholder="11 位手机号" readonly />
+        </el-form-item>
+        <el-form-item label="驻点人员" prop="caregiverId">
+          <el-select v-model="homeForm.caregiverId" class="full-control" filterable placeholder="请选择驻点人员">
+            <el-option v-for="caregiver in caregiverOptions" :key="caregiver.id"
+              :label="`${caregiver.name} · ${caregiver.levelOrArea || '驻点'}`" :value="caregiver.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="所属驻点">
+          <el-input :model-value="homeSelectedCaregiver?.levelOrArea || ''" placeholder="选择驻点人员后自动带出" readonly />
+        </el-form-item>
+        <el-form-item label="服务日期" prop="serviceDate">
+          <el-date-picker v-model="homeForm.serviceDate" class="full-control" type="date" value-format="YYYY-MM-DD"
+            :disabled-date="disabledHomeDate" placeholder="选择服务日期" />
+        </el-form-item>
+        <el-form-item label="服务类型">
+          <el-select :model-value="homeForm.serviceType" class="full-control" disabled>
+            <el-option label="上门协助健康管理" :value="HOME_SERVICE_TYPE" />
+          </el-select>
+        </el-form-item>
+        <el-form-item class="full">
+          <el-alert type="success" :closable="false" show-icon
+            title="上门协助健康管理无需填写医院和科室，只需选择预约日期、开始与结束时间。上门地址由驻点人员电话确认。" />
+        </el-form-item>
+        <el-form-item label="开始时间" prop="startTime">
+          <el-time-picker v-model="homeForm.startTime" class="full-control" format="HH:mm" value-format="HH:mm"
+            placeholder="选择开始时间" />
+        </el-form-item>
+        <el-form-item label="结束时间" prop="endTime">
+          <el-time-picker v-model="homeForm.endTime" class="full-control" format="HH:mm" value-format="HH:mm"
+            placeholder="选择结束时间" />
+        </el-form-item>
+        <el-form-item label="预约状态" prop="status">
+          <el-select v-model="homeForm.status" class="full-control" placeholder="请选择预约状态">
+            <el-option v-for="item in HOME_STATUS_OPTIONS" :key="item.value" :label="item.label" :value="item.value" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="预约来源">
+          <div class="source-box">
+            <el-icon><Avatar /></el-icon>
+            <span>管理员协助</span>
+            <span class="source-tag">保存后标记管理员协助</span>
+          </div>
+        </el-form-item>
+        <el-form-item label="上门说明" class="full">
+          <el-input v-model="homeForm.remark" type="textarea" :rows="3"
+            placeholder="可选填写上门地址、家属联系方式或居家服务提示" />
+        </el-form-item>
+      </el-form>
+
+      <template #footer>
+        <el-button @click="homeDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="homeSubmitting" @click="handleHomeSubmit">保存预约</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 <style scoped>
@@ -420,7 +707,12 @@ onMounted(async () => {
 }
 
 .stat-card {
-  padding: 20px 24px;
+  padding: 15px;
+  border: 1px solid #eef0f4;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0
 }
 
 .stat-label {
@@ -658,7 +950,7 @@ onMounted(async () => {
   gap: 4px;
   font-size: 12px;
   color: #9ca3af;
-   overflow: hidden;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -698,6 +990,29 @@ onMounted(async () => {
   float: right;
   color: #9ca3af;
   font-size: 12px;
+}
+
+.source-box {
+  width: 100%;
+  min-height: 32px;
+  padding: 0 11px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #374151;
+  background: #f5f7fa;
+  border: 1px solid #dcdfe6;
+  border-radius: 4px;
+}
+
+.source-tag {
+  margin-left: auto;
+  color: #2563eb;
+  font-size: 12px;
+}
+
+.missing {
+  color: #f56c6c;
 }
 
 :deep(.booking-dialog) {

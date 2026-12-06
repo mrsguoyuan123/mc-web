@@ -166,3 +166,39 @@ export default {
   createCsCallRecordById,
   startCsCallById
 }
+
+/* ===== merge3 ===== */
+// GET /cs/patients · 客服患者列表（CS 仅本人匹配；ADMIN 全量）
+export function getCsPatients(params = {}) {
+  return http.get('/cs/patients', params)
+}
+
+// GET /cs/patients/{id} · 患者详情（手术档案+AI摘要缓存+时间线）
+export function getCsPatientsById(id) {
+  return http.get(`/cs/patients/${encodeURIComponent(String(id))}`)
+}
+
+// GET /cs/patients/{id}/ai-prediction · AI 沟通初步预判（30 分钟缓存，失败降级 mock）
+export function getCsPatientsAiPredictionById(id) {
+  return http.get(`/cs/patients/${encodeURIComponent(String(id))}/ai-prediction`)
+}
+
+// GET /cs/patients/{id}/ai-summary · AI 沟通关键点总结（30 分钟缓存，失败降级 mock）
+export function getCsPatientsAiSummaryById(id) {
+  return http.get(`/cs/patients/${encodeURIComponent(String(id))}/ai-summary`)
+}
+
+// POST /cs/patients/{id}/call · 发起双呼（虚拟保护号）
+export function createCsPatientsCallById(id) {
+  return http.post(`/cs/patients/${encodeURIComponent(String(id))}/call`)
+}
+
+// POST /cs/patients/{id}/calls · 提交通话记录（表单超集；pushToGroup 同步群卡片）
+export function createCsPatientsCallsById(id, data) {
+  return http.post(`/cs/patients/${encodeURIComponent(String(id))}/calls`, data)
+}
+
+// GET /cs/patients/{id}/phone-status · 电话按钮状态（未拨打=绿/已拨打=蓝）
+export function getCsPatientsPhoneStatusById(id) {
+  return http.get(`/cs/patients/${encodeURIComponent(String(id))}/phone-status`)
+}

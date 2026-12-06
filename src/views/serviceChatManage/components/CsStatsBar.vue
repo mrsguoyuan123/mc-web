@@ -10,7 +10,7 @@ import {
   WarningFilled
 } from '@element-plus/icons-vue'
 import { getConversationStats, getCsStats } from '../../../api/index.js'
-import { MISSING_TEXT, isMissing } from '../../../utils/index.js'
+import { MISSING_TEXT, isEmptyValue, isFieldMissing, isMissing } from '../../../utils/index.js'
 
 // 工作台统计：getCsStats 仅回 highIntent / pendingCall / pendingReply 三项
 const stats = ref(null)
@@ -45,7 +45,9 @@ defineExpose({ refresh: fetchStats })
 
 // 平均响应秒数 → 展示口径：满 60 秒换算为分钟（与设计稿「8分」一致），否则显示秒
 const formatResponseTime = (seconds) => {
-  if (isMissing(seconds)) return null
+  // 保留 undefined（字段缺失）与 null（明确给空）的区别，缺失不能在这里被归一成 null
+  if (isFieldMissing(seconds)) return undefined
+  if (isEmptyValue(seconds)) return null
   const num = Number(seconds)
   if (Number.isNaN(num)) return null
   return num >= 60 ? `${Math.round(num / 60)}分` : `${num}秒`
@@ -135,7 +137,8 @@ const cards = computed(() => {
           <template v-if="!isMissing(card.value)">
             {{ formatStatValue(card.value) }}<small v-if="card.suffix">{{ card.suffix }}</small>
           </template>
-          <span v-else class="missing">{{ MISSING_TEXT }}</span>
+          <span v-else-if="isFieldMissing(card.value)" class="missing">{{ MISSING_TEXT }}</span>
+          <span v-else>-</span>
         </strong>
         <span class="stat-sub">{{ card.sub }}</span>
       </div>

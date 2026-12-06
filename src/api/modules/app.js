@@ -558,3 +558,205 @@ export default {
   deleteAppInformedConsentById,
   updateAppInformedConsentStatusById
 }
+
+/* ===== merge3 ===== */
+// GET /app/articles · 资讯/健康文章/心理健康内容（C端公开，按科室+术式）
+export function getAppArticles(params = {}) {
+  return http.get('/app/articles', params)
+}
+
+// POST /app/articles · 新增文章（公司管理）
+export function createAppArticles(data) {
+  return http.post('/app/articles', data)
+}
+
+// GET /app/articles/all · 全部文章（公司管理）
+export function getAppArticlesAll(params = {}) {
+  return http.get('/app/articles/all', params)
+}
+
+// DELETE /app/articles/{id} · 删除文章（公司管理）
+export function deleteAppArticlesById(id) {
+  return http.delete(`/app/articles/${encodeURIComponent(String(id))}`)
+}
+
+// PUT /app/articles/{id} · 修改文章（公司管理）
+export function updateAppArticlesById(id, data) {
+  return http.put(`/app/articles/${encodeURIComponent(String(id))}`, data)
+}
+
+// POST /app/banners · 新增 Banner（公司管理）
+export function createAppBanners(data) {
+  return http.post('/app/banners', data)
+}
+
+// GET /app/banners/all · 全部 Banner（公司管理）
+export function getAppBannersAll() {
+  return http.get('/app/banners/all')
+}
+
+// PUT /app/banners/sort · Banner 排序
+export function updateAppBannersSort(data) {
+  return http.put('/app/banners/sort', data)
+}
+
+// DELETE /app/banners/{id} · 删除 Banner（公司管理）
+export function deleteAppBannersById(id) {
+  return http.delete(`/app/banners/${encodeURIComponent(String(id))}`)
+}
+
+// PUT /app/banners/{id} · 修改 Banner（公司管理）
+export function updateAppBannersById(id, data) {
+  return http.put(`/app/banners/${encodeURIComponent(String(id))}`, data)
+}
+
+// PUT /app/banners/{id}/status · 启停 Banner
+export function updateAppBannersStatusById(id, data) {
+  return http.put(`/app/banners/${encodeURIComponent(String(id))}/status`, data)
+}
+
+// POST /app/informed-consents · 新增告知书（公司管理）
+export function createAppInformedConsents(data) {
+  return http.post('/app/informed-consents', data)
+}
+
+// DELETE /app/informed-consents/{id} · 删除告知书（公司管理）
+export function deleteAppInformedConsentsById(id) {
+  return http.delete(`/app/informed-consents/${encodeURIComponent(String(id))}`)
+}
+
+// PUT /app/informed-consents/{id} · 修改告知书（公司管理）
+export function updateAppInformedConsentsById(id, data) {
+  return http.put(`/app/informed-consents/${encodeURIComponent(String(id))}`, data)
+}
+
+// PUT /app/informed-consents/{id}/status · 启用/归档告知书（公司管理）
+export function updateAppInformedConsentsStatusById(id, data) {
+  return http.put(`/app/informed-consents/${encodeURIComponent(String(id))}/status`, data)
+}
+
+// GET /app/login-agreements/all · 登录协议后台列表
+export function getAppLoginAgreementsAll() {
+  return http.get('/app/login-agreements/all')
+}
+
+// PUT /app/login-agreements/{id} · 编辑登录协议并自动升版
+export function updateAppLoginAgreementsById(id, data) {
+  return http.put(`/app/login-agreements/${encodeURIComponent(String(id))}`, data)
+}
+
+// GET /app/login-agreements/{id}/versions · 登录协议版本历史
+export function getAppLoginAgreementsVersionsById(id) {
+  return http.get(`/app/login-agreements/${encodeURIComponent(String(id))}/versions`)
+}
+
+// GET /app/notices · 公告分页
+export function getAppNotices(params = {}) {
+  return http.get('/app/notices', params)
+}
+
+// POST /app/notices · 新增公告
+export function createAppNotices(data) {
+  return http.post('/app/notices', data)
+}
+
+// PUT /app/notices/sort · 公告排序
+export function updateAppNoticesSort(data) {
+  return http.put('/app/notices/sort', data)
+}
+
+// DELETE /app/notices/{id} · 删除公告
+export function deleteAppNoticesById(id) {
+  return http.delete(`/app/notices/${encodeURIComponent(String(id))}`)
+}
+
+// PUT /app/notices/{id} · 编辑公告
+export function updateAppNoticesById(id, data) {
+  return http.put(`/app/notices/${encodeURIComponent(String(id))}`, data)
+}
+
+// PUT /app/notices/{id}/status · 启停公告
+export function updateAppNoticesStatusById(id, data) {
+  return http.put(`/app/notices/${encodeURIComponent(String(id))}/status`, data)
+}
+
+// POST /app/templates · 新增模板（公司管理）
+export function createAppTemplates(data) {
+  return http.post('/app/templates', data)
+}
+
+// GET /app/templates/all · 全部回复模板（公司管理）
+export function getAppTemplatesAll() {
+  return http.get('/app/templates/all')
+}
+
+// DELETE /app/templates/{id} · 删除模板（公司管理）
+export function deleteAppTemplatesById(id) {
+  return http.delete(`/app/templates/${encodeURIComponent(String(id))}`)
+}
+
+// PUT /app/templates/{id} · 修改模板（公司管理）
+export function updateAppTemplatesById(id, data) {
+  return http.put(`/app/templates/${encodeURIComponent(String(id))}`, data)
+}
+
+// PUT /app/templates/{id}/status · 启用/停用模板（公司管理）
+export function updateAppTemplatesStatusById(id, data) {
+  return http.put(`/app/templates/${encodeURIComponent(String(id))}/status`, data)
+}
+
+// GET /me/login-agreements/pending · 患者未接受协议
+export function getMeLoginAgreementsPending() {
+  return http.get('/me/login-agreements/pending')
+}
+
+// POST /me/login-agreements/{id}/accept · 患者接受协议版本
+export function acceptMeLoginAgreementsById(id, data) {
+  return http.post(`/me/login-agreements/${encodeURIComponent(String(id))}/accept`, data)
+}
+
+/* -------------------------------------------------------------------------- */
+/*  饮食六餐配置（/app/diet-six-meals）                                        */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * 读取饮食六餐配置
+ * 路径：GET /app/diet-six-meals
+ * @returns {Promise<Array<Object>|Object>} 六餐配置，兼容数组或 { meals: [] } 包裹结构
+ */
+export function getDietSixMeals() {
+  return http.get('/app/diet-six-meals')
+}
+
+/**
+ * 保存饮食六餐配置
+ * 路径：PUT /app/diet-six-meals
+ * @param {Array<Object>} data 六个餐次的完整配置
+ * @returns {Promise<Array<Object>|Object|null>} 保存后的配置；部分后端仅返回空 data
+ */
+export function saveDietSixMeals(data) {
+  return http.put('/app/diet-six-meals', data)
+}
+
+/**
+ * 恢复饮食六餐默认配置
+ * 路径：POST /app/diet-six-meals/reset
+ * @returns {Promise<Array<Object>|Object|null>} 默认配置；部分后端仅返回空 data
+ */
+export function resetDietSixMeals() {
+  return http.post('/app/diet-six-meals/reset')
+}
+
+/**
+ * 上传饮食六餐图片或视频到 COS
+ * 路径：POST /app/diet-six-meals/media
+ * @param {File|Blob} file 媒体文件，表单字段名为 file
+ * @param {'IMAGE'|'VIDEO'} mediaType 媒体类型
+ * @returns {Promise<string|Object>} 媒体访问地址，兼容字符串或 { url/mediaUrl/fileUrl } 对象
+ */
+export function uploadDietSixMealMedia(file, mediaType) {
+  const formData = new FormData()
+  formData.append('file', file)
+  formData.append('mediaType', mediaType)
+  return http.post('/app/diet-six-meals/media', formData)
+}

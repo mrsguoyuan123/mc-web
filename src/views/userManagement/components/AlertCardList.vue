@@ -1,7 +1,51 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { Warning, Location, ArrowDown, ArrowRight } from '@element-plus/icons-vue'
-import { RISK_LEVEL_TEXT, formatTime, displayText } from '../../../utils/index.js'
+import { MISSING_TEXT, formatTime, displayText, isMissing } from '../../../utils/index.js'
+
+// 接口 levelLabel：HIGH 为「异常」，MEDIUM/LOW 为「关注」；缺字段时按 level 兜底
+const LEVEL_TAG_TEXT = {
+  HIGH: '异常',
+  MEDIUM: '关注',
+  LOW: '关注'
+}
+
+const levelText = (item) =>
+  item?.levelLabel || LEVEL_TAG_TEXT[item?.level] || MISSING_TEXT
+
+const medicationLabel = (item) => {
+  if (item?.medicationTodayStatusLabel) return item.medicationTodayStatusLabel
+  const map = {
+    TAKEN: '今日已确认',
+    PENDING: '今日未确认',
+    NO_DATA: '今日无用药计划'
+  }
+  return map[item?.medicationTodayStatus] || ''
+}
+
+const EMPTY_METRIC = '--'
+
+const metricItems = (item) => {
+  const bp = item?.bloodPressure
+  const hasBp = !isMissing(bp?.systolic) && !isMissing(bp?.diastolic)
+  return [
+    {
+      label: '体重',
+      value: isMissing(item?.weightKg) ? EMPTY_METRIC : `${item.weightKg} kg`
+    },
+    {
+      label: '血压',
+      value: hasBp ? `${bp.systolic}/${bp.diastolic} mmHg` : EMPTY_METRIC
+    },
+    {
+      label: '血糖',
+      value: isMissing(item?.bloodGlucoseMmolL)
+        ? EMPTY_METRIC
+        : `${item.bloodGlucoseMmolL} mmol/L`
+    },
+    { label: '用药', value: medicationLabel(item) || EMPTY_METRIC }
+  ]
+}
 
 const props = defineProps({
   loading: { type: Boolean, default: false },
@@ -22,6 +66,8 @@ const attentionList = computed(() => props.alerts.filter((item) => item.level !=
 
 const patientOf = (patientId) => props.patientMap[String(patientId)] || {}
 
+const patientField = (item, key) => item?.[key] || patientOf(item.patientId)?.[key]
+
 const sourceText = (source) => {
   const map = {
     AI_CHAT: 'AI 对话',
@@ -36,11 +82,16 @@ const onLocate = (patientId) => emit('locate', String(patientId))
 </script>
 
 <template>
-  <el-card class="alert-panel" shadow="never">
+  <div class="alert-panel" shadow="never">
     <div class="alert-header" @click="collapsed = !collapsed">
       <div class="alert-title">
-        <el-icon class="warn-icon"><Warning /></el-icon>
-        <span class="title-text">异常数据提醒</span>
+        <div class="title-bold">
+          <el-icon class="warn-icon">
+            <Warning />
+          </el-icon>
+          <span class="title-text">异常数据提醒</span>
+        </div>
+
         <span class="title-desc">
           共 {{ summary.pending ?? 0 }} 位用户需要优先处理，折叠后仍会在用户列表姓名旁显示风险标签。
         </span>
@@ -58,66 +109,72 @@ const onLocate = (patientId) => emit('locate', String(patientId))
     <div v-show="!collapsed" v-loading="loading" class="alert-body">
       <el-empty v-if="!loading && alerts.length === 0" description="暂无待处理的异常数据提醒" :image-size="70" />
       <div v-else class="alert-grid">
-        <div
-          v-for="item in abnormalList"
-          :key="item.id"
-          class="alert-card alert-card--danger"
-        >
+        <div v-for="item in abnormalList" :key="item.id" class="alert-card alert-card--danger">
           <div class="card-top">
             <div class="name-line">
-              <span class="name">{{ displayText(patientOf(item.patientId).name) }}</span>
-              <el-tag type="danger" size="small">异常</el-tag>
+              <span class="name">{{ displayText(patientField(item, 'patientName')) }}</span>
+              <el-tag type="danger" size="small">{{ levelText(item) }}</el-tag>
             </div>
             <el-button type="danger" plain size="small" @click="onLocate(item.patientId)">
-              <el-icon><Location /></el-icon>定位用户
+              <el-icon>
+                <Location />
+              </el-icon>定位用户
             </el-button>
           </div>
           <div class="hospital-line">
-            {{ displayText(patientOf(item.patientId).hospitalName) }} /
-            {{ displayText(patientOf(item.patientId).departmentName) }}
+            {{ displayText(patientField(item, 'hospitalName')) }}
+            {{ displayText(patientField(item, 'departmentName')) }}
           </div>
-          <div class="risk-desc">{{ item.title || RISK_LEVEL_TEXT[item.level] || '风险提醒' }}：{{ item.content || '暂无风险描述' }}</div>
+          <div class="risk-desc">{{ item.title || levelText(item) }}：{{ item.content || '暂无风险描述' }}</div>
+          <div class="metric-grid">
+            <div v-for="metric in metricItems(item)" :key="metric.label" class="metric-cell">
+              <span class="metric-label">{{ metric.label }}</span>
+              <span class="metric-value" :class="{ empty: metric.value === EMPTY_METRIC }">{{ metric.value }}</span>
+            </div>
+          </div>
           <div class="metric-tags">
             <el-tag size="small" effect="plain">{{ sourceText(item.source) }}</el-tag>
-            <el-tag size="small" type="info" effect="plain">结构化指标暂无接口字段</el-tag>
           </div>
           <div class="card-time">{{ formatTime(item.createTime) }}</div>
         </div>
-
-        <div
-          v-for="item in attentionList"
-          :key="item.id"
-          class="alert-card alert-card--warning"
-        >
+        <div v-for="item in attentionList" :key="item.id" class="alert-card alert-card--warning">
           <div class="card-top">
             <div class="name-line">
-              <span class="name">{{ displayText(patientOf(item.patientId).name) }}</span>
-              <el-tag type="warning" size="small">关注</el-tag>
+              <span class="name">{{ displayText(patientField(item, 'patientName')) }}</span>
+              <el-tag type="warning" size="small">{{ levelText(item) }}</el-tag>
             </div>
             <el-button type="warning" plain size="small" @click="onLocate(item.patientId)">
-              <el-icon><Location /></el-icon>定位用户
+              <el-icon>
+                <Location />
+              </el-icon>定位用户
             </el-button>
           </div>
           <div class="hospital-line">
-            {{ displayText(patientOf(item.patientId).hospitalName) }} /
-            {{ displayText(patientOf(item.patientId).departmentName) }}
+            {{ displayText(patientField(item, 'hospitalName')) }}
+            {{ displayText(patientField(item, 'departmentName')) }}
           </div>
-          <div class="risk-desc">{{ item.title || RISK_LEVEL_TEXT[item.level] || '风险提醒' }}：{{ item.content || '暂无风险描述' }}</div>
+          <div class="risk-desc">{{ item.title || levelText(item) }}：{{ item.content || '暂无风险描述' }}</div>
+          <div class="metric-grid">
+            <div v-for="metric in metricItems(item)" :key="metric.label" class="metric-cell">
+              <span class="metric-label">{{ metric.label }}</span>
+              <span class="metric-value" :class="{ empty: metric.value === EMPTY_METRIC }">{{ metric.value }}</span>
+            </div>
+          </div>
           <div class="metric-tags">
             <el-tag size="small" effect="plain">{{ sourceText(item.source) }}</el-tag>
-            <el-tag size="small" type="info" effect="plain">结构化指标暂无接口字段</el-tag>
           </div>
           <div class="card-time">{{ formatTime(item.createTime) }}</div>
         </div>
       </div>
     </div>
-  </el-card>
+    
+  </div>
 </template>
 
 <style scoped>
 .alert-panel {
-  border-radius: 12px;
-  border: 1px solid #fecaca;
+  border-radius: 10px;
+  /* border: 1px solid #fecaca; */
   background: #fff;
 }
 
@@ -127,13 +184,18 @@ const onLocate = (patientId) => emit('locate', String(patientId))
   justify-content: space-between;
   cursor: pointer;
   user-select: none;
+  
+  border-radius: 10px;
+  padding: 16px 20px;
+  background: #ffffff;
+ 
 }
 
 .alert-title {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
+  flex-direction: column;
   gap: 8px;
-  flex-wrap: wrap;
 }
 
 .warn-icon {
@@ -230,15 +292,61 @@ const onLocate = (patientId) => emit('locate', String(patientId))
   gap: 6px;
 }
 
+.metric-grid {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.metric-cell {
+  min-height: 72px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  background: #fff;
+  border-radius: 8px;
+}
+
+.metric-label {
+  font-size: 12px;
+  color: #6b7280;
+}
+
+.metric-value {
+  font-size: 14px;
+  font-weight: 600;
+  color: #374151;
+  line-height: 1.4;
+}
+
+.metric-value.empty {
+  color: #b6bcc6;
+  font-weight: 500;
+}
+
 .card-time {
   margin-top: 8px;
   font-size: 12px;
   color: #9ca3af;
 }
 
+.title-bold {
+  display: flex;
+  align-items: center;
+  /* flex-direction: column; */
+  gap: 5px;
+}
+
 @media (max-width: 1100px) {
   .alert-grid {
     grid-template-columns: 1fr;
+  }
+
+  .metric-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 </style>

@@ -1,5 +1,8 @@
 // 全站公共工具与枚举（由 userManagement / roleManagement / doctorManage 三个模块 utils 合并）
-// 约定：字段缺失（null/undefined/空串）显示红色「接口未提供」，0 为有效值不判缺失；全部数据以后端返回为准，前端不臆造
+// 展示约定：
+//   1. 字段不存在（undefined，接口未返回该字段）才显示红色「接口未提供」
+//   2. 字段存在但值为 null / 空串，属于后端明确给空，显示普通「-」，不再标红提示
+//   3. 0 为有效值，不判空、不判缺失；全部数据以后端返回为准，前端不臆造
 
 import { BASE_URL } from '../api/frontApikit.js'
 
@@ -10,12 +13,37 @@ import { BASE_URL } from '../api/frontApikit.js'
 // 字段缺失兜底文案：接口未提供（红色由模板/样式控制）
 export const MISSING_TEXT = '接口未提供'
 
-// null / undefined / 空串视为缺失；0 为有效值，不判缺失
+// 通用空值判断：null / undefined / 空串视为空；0 为有效值，不判空
+// 用于脚本守卫、过滤、禁用态等逻辑判断，不区分“字段缺失”还是“明确给空”
 export const isMissing = (value) => value === undefined || value === null || value === ''
 
-// 缺失值统一展示为「-」
+// 字段是否缺失：仅当字段不存在（undefined）时为 true；null / 空串属于后端明确给空，不算缺失
+export const isFieldMissing = (value) => value === undefined
+
+// 值是否为空（字段存在但没值）：null / 空串；undefined 不算空，属于字段缺失
+export const isEmptyValue = (value) => value === null || value === ''
+
+// 空值（null / 空串 / undefined）统一展示为「-」，0 等有效值原样展示
 export const displayText = (value) =>
   value === undefined || value === null || value === '' ? '-' : String(value)
+
+// 字段展示兜底：字段不存在返回「接口未提供」（红色），null / 空串返回「-」，其余原值转字符串
+export const fieldText = (value) => {
+  if (isFieldMissing(value)) return MISSING_TEXT
+  if (isEmptyValue(value)) return '-'
+  return String(value)
+}
+
+// 字段展示样式：仅字段不存在时标红（接口未提供），null / 空串 / 有效值均不标红
+// 供模板 :class="{ missing: ... }" 使用
+export const missingClass = (value) => ({ missing: isFieldMissing(value) })
+
+// 带格式化的字段展示：字段不存在 → 接口未提供；null / 空串 → 「-」；有效值经 formatter 转换
+export const formatFieldText = (value, formatter) => {
+  if (isFieldMissing(value)) return MISSING_TEXT
+  if (isEmptyValue(value)) return '-'
+  return formatter(value)
+}
 
 // 时间格式 YYYY-MM-DD HH:mm（withSeconds 时保留秒）；缺失返回「-」
 export function formatTime(value, withSeconds = false) {
@@ -68,6 +96,21 @@ export function resolveFileUrl(path) {
 /* -------------------------------------------------------------------------- */
 
 export const HEALTH_STATUS_OPTIONS = ['GOOD', 'ATTENTION', 'ABNORMAL']
+
+// el-select 选项：value 为后端英文码值，label 为中文文案
+export const HEALTH_STATUS_SELECT_OPTIONS = [
+  { value: 'GOOD', label: '良好' },
+  { value: 'ATTENTION', label: '关注' },
+  { value: 'ABNORMAL', label: '异常' }
+]
+
+// 旧中文值/英文码值统一归一化为后端英文码值，未知值原样返回
+export function normalizeHealthStatus(status) {
+  if (status === '良好' || status === 'GOOD') return 'GOOD'
+  if (status === '关注' || status === 'ATTENTION') return 'ATTENTION'
+  if (status === '警告' || status === '异常' || status === 'ABNORMAL') return 'ABNORMAL'
+  return status
+}
 
 export const HEALTH_STATUS_TAG_TYPE = {
   GOOD: 'success',
@@ -204,8 +247,8 @@ export function teamChipTheme(title) {
 
 // 执业状态（doctorStatus）
 export const DOCTOR_STATUS_TEXT = {
-  ACTIVE: '在职',
-  SUSPENDED: '停诊',
+  ACTIVE: '在岗',
+  SUSPENDED: '停用',
   RESIGNED: '离职',
   CANCELLED: '注销'
 }
@@ -220,8 +263,56 @@ export const DOCTOR_STATUS_OPTIONS = Object.entries(DOCTOR_STATUS_TEXT).map(([va
 export const DOCTOR_STATUS_TAG = {
   ACTIVE: { type: 'success' },
   SUSPENDED: { type: 'warning' },
-  RESIGNED: { type: 'danger' },
-  CANCELLED: { type: 'info' }
+  RESIGNED: { type: 'info' },
+  CANCELLED: { type: 'danger' }
+}
+
+// D2 医生层级由临床职称派生，后端 DoctorView 不提供 level 字段
+export const DOCTOR_LEVEL_MAP = {
+  主任医师: '主诊',
+  副主任医师: '主诊',
+  主治医师: '主治',
+  住院医师: '住院'
+}
+
+export const DOCTOR_LEVEL_OPTIONS = ['主诊', '主治', '住院']
+
+export function levelOf(doctor) {
+  const title = typeof doctor === 'string' ? doctor : doctor?.title
+  return DOCTOR_LEVEL_MAP[title] || MISSING_TEXT
+}
+
+export function doctorStatusOf(status) {
+  return {
+    text: DOCTOR_STATUS_TEXT[status] || MISSING_TEXT,
+    type: DOCTOR_STATUS_TAG[status]?.type || 'info'
+  }
+}
+
+export function buildDoctorStats(doctors = [], total) {
+  const list = Array.isArray(doctors) ? doctors : []
+  return {
+    total: total ?? list.length,
+    main: list.filter((doctor) => levelOf(doctor) === '主诊').length,
+    attending: list.filter((doctor) => levelOf(doctor) === '主治').length,
+    resident: list.filter((doctor) => levelOf(doctor) === '住院').length,
+    stopped: list.filter((doctor) => doctor?.doctorStatus !== 'ACTIVE').length
+  }
+}
+
+// 普通整数 ID 按接口文档以 number 提交；超出安全整数的雪花 ID 保留字符串，避免精度丢失
+export function toIdValue(value) {
+  if (isMissing(value)) return undefined
+  const numeric = Number(value)
+  return Number.isSafeInteger(numeric) ? numeric : String(value)
+}
+
+export function splitExpertise(value) {
+  if (Array.isArray(value)) return value.map((item) => String(item).trim()).filter(Boolean)
+  return String(value || '')
+    .split(/[、,，\s]+/)
+    .map((item) => item.trim())
+    .filter(Boolean)
 }
 
 // 性别（swagger 未约束枚举，沿用全站「男/女」中文直传约定）
@@ -278,4 +369,16 @@ export function formatChangeSentence({ changeType, beforeJson, afterJson, reason
   let sentence = `${doctorName || ''} ${subject}由「${from || '空'}」变更为「${to || '空'}」`.trim()
   if (!isMissing(reason)) sentence += `，原因：${reason}`
   return sentence
+}
+
+// 消息场景字典：以本地兜底为底，用消息模板接口返回的 scene -> sceneName 覆盖/补齐
+// 模板列表可能不含全部场景，因此保留兜底；接口中文名优先，避免硬编码与后端不一致
+export function buildSceneMeta(templates, fallback = {}) {
+  const list = Array.isArray(templates) ? templates : templates?.list
+  const meta = { ...fallback }
+  if (!Array.isArray(list)) return meta
+  list.forEach((item) => {
+    if (item && item.scene && item.sceneName) meta[item.scene] = item.sceneName
+  })
+  return meta
 }

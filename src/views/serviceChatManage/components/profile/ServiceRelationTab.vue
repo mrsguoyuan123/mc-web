@@ -4,6 +4,7 @@ import { getPatientServiceRelationsById } from '../../../../api/index.js'
 import {
   MISSING_TEXT,
   RELATION_TYPE_TEXT,
+  fieldText,
   formatTime,
   isMissing
 } from '../../../../utils/index.js'
@@ -117,7 +118,7 @@ const roleCards = computed(() => [
   }
 ])
 
-const relationText = (type) => RELATION_TYPE_TEXT[type] || (isMissing(type) ? MISSING_TEXT : type)
+const relationText = (type) => RELATION_TYPE_TEXT[type] || fieldText(type)
 </script>
 
 <template>
@@ -158,14 +159,14 @@ const relationText = (type) => RELATION_TYPE_TEXT[type] || (isMissing(type) ? MI
                   {{ relationText(log.relationType) }}
                 </el-tag>
                 <span class="operator">
-                  {{ isMissing(log.operatorName) ? MISSING_TEXT : log.operatorName }}
+                  {{ fieldText(log.operatorName) }}
                 </span>
                 <span class="time">{{ formatTime(log.createTime) }}</span>
               </div>
               <p v-if="!isMissing(log.reason)" class="reason">原因：{{ log.reason }}</p>
               <p class="id-change">
-                变更前 ID：{{ isMissing(log.beforeId) ? MISSING_TEXT : log.beforeId }}
-                ｜变更后 ID：{{ isMissing(log.afterId) ? MISSING_TEXT : log.afterId }}
+                变更前 ID：{{ fieldText(log.beforeId) }}
+                ｜变更后 ID：{{ fieldText(log.afterId) }}
               </p>
             </div>
           </div>

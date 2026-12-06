@@ -16,7 +16,7 @@ import {
 const PERSON_TYPE_OPTIONS = [
   { value: 'CS', label: '客服' },
   { value: 'CAREGIVER', label: '陪诊师' },
-  { value: 'GENERAL', label: '普通员工' }
+  { value: 'ADMIN', label: '超管' }
 ]
 // 列表筛选用完整四类（AGENTS.md 枚举）
 const PERSON_TYPE_FILTER = [
@@ -28,18 +28,42 @@ const PERSON_TYPE_FILTER = [
 // 等级下拉：初级/中级/高级客服 + 客服主管
 const LEVEL_OPTIONS = ['初级客服', '中级客服', '高级客服', '客服主管']
 // 仅客服有等级；陪诊师/普通员工改为负责区域输入框
-const isCustomerService = computed(() => form.personType === 'CS')
 const personTypeLabel = (value) =>
   PERSON_TYPE_FILTER.find((item) => item.value === value)?.label || value || '-'
 const STATUS_TEXT = { 1: '启用', 0: '停用' }
 
 // 权限角色下拉 GET /roles（启用角色，PC 端可选；id 为雪花 ID 字符串）
 const roleOptions = ref([])
+const editingRoleAssignments = ref([])
 const roleNameMap = computed(() => {
   const map = {}
   roleOptions.value.forEach((role) => { map[role.id] = role.name })
   return map
 })
+const roleMap = computed(() => {
+  const map = new Map()
+  roleOptions.value.forEach((role) => map.set(String(role.id), role))
+  return map
+})
+const roleSelectOptions = computed(() => {
+  const options = [...roleOptions.value]
+  editingRoleAssignments.value.forEach((assignment) => {
+    const roleId = assignment?.roleId === undefined || assignment?.roleId === null ? '' : String(assignment.roleId)
+    if (roleId && !options.some((role) => String(role.id) === roleId)) {
+      options.push({
+        id: roleId,
+        name: assignment.roleName || roleNameMap.value[roleId] || assignment.roleCode || roleId,
+        code: assignment.roleCode || '',
+        baseRole: assignment.baseRole || ''
+      })
+    }
+  })
+  return options
+})
+const selectedRole = computed(
+  () => roleSelectOptions.value.find((role) => String(role.id) === String(form.roleId)) || null
+)
+const isCustomerServiceRole = computed(() => selectedRole.value?.baseRole === 'CS')
 
 // 服务端分页与列表
 const loading = ref(false)
@@ -61,7 +85,8 @@ const buildQuery = () => {
   if (filterPersonType.value) params.personType = filterPersonType.value
   // 雪花 ID 始终字符串，不转数字
   if (filterRoleId.value) params.roleId = String(filterRoleId.value)
-  if (filterStatus.value !== '') params.status = Number(filterStatus.value)
+  // el-select 点清除叉时模型值变为 undefined，Number(undefined) 会产生 NaN，这里只接受 0/1
+  if (filterStatus.value === 0 || filterStatus.value === 1) params.status = Number(filterStatus.value)
   return params
 }
 
@@ -154,6 +179,7 @@ const handlePersonTypeChange = (value) => {
 const openAdd = () => {
   resetForm()
   isEdit.value = false
+  editingRoleAssignments.value = []
   dialogVisible.value = true
   formRef.value?.clearValidate()
 }
@@ -178,10 +204,17 @@ const openEdit = (row) => {
   }
   // 单选回显：取主角色（primaryFlag=1）否则第一个，保持字符串 id
   const assignments = Array.isArray(row.roleAssignments) ? row.roleAssignments : []
+  editingRoleAssignments.value = assignments
   const primary = assignments.find((item) => Number(item.primaryFlag) === 1) || assignments[0]
   form.roleId = primary ? String(primary.roleId) : ''
   dialogVisible.value = true
   formRef.value?.clearValidate()
+}
+
+const handleRoleChange = (roleId) => {
+  const role = roleSelectOptions.value.find((item) => String(item.id) === String(roleId))
+  form.personType = role?.baseRole || form.personType
+  handlePersonTypeChange(form.personType)
 }
 
 // 等级 + 负责区域合并到 levelOrArea（单字段承载，按截图“等级/负责区域”）
@@ -313,9 +346,9 @@ onMounted(() => {
 
     <div class="panel table-card">
       <div class="flex-between table-top">
-        <div>
+        <div class="table-sub">
           <span>员工账号</span>
-          <span class="ml-10 font-bold ">{{ total }}</span>
+          <span class="ml-10 font-bold ">{{ total }}</span> <span class="unit">个</span>
         </div>
         <div class="font-12 font-info">
           权限角色决定菜单与接口，人员类型用于区分业务身份
@@ -333,15 +366,15 @@ onMounted(() => {
         <el-table-column label="权限角色" min-width="160">
           <template #default="{ row }">
             <el-tag v-for="tag in roleTagsOf(row)" :key="tag" size="small" class="role-tag" type="primary">{{ tag
-            }}</el-tag>
+              }}</el-tag>
             <span v-if="roleTagsOf(row).length === 0" style="color:#94a3b8">-</span>
           </template>
         </el-table-column>
-        <el-table-column label="人员类型" min-width="100">
+        <!-- <el-table-column label="人员类型" min-width="100">
           <template #default="{ row }">
             <el-tag size="small" type="info">{{ personTypeLabel(row.personType) }}</el-tag>
           </template>
-        </el-table-column>
+        </el-table-column> -->
         <el-table-column label="等级/负责区域" min-width="160">
           <template #default="{ row }">
             <span class="scope-text">{{ row.levelOrArea || row.department || '-' }}</span>
@@ -351,8 +384,7 @@ onMounted(() => {
         <el-table-column label="电话" prop="phone" min-width="130" />
         <el-table-column label="账号状态" min-width="120">
           <template #default="{ row }">
-            <el-switch :model-value="Number(row.status) === 1" :loading="statusLoadingId === String(row.id)"
-              @change="onStatusChange(row)" />
+
             <span class="status-text" :class="Number(row.status) === 1 ? 'on' : 'off'">
               {{ STATUS_TEXT[Number(row.status)] || '-' }}
             </span>
@@ -361,10 +393,12 @@ onMounted(() => {
         <!-- <el-table-column label="创建时间" min-width="170">
           <template #default="{ row }">{{ formatTime(row.joinDate || row.createTime) }}</template>
         </el-table-column> -->
-        <el-table-column label="操作" width="210" fixed="right">
+        <el-table-column label="操作" width="240" fixed="right">
           <template #default="{ row }">
             <el-button type="primary" link :icon="Edit" @click="openEdit(row)">编辑</el-button>
             <el-button type="warning" link :icon="Key" @click="handleResetPassword(row)">重置密码</el-button>
+            <el-switch :model-value="Number(row.status) === 1" :loading="statusLoadingId === String(row.id)"
+              @change="onStatusChange(row)" class="ml-10" />
           </template>
         </el-table-column>
         <template #empty>
@@ -378,7 +412,7 @@ onMounted(() => {
     </div>
 
     <!-- 新增/编辑共用弹窗 -->
-    <el-dialog v-model="dialogVisible" width="720px" class="staff-dialog" @closed="resetForm">
+    <el-dialog v-model="dialogVisible" width="600px" class="staff-dialog" @closed="resetForm">
       <template #header>
         <div class="dialog-heading">
           <h3>{{ isEdit ? `编辑员工 · ${form.name}` : '新增员工' }}</h3>
@@ -397,21 +431,21 @@ onMounted(() => {
           <el-input v-model="form.username" size="" placeholder="请输入用户名" :disabled="isEdit" />
         </el-form-item>
         <el-form-item :label="isEdit ? '重置密码' : '初始密码'">
-          <el-input v-model="form.password" size="" :placeholder="isEdit ? '无需重置可留空' : '留空默认 123456'"
-            show-password />
+          <el-input v-model="form.password" size="" :placeholder="isEdit ? '无需重置可留空' : '留空默认 123456'" show-password />
         </el-form-item>
         <el-form-item label="权限角色" prop="roleId">
-          <el-select v-model="form.roleId" class="full-control" placeholder="请选择权限角色（单选）">
-            <el-option v-for="role in roleOptions" :key="role.id" :label="role.name" :value="role.id" />
+          <el-select v-model="form.roleId" class="full-control" placeholder="请选择权限角色（单选）" @change="handleRoleChange">
+            <el-option v-for="role in roleSelectOptions" :key="String(role.id)" :label="role.name"
+              :value="String(role.id)" />
           </el-select>
         </el-form-item>
-        <el-form-item label="人员类型" prop="personType">
+        <!-- <el-form-item label="人员类型" prop="personType">
           <el-select v-model="form.personType" class="full-control" placeholder="请选择人员类型"
             @change="handlePersonTypeChange">
             <el-option v-for="item in PERSON_TYPE_OPTIONS" :key="item.value" :label="item.label" :value="item.value" />
           </el-select>
-        </el-form-item>
-        <el-form-item v-if="isCustomerService" label="等级">
+        </el-form-item> -->
+        <el-form-item v-if="isCustomerServiceRole" label="等级">
           <el-select v-model="form.level" class="full-control" clearable placeholder="请选择等级">
             <el-option v-for="level in LEVEL_OPTIONS" :key="level" :label="level" :value="level" />
           </el-select>
@@ -422,15 +456,36 @@ onMounted(() => {
         <el-form-item label="账号状态">
           <div class="flex-between form-item">
             <span>{{ form.status === 1 ? '允许' : '禁止' }}员工登录系统</span>
-            <el-switch v-model="form.status" :active-value="1" :inactive-value="0" active-text="允许" inactive-text="禁止"
-              inline-prompt />
+            <el-switch v-model="form.status" :active-value="1" :inactive-value="0" inline-prompt />
           </div>
         </el-form-item>
+        <div class="alert-item">
+          <div class="flex-start">
+            <i class="el-icon-service"></i>
+            <div>权限与身份相互独立</div>
+          </div>
+          <div>
+          </div>
+        </div>
 
-        <el-alert class="full staff-tip" type="info" :closable="false" show-icon title="权限与身份相互独立"
-          description="权限角色决定员工可以访问哪些菜单和接口；人员类型用于区分客服、陪诊师等员工业务身份，用户服务关系不在此处维护。" />
+
       </el-form>
+      <div class="rule-banner">
 
+        <div class="flex-start blue-dark">
+          <el-icon style="margin-right: 5px;">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+              stroke-linejoin="round" color="#0d3bbc">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            </svg>
+          </el-icon>
+          <div>权限与身份相互独立</div>
+        </div>
+        <div>
+          权限角色决定员工可以访问哪些菜单和接口；人员类型用于区分客服、陪诊师等员工业务身份，用户服务关系不在此处维护。
+        </div>
+
+      </div>
       <template #footer>
         <el-button size="" @click="dialogVisible = false">取消</el-button>
         <el-button type="primary" size="" :loading="submitting" @click="handleSubmit">
@@ -453,11 +508,6 @@ onMounted(() => {
   justify-content: space-between;
 }
 
-.page-header h1 {
-  margin: 0;
-  font-size: 24px;
-  font-weight: 700;
-}
 
 .page-header p {
   margin: 8px 0 0;
@@ -612,6 +662,20 @@ onMounted(() => {
 
 .el-alert__description {
   font-size: 13px;
+}
+
+.table-sub span {
+  font-size: 13px;
+}
+
+.table-sub .font-bold {
+  font-size: 15px;
+}
+
+.table-sub .unit {
+  color: #9ca3af;
+  font-size: 12px;
+
 }
 </style>
 

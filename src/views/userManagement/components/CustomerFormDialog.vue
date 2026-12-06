@@ -6,7 +6,7 @@ import {
   updatePatientById,
   getDictOptions
 } from '../../../api/index.js'
-import { HEALTH_STATUS_OPTIONS } from '../../../utils/index.js'
+import { HEALTH_STATUS_SELECT_OPTIONS, normalizeHealthStatus } from '../../../utils/index.js'
 
 const props = defineProps({
   visible: { type: Boolean, default: false },
@@ -31,7 +31,7 @@ const createDefaultForm = () => ({
   diseaseIntro: '',
   surgeryType: '',
   surgeryDate: '',
-  healthStatus: '良好',
+  healthStatus: 'GOOD',
   enableHealthManage: true
 })
 
@@ -119,7 +119,7 @@ watch(
         diseaseIntro: r.diseaseIntro || '',
         surgeryType: r.surgeryType || '',
         surgeryDate: r.surgeryDate ? String(r.surgeryDate).slice(0, 10) : '',
-        healthStatus: r.healthStatus || '良好',
+        healthStatus: normalizeHealthStatus(r.healthStatus || 'GOOD'),
         enableHealthManage: true
       })
     }
@@ -164,7 +164,7 @@ const handleSubmit = async () => {
     diseaseIntro: form.diseaseIntro || undefined,
     surgeryType: form.surgeryType || undefined,
     surgeryDate: form.surgeryDate || undefined,
-    healthStatus: form.healthStatus
+    healthStatus: normalizeHealthStatus(form.healthStatus)
     // 「启用健康管理」开关：Patient 暂无对应后端字段，当前不持久化
   }
   submitting.value = true
@@ -187,7 +187,7 @@ const handleSubmit = async () => {
   <el-dialog
     :model-value="visible"
     :title="isEdit ? '编辑用户' : '新增用户'"
-    width="720px"
+    width="600px"
     :close-on-click-modal="false"
     @close="handleClose"
   >
@@ -201,7 +201,7 @@ const handleSubmit = async () => {
       description="区域/医院/科室/医生下拉来自 /dict/options，字典为空时无法选择，请先在机构管理中维护。"
       class="dict-tip"
     />
-    <el-form ref="formRef" :model="form" :rules="rules" label-width="110px" label-position="right">
+    <el-form ref="formRef" :model="form" :rules="rules" label-width="110px" label-position="top">
       <el-row :gutter="16">
         <el-col :span="12">
           <el-form-item label="姓名" prop="name">
@@ -226,14 +226,7 @@ const handleSubmit = async () => {
             <el-input v-model="form.phone" placeholder="请输入电话号码" maxlength="11" clearable />
           </el-form-item>
         </el-col>
-        <el-col :span="12">
-          <el-form-item label="区域" prop="region">
-            <el-select v-model="form.region" placeholder="请选择区域" class="full-width" @change="onRegionChange">
-              <el-option v-for="item in regionOptions" :key="item.id" :label="item.name" :value="item.name" />
-            </el-select>
-          </el-form-item>
-        </el-col>
-        <el-col :span="12">
+         <el-col :span="12">
           <el-form-item label="医院" prop="hospitalId">
             <el-select
               v-model="form.hospitalId"
@@ -245,6 +238,14 @@ const handleSubmit = async () => {
             </el-select>
           </el-form-item>
         </el-col>
+        <el-col :span="12">
+          <el-form-item label="区域" prop="region">
+            <el-select v-model="form.region" placeholder="请选择区域" class="full-width" @change="onRegionChange">
+              <el-option v-for="item in regionOptions" :key="item.id" :label="item.name" :value="item.name" />
+            </el-select>
+          </el-form-item>
+        </el-col>
+       
         <el-col :span="12">
           <el-form-item label="科室" prop="departmentId">
             <el-select
@@ -297,7 +298,8 @@ const handleSubmit = async () => {
         <el-col :span="12">
           <el-form-item label="健康状态">
             <el-select v-model="form.healthStatus" class="full-width">
-              <el-option v-for="item in HEALTH_STATUS_OPTIONS" :key="item" :label="item" :value="item" />
+              <el-option v-for="item in HEALTH_STATUS_SELECT_OPTIONS" :key="item.value" :label="item.label"
+                :value="item.value" />
             </el-select>
           </el-form-item>
         </el-col>

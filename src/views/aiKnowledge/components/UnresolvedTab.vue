@@ -206,7 +206,7 @@ const handleIgnore = (row) => {
         ElMessage.error(err?.message || '操作失败')
       }
     })
-    .catch(() => {})
+    .catch(() => { })
 }
 
 /* ---------------- 定位高亮（从概览跳入） ---------------- */
@@ -261,7 +261,7 @@ defineExpose({ refresh: fetchList })
       </p>
     </div>
 
-    <div class="panel filter-card">
+    <!-- <div class="panel filter-card">
       <span class="filter-label">状态</span>
       <el-select v-model="filterStatus" class="filter-select" clearable placeholder="全部状态" @change="handleStatusChange">
         <el-option
@@ -271,40 +271,35 @@ defineExpose({ refresh: fetchList })
           :value="key"
         />
       </el-select>
-    </div>
+    </div> -->
 
     <div class="panel table-card">
-      <el-table
-        v-loading="loading"
-        :data="tableData"
-        stripe
-        table-layout="fixed"
-        :row-class-name="({ row }) => (String(row.id) === highlightId ? `row-focus kb-row-${String(row.id)}` : `kb-row-${String(row.id)}`)"
-      >
-        <el-table-column label="原始问法" prop="question" min-width="220" show-overflow-tooltip />
+      <el-table v-loading="loading" :data="tableData" stripe table-layout="fixed"
+        :row-class-name="({ row }) => (String(row.id) === highlightId ? `row-focus kb-row-${String(row.id)}` : `kb-row-${String(row.id)}`)">
+        <el-table-column label="原始问法" prop="question" min-width="400" show-overflow-tooltip />
         <el-table-column label="来源用户" width="130">
           <template #default="{ row }">
             <span v-if="isMissing(row.sourceUserName)" class="missing">{{ MISSING_TEXT }}</span>
             <span v-else>{{ row.sourceUserName }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="科室" width="120">
+        <el-table-column label="科室" width="100">
           <template #default="{ row }">
             <span v-if="isMissing(row.sourceDepartment)" class="missing">{{ MISSING_TEXT }}</span>
             <span v-else>{{ row.sourceDepartment }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="发生时间" width="160">
+        <el-table-column label="发生时间" width="140">
           <template #default="{ row }">{{ formatTime(row.occurredAt) }}</template>
         </el-table-column>
-        <el-table-column label="匹配度" width="110">
+        <el-table-column label="匹配度" width="80">
           <template #default="{ row }">
             <span :class="{ 'score-low': scoreInfo(row.matchScore).low }">
               {{ scoreInfo(row.matchScore).text }}
             </span>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="120">
+        <el-table-column label="状态" width="100">
           <template #default="{ row }">
             <el-tag :type="STATUS_META[row.status]?.type || 'info'" size="small">
               {{ STATUS_META[row.status]?.label || row.status || MISSING_TEXT }}
@@ -317,8 +312,8 @@ defineExpose({ refresh: fetchList })
               <el-button type="primary" link @click="openConvert(row)">转问答</el-button>
               <el-button type="primary" link @click="openMerge(row)">合并</el-button>
               <el-button type="warning" link @click="handleIgnore(row)">忽略</el-button>
+              <el-button type="primary" link @click="openDetail(row)">查看</el-button>
             </template>
-            <el-button v-else type="primary" link @click="openDetail(row)">查看</el-button>
           </template>
         </el-table-column>
         <template #empty>
@@ -326,32 +321,28 @@ defineExpose({ refresh: fetchList })
         </template>
       </el-table>
 
-      <el-pagination
-        class="list-pager"
-        background
-        :current-page="page"
-        :page-size="pageSize"
-        :page-sizes="[10, 20, 50, 100]"
-        :total="total"
-        layout="total, sizes, prev, pager, next"
-        @current-change="handlePageChange"
-        @size-change="handleSizeChange"
-      />
+      <el-pagination class="list-pager" background :current-page="page" :page-size="pageSize"
+        :page-sizes="[10, 20, 50, 100]" :total="total" layout="total, sizes, prev, pager, next"
+        @current-change="handlePageChange" @size-change="handleSizeChange" />
     </div>
 
     <!-- 详情弹窗（G9：无业务编号 code，缺失只显示通用标题，不伪造 U 编号） -->
-    <el-dialog
-      v-model="detailVisible"
-      width="600px"
-      class="kb-dialog"
-      :title="current && !isMissing(current.code) ? `#${current.code}` : '未解决问题详情'"
-    >
-      <template v-if="current">
-        <div class="detail-grid">
-          <div class="detail-item">
-            <span class="detail-label">发生时间</span>
-            <span>{{ formatTime(current.occurredAt) }}</span>
+    <el-dialog v-model="detailVisible" width="500px" class="kb-dialog">
+      <template #header>
+        <div class="dialog-header">
+          <div class="dialog-main-title">{{ current && !isMissing(current.code) ? `#${current.code}` : '未解决问题详情' }}
           </div>
+          <div class="dialog-subtitle"> {{ formatTime(current.occurredAt) }}</div>
+        </div>
+      </template>
+      <template v-if="current">
+       
+        <div class="detail-block">
+          <span class="detail-label">原始问法</span>
+          <div class="question-warm-box mb-20">{{ current.question }}</div>
+        </div>
+        <div class="detail-grid">
+
           <div class="detail-item">
             <span class="detail-label">来源用户</span>
             <span v-if="isMissing(current.sourceUserName)" class="missing">{{ MISSING_TEXT }}</span>
@@ -374,16 +365,16 @@ defineExpose({ refresh: fetchList })
             </span>
           </div>
         </div>
-        <div class="detail-block">
-          <span class="detail-label">原始问法</span>
-          <div class="question-warm-box">{{ current.question }}</div>
-        </div>
+
       </template>
     </el-dialog>
 
     <!-- 转问答弹窗（复用新增标准问答形态，提交走 convert 接口） -->
-    <el-dialog v-model="convertVisible" width="600px" class="kb-dialog" title="新增标准问答">
-      <p class="dialog-subtitle">标准问、相似问和标准答案将作为智能客服的训练数据。</p>
+    <el-dialog v-model="convertVisible" width="600px" class="kb-dialog" title="转问答">
+      <div class="dialog-header">
+        <div class="dialog-subtitle"> 标准问、相似问和标准答案将作为智能客服的训练数据。</div>
+      </div>
+
       <el-form ref="convertFormRef" :model="convertForm" :rules="convertRules" label-position="top">
         <el-form-item label="科室">
           <el-input v-model="convertForm.department" placeholder="来源/建议科室已预填，可修改" />
@@ -410,33 +401,16 @@ defineExpose({ refresh: fetchList })
       </p>
       <el-form label-position="top">
         <el-form-item label="目标问答 *" required>
-          <el-select
-            v-model="targetEntryId"
-            class="full-control"
-            filterable
-            remote
-            clearable
-            placeholder="输入关键词搜索标准问"
-            :remote-method="searchEntries"
-            :loading="entrySearching"
-          >
-            <el-option
-              v-for="entry in entryOptions"
-              :key="String(entry.id)"
-              :label="entryLabel(entry)"
-              :value="String(entry.id)"
-            />
+          <el-select v-model="targetEntryId" class="full-control" filterable remote clearable placeholder="输入关键词搜索标准问"
+            :remote-method="searchEntries" :loading="entrySearching">
+            <el-option v-for="entry in entryOptions" :key="String(entry.id)" :label="entryLabel(entry)"
+              :value="String(entry.id)" />
           </el-select>
         </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="mergeVisible = false">取消</el-button>
-        <el-button
-          type="primary"
-          :disabled="!targetEntryId"
-          :loading="mergeSubmitting"
-          @click="handleMergeSubmit"
-        >
+        <el-button type="primary" :disabled="!targetEntryId" :loading="mergeSubmitting" @click="handleMergeSubmit">
           确认合并
         </el-button>
       </template>
@@ -520,6 +494,7 @@ defineExpose({ refresh: fetchList })
   from {
     background: #fde68a;
   }
+
   to {
     background: #fef3c7;
   }
@@ -542,29 +517,34 @@ defineExpose({ refresh: fetchList })
 
 .detail-label {
   display: block;
-  margin-bottom: 6px;
-  font-size: 13px;
-  font-weight: 600;
-  color: #6b7280;
+  margin-bottom: 8px;
+  /* font-size: 13px; */
+  /* font-weight: 600; */
+  color: #9ca3af;
 }
 
 .detail-grid .detail-label {
   margin-bottom: 0;
 }
 
+
+
 .question-warm-box {
-  padding: 14px 16px;
+  padding: 10px 16px;
   border: 1px solid #fed7aa;
   border-radius: 8px;
   background: #fff7ed;
   color: #9a3412;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   word-break: break-word;
 }
 
+:deep(.el-dialog__header){
+  padding-bottom: 6px;
+}
 .dialog-subtitle {
-  margin: 0 0 18px;
+  margin: 5px 0 20px 0;
   font-size: 13px;
   color: #9ca3af;
 }

@@ -8,7 +8,7 @@ import {
   markConversationReadById,
   sendConversationMessageById
 } from '../../../api/index.js'
-import { MISSING_TEXT, isMissing } from '../../../utils/index.js'
+import { fieldText, isMissing } from '../../../utils/index.js'
 import CsMessageList from './CsMessageList.vue'
 import CsFaqPanel from './CsFaqPanel.vue'
 
@@ -34,7 +34,7 @@ const faqVisible = ref(false)
 
 const patientId = computed(() => (props.patient?.id ? String(props.patient.id) : ''))
 const patientName = computed(() =>
-  isMissing(props.patient?.name) ? MISSING_TEXT : props.patient.name
+  fieldText(props.patient?.name)
 )
 const surgeryType = computed(() => props.patient?.surgeryType || '')
 

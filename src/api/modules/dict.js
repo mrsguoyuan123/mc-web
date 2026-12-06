@@ -442,6 +442,33 @@ export function deleteDictTagById(id) {
   return http.delete(`/dict/tags/${encodeURIComponent(String(id))}`)
 }
 
+/* -------------------------------------------------------------------------- */
+/*  疾病字典（动态枚举）                                                        */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * 查询疾病字典列表（JWT 接口，动态枚举，不分页）
+ * 路径：GET /dict/diseases
+ * 无请求参数
+ * @returns {Promise<Array<Object>>} 疾病字典数组，元素含 id（雪花 ID 字符串）、
+ *   name 疾病名称、sortNo 排序号、status（1 启 0 停）
+ */
+export function getDictDiseases() {
+  return http.get('/dict/diseases')
+}
+
+/**
+ * 新增疾病字典（JWT 接口，公司管理）
+ * 路径：POST /dict/diseases
+ * @param {Object} data 疾病内容
+ * @param {string} data.name 疾病名称（必填）
+ * @param {number} [data.status] 状态：1 启用 / 0 停用
+ * @returns {Promise<null>} ApiResponse 的 data，通常为空，成功看 code=0
+ */
+export function createDictDisease(data) {
+  return http.post('/dict/diseases', data)
+}
+
 export default {
   getDictOverview,
   getDictOptions,
@@ -469,5 +496,143 @@ export default {
   getDictTagList,
   createDictTag,
   updateDictTagById,
-  deleteDictTagById
+  deleteDictTagById,
+  getDictDiseases,
+  createDictDisease
+}
+
+/* ===== merge3 ===== */
+// GET /dict/areas · 院区列表
+export function getDictAreas(params = {}) {
+  return http.get('/dict/areas', params)
+}
+
+// POST /dict/areas · 新增院区（公司管理）
+export function createDictAreas(data) {
+  return http.post('/dict/areas', data)
+}
+
+// GET /dict/areas/page · 院区分页
+export function getDictAreasPage(params = {}) {
+  return http.get('/dict/areas/page', params)
+}
+
+// DELETE /dict/areas/{id} · 删除院区（公司管理）
+export function deleteDictAreasById(id) {
+  return http.delete(`/dict/areas/${encodeURIComponent(String(id))}`)
+}
+
+// GET /dict/areas/{id} · 院区详情
+export function getDictAreasById(id) {
+  return http.get(`/dict/areas/${encodeURIComponent(String(id))}`)
+}
+
+// PUT /dict/areas/{id} · 修改院区（公司管理）
+export function updateDictAreasById(id, data) {
+  return http.put(`/dict/areas/${encodeURIComponent(String(id))}`, data)
+}
+
+// GET /dict/departments · 科室列表
+export function getDictDepartments(params = {}) {
+  return http.get('/dict/departments', params)
+}
+
+// POST /dict/departments · 新增科室（公司管理）
+export function createDictDepartments(data) {
+  return http.post('/dict/departments', data)
+}
+
+// GET /dict/departments/page · 科室分页
+export function getDictDepartmentsPage(params = {}) {
+  return http.get('/dict/departments/page', params)
+}
+
+// GET /dict/departments/stats · 科室管理指标统计
+export function getDictDepartmentsStats() {
+  return http.get('/dict/departments/stats')
+}
+
+// DELETE /dict/departments/{id} · 删除科室（公司管理）
+export function deleteDictDepartmentsById(id) {
+  return http.delete(`/dict/departments/${encodeURIComponent(String(id))}`)
+}
+
+// GET /dict/departments/{id} · 科室详情
+export function getDictDepartmentsById(id) {
+  return http.get(`/dict/departments/${encodeURIComponent(String(id))}`)
+}
+
+// PUT /dict/departments/{id} · 修改科室（公司管理）
+export function updateDictDepartmentsById(id, data) {
+  return http.put(`/dict/departments/${encodeURIComponent(String(id))}`, data)
+}
+
+// GET /dict/doctors · 医生库列表（字典，无账号）
+export function getDictDoctors(params = {}) {
+  return http.get('/dict/doctors', params)
+}
+
+// POST /dict/doctors · 新增医生（公司管理）
+export function createDictDoctors(data) {
+  return http.post('/dict/doctors', data)
+}
+
+// DELETE /dict/doctors/{id} · 删除医生（公司管理）
+export function deleteDictDoctorsById(id) {
+  return http.delete(`/dict/doctors/${encodeURIComponent(String(id))}`)
+}
+
+// PUT /dict/doctors/{id} · 修改医生（公司管理）
+export function updateDictDoctorsById(id, data) {
+  return http.put(`/dict/doctors/${encodeURIComponent(String(id))}`, data)
+}
+
+// GET /dict/hospitals · 医院字典分页列表
+export function getDictHospitals(params = {}) {
+  return http.get('/dict/hospitals', params)
+}
+
+// POST /dict/hospitals · 新增医院（公司管理）
+export function createDictHospitals(data) {
+  return http.post('/dict/hospitals', data)
+}
+
+// GET /dict/hospitals/stats · 医院管理指标统计
+export function getDictHospitalsStats() {
+  return http.get('/dict/hospitals/stats')
+}
+
+// DELETE /dict/hospitals/{id} · 删除医院（公司管理）
+export function deleteDictHospitalsById(id) {
+  return http.delete(`/dict/hospitals/${encodeURIComponent(String(id))}`)
+}
+
+// GET /dict/hospitals/{id} · 医院详情
+export function getDictHospitalsById(id) {
+  return http.get(`/dict/hospitals/${encodeURIComponent(String(id))}`)
+}
+
+// PUT /dict/hospitals/{id} · 修改医院（公司管理）
+export function updateDictHospitalsById(id, data) {
+  return http.put(`/dict/hospitals/${encodeURIComponent(String(id))}`, data)
+}
+
+// GET /dict/tags · 患者标签列表（动态枚举）
+export function getDictTags() {
+  return http.get('/dict/tags')
+}
+
+// POST /dict/tags · 新增标签（公司管理）
+export function createDictTags(data) {
+  return http.post('/dict/tags', data)
+}
+
+// DELETE /dict/tags/{id} · 删除标签（公司管理）
+export function deleteDictTagsById(id) {
+  return http.delete(`/dict/tags/${encodeURIComponent(String(id))}`)
+}
+
+// PUT /dict/tags/{id} · 修改标签（公司管理）
+export function updateDictTagsById(id, data) {
+  return http.put(`/dict/tags/${encodeURIComponent(String(id))}`, data)
 }

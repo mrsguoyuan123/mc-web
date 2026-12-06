@@ -5,7 +5,11 @@ import { getCsPatientById } from '../../../api/index.js'
 import {
   HEALTH_STATUS_TAG,
   MISSING_TEXT,
+  fieldText,
+  formatFieldText,
   healthStatusText,
+  isEmptyValue,
+  isFieldMissing,
   isMissing
 } from '../../../utils/index.js'
 import { avatarColor, maskPhone } from '../utils.js'
@@ -78,8 +82,12 @@ const handleTabChange = (key) => {
 }
 
 const genderAge = computed(() => {
-  const gender = isMissing(summary.value.gender) ? '-' : summary.value.gender
-  const age = isMissing(summary.value.age) ? '-' : `${summary.value.age}岁`
+  const gender = fieldText(summary.value.gender)
+  const age = isFieldMissing(summary.value.age)
+    ? MISSING_TEXT
+    : isEmptyValue(summary.value.age)
+      ? '-'
+      : `${summary.value.age}岁`
   return `${gender} / ${age}`
 })
 </script>
@@ -102,7 +110,7 @@ const genderAge = computed(() => {
           </div>
           <!-- 接口未提供：Patient/CsPatientDetail 均无用户编号字段，待后端补 patientCode -->
           <p class="title-sub">
-            {{ isMissing(summary.name) ? MISSING_TEXT : summary.name }}
+            {{ fieldText(summary.name) }}
             · 用户编号
             <span class="missing">{{ MISSING_TEXT }}</span>
           </p>
@@ -121,21 +129,17 @@ const genderAge = computed(() => {
             {{ isMissing(summary.name) ? '?' : String(summary.name).slice(0, 1) }}
           </span>
           <div class="summary-user">
-            <strong :class="{ missing: isMissing(summary.name) }">
-              {{ isMissing(summary.name) ? MISSING_TEXT : summary.name }}
-            </strong>
+            <strong :class="{ missing: isFieldMissing(summary.name) }">{{ fieldText(summary.name) }}</strong>
             <span class="sub-line">{{ genderAge }}</span>
             <span class="sub-line">
-              {{ isMissing(summary.phone) ? MISSING_TEXT : maskPhone(summary.phone) }}
+              {{ formatFieldText(summary.phone, maskPhone) }}
             </span>
           </div>
         </div>
 
         <div class="summary-block">
           <label>医院</label>
-          <p :class="{ missing: isMissing(summary.hospitalName) }">
-            {{ isMissing(summary.hospitalName) ? MISSING_TEXT : summary.hospitalName }}
-          </p>
+          <p :class="{ missing: isFieldMissing(summary.hospitalName) }">{{ fieldText(summary.hospitalName) }}</p>
         </div>
         <div class="summary-block">
           <!-- 接口未提供：CsPatientDetail 仅回传 departmentId，无科室名称 -->
@@ -145,13 +149,14 @@ const genderAge = computed(() => {
         <div class="summary-block">
           <label>健康状态</label>
           <el-tag
-            v-if="!isMissing(summary.healthStatus)"
+            v-if="!isFieldMissing(summary.healthStatus) && !isEmptyValue(summary.healthStatus)"
             size="small"
             :type="HEALTH_STATUS_TAG[summary.healthStatus] || 'info'"
           >
             {{ healthStatusText(summary.healthStatus) }}
           </el-tag>
-          <p v-else class="missing">{{ MISSING_TEXT }}</p>
+          <p v-else-if="isFieldMissing(summary.healthStatus)" class="missing">{{ MISSING_TEXT }}</p>
+          <p v-else>-</p>
         </div>
 
         <div class="summary-status">

@@ -158,3 +158,34 @@ export default {
   getFollowUpPhoneStatusById,
   getFollowUpSummary
 }
+
+/* ===== merge3 ===== */
+// GET /follow-up/tasks · 随访任务列表（PC工作流+手机端同源）
+export function getFollowUpTasks(params = {}) {
+  return http.get('/follow-up/tasks', params)
+}
+
+// POST /follow-up/tasks · 创建随访任务
+export function createFollowUpTasks(data) {
+  return http.post('/follow-up/tasks', data)
+}
+
+// PUT /follow-up/tasks/{id} · 更新任务（分配/改期/状态流转）
+export function updateFollowUpTasksById(id, data) {
+  return http.put(`/follow-up/tasks/${encodeURIComponent(String(id))}`, data)
+}
+
+// GET /follow-up/tasks/{id}/calls · 历史通话记录
+export function getFollowUpTasksCallsById(id) {
+  return http.get(`/follow-up/tasks/${encodeURIComponent(String(id))}/calls`)
+}
+
+// POST /follow-up/tasks/{id}/calls · 提交电话随访记录（PC 4步表单）
+export function createFollowUpTasksCallsById(id, data) {
+  return http.post(`/follow-up/tasks/${encodeURIComponent(String(id))}/calls`, data)
+}
+
+// GET /follow-up/tasks/{id}/phone-status · 电话按钮状态（未拨打=绿/已拨打=蓝）
+export function getFollowUpTasksPhoneStatusById(id) {
+  return http.get(`/follow-up/tasks/${encodeURIComponent(String(id))}/phone-status`)
+}

@@ -37,7 +37,8 @@ const buildQuery = () => {
   const params = { personType: 'CS', page: page.value, pageSize: pageSize.value }
   const word = keyword.value.trim()
   if (word) params.keyword = word
-  if (filterStatus.value !== '') params.status = Number(filterStatus.value)
+  // el-select 点清除叉时模型值变为 undefined，Number(undefined) 会产生 NaN，这里只接受 0/1
+  if (filterStatus.value === 0 || filterStatus.value === 1) params.status = Number(filterStatus.value)
   return params
 }
 
@@ -187,7 +188,7 @@ onMounted(() => {
     <!-- 客服列表 -->
     <div class="panel table-card">
       <el-table v-loading="loading" :data="filteredData" stripe>
-        <el-table-column label="姓名" min-width="150">
+        <el-table-column label="姓名" min-width="100">
           <template #default="{ row }">
             <div class="name-cell">
               <!-- <el-avatar :size="32">{{ (row.name || '-').slice(0, 1) }}</el-avatar> -->
@@ -195,14 +196,14 @@ onMounted(() => {
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="客服等级" min-width="120">
+        <el-table-column label="客服等级" min-width="100">
           <template #default="{ row }">
             <el-tag v-if="row.levelOrArea" type="primary" effect="plain" round size="small">{{ row.levelOrArea
               }}</el-tag>
             <span v-else class="text-muted">-</span>
           </template>
         </el-table-column>
-        <el-table-column prop="username" label="用户名" min-width="120" />
+        <el-table-column prop="username" label="用户名" min-width="80" />
         <el-table-column prop="phone" label="手机号" min-width="130" />
         <el-table-column label="当前负责用户数" min-width="140" align="center">
           <template #default="{ row }">
@@ -279,11 +280,6 @@ onMounted(() => {
   color: #1f2937;
 }
 
-.page-header h1 {
-  margin: 0;
-  font-size: 24px;
-  font-weight: 700;
-}
 
 .page-header p {
   margin: 8px 0 0;

@@ -10,41 +10,44 @@ const router = useRouter()
 const collapsed = ref(false)
 const adminRoute = router.options.routes.find((item) => item.path === '/')
 
+// 严格按照侧边截图顺序：
+// 数据看板
+// 机构管理：医院管理、科室管理
+// 用户管理仓
+// 医生管理仓：医生注册与管理
+// 人员管理：员工管理、角色管理
+// 服务运营：客服管理、驻点管理
+// 小程序管理：客服回复模板、宣教管理、饮食六餐、小程序告知书、用户消息通知
+// 智能客服知识库
+// 账户系统管理
 const menuOrder = [
-  // 数据看板（管理员首页，对应侧边栏截图首项）
   '/dashboard',
-  // 医院端 / 科室端 / 驻点端角色首页（按角色过滤后在各自菜单内置顶）
+  '/hospital',
+  '/department',
+  '/userManagement',
+  '/doctorManage',
+  '/staffManage',
+  '/roleManagement',
+  '/csManage',
+  '/stationManage',
+  '/templateManage',
+  '/educationManage',
+  '/dietPlan',
+  '/noticeDocManage',
+  '/userMessageNotice',
+  '/aiKnowledge',
+  '/accountManage',
+  // 角色首页（不参与侧边排序，仅路由跳转）
   '/hospitalManage/dashboard',
   '/hospitalManage/departmentDashboard',
   '/station/workbench',
   '/station/doctorAdd',
-  // 机构管理
-  '/hospital',
-  '/department',
-  // 用户管理仓
-  '/userManagement',
-  // 医生管理仓
-  '/doctorManage',
-  '/doctorAudit',
-  // 人员管理
-  '/staffManage',
-  '/roleManagement',
-  // 服务运营
-  '/csManage',
-  '/stationManage',
-  // 小程序管理
-  '/templateManage',
-  '/announceManage',
-  '/bannerManage',
-  '/noticeDocManage',
-  '/userMessageNotice',
-  // 智能客服知识库 / 账户系统管理
-  '/aiKnowledge',
-  '/accountManage',
-  // 客服端角色菜单（service 角色可见，保持原顺序）
+  // service客服角色菜单
   '/serviceChatManage',
   '/servicePushManage',
-  // 历史/隐藏路由兜底排序
+  // 隐藏/兜底路由
+  '/userManagementDetail',
+  '/user/healthRecord',
   '/dataOverview',
   '/dictionaries',
   '/hospitalArea',
@@ -58,7 +61,8 @@ const menuOrder = [
   '/packageOrderManage',
   '/careOrderManage',
   '/escortOrderManage',
-  '/user/healthRecord'
+  '/announceManage',
+  '/bannerManage'
 ]
 
 const groupParentPaths = ['/doctors']
@@ -90,10 +94,11 @@ const menuItems = computed(() => {
       items.push(group)
     }
 
+    const group = groups.get(meta.group)
     if (groupParentPaths.includes(record.path)) {
-      groups.get(meta.group).parentRecord = record
+      group.parentRecord = record
     } else {
-      groups.get(meta.group).children.push(record)
+      group.children.push(record)
     }
   })
   return items
@@ -142,7 +147,6 @@ const handleCommand = async (command) => {
   }
 }
 
-// 已登录切换角色：换 token 后整页重载，清空缓存并重新拉取菜单与首页数据
 const handleSwitchRole = async (roleItem) => {
   if (!roleItem || roleItem.code === auth.role) return
   try {
@@ -236,7 +240,6 @@ const handleSwitchRole = async (roleItem) => {
           </el-button>
 
           <div class="header-heading">
-           
             <el-breadcrumb class="top-breadcrumb" separator="/">
               <el-breadcrumb-item
                 v-for="(item, index) in breadcrumbs"
@@ -258,9 +261,7 @@ const handleSwitchRole = async (roleItem) => {
             <div class="user-profile">
               <el-avatar :size="34" class="user-avatar">{{ profile.avatar }}</el-avatar>
               <span class="user-meta">
-                
                 <el-text class="mx-1" style="font-weight: bold;">{{ auth.user?.username || profile.name }}</el-text>
-                
                 <el-text class="mx-1" size="small" type="info">{{ profile.label }}</el-text>
               </span>
               <el-icon><ArrowDown /></el-icon>
@@ -481,20 +482,6 @@ const handleSwitchRole = async (roleItem) => {
   gap: 4px;
 }
 
-.system-title {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  color: #111827;
-  font-size: 16px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.system-title .el-icon {
-  color: #2563eb;
-}
-
 .top-breadcrumb {
   line-height: 1;
 }
@@ -549,12 +536,6 @@ const handleSwitchRole = async (roleItem) => {
   font-weight: 700;
 }
 
-.user-name {
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1;
-}
-
 .main-content {
   background: #f5f7fa;
   padding: 24px;
@@ -569,7 +550,6 @@ const handleSwitchRole = async (roleItem) => {
     padding: 14px;
   }
 
-  .system-title,
   .top-breadcrumb {
     display: none;
   }

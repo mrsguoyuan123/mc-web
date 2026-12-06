@@ -35,15 +35,19 @@ const rateText = computed(() =>
   isMissing(overview.value?.hitRate30d) ? MISSING_TEXT : toPercent(overview.value.hitRate30d)
 )
 
-// G2：环比字段缺失时整行隐藏，不写死数据
+
 const deltaVisible = computed(() => !isMissing(overview.value?.hitRateDelta))
 const deltaText = computed(() => {
-  const num = Number(overview.value.hitRateDelta)
+  const raw = overview.value?.hitRateDelta
+  if (isMissing(raw)) return MISSING_TEXT
+  const num = Number(raw)
   if (Number.isNaN(num)) return MISSING_TEXT
-  const percent = Math.abs(num) <= 1 ? num * 100 : num
+  // hitRateDelta 是百分点差值（小数），统一 *100
+  const percent = num * 100
   const rounded = Math.round(percent * 10) / 10
   return `${rounded > 0 ? '+' : ''}${rounded}%`
 })
+
 
 const pendingText = computed(() =>
   isMissing(overview.value?.unresolvedPending)
@@ -53,7 +57,7 @@ const pendingText = computed(() =>
 
 const fetchUnresolved = async () => {
   try {
-    const res = await getKbUnresolvedPage({ status: 'PENDING', page: 1, pageSize: 3 })
+    const res = await getKbUnresolvedPage({ status: 'PENDING', page: 1, pageSize: 100 })
     unresolvedList.value = Array.isArray(res) ? res : (res?.list || [])
   } catch {
     unresolvedList.value = []
@@ -91,7 +95,7 @@ const versionTime = (row) => {
 const versionQaText = (row) =>
   isMissing(row.qaCount) ? MISSING_TEXT : Number(row.qaCount).toLocaleString()
 
-/* ---------------- 近 7 天命中趋势（G1 占位） ---------------- */
+/* ---------------- 近 7 天命中趋势（GET /kb/hit-trend） ---------------- */
 
 const trendChartRef = ref()
 let trendChart = null
@@ -113,7 +117,7 @@ const renderTrend = () => {
     },
     xAxis: {
       type: 'category',
-      data: trendData.value.map((item) => String(item.date).slice(5)),
+      data: trendData.value.map((item) => item.day || String(item.date).slice(5)),
       axisTick: { show: false },
       axisLine: { lineStyle: { color: '#e5e7eb' } },
       axisLabel: { color: '#94a3b8', fontSize: 11 }
@@ -130,14 +134,14 @@ const renderTrend = () => {
         type: 'bar',
         data: trendData.value.map((item) => Number(item.hit) || 0),
         itemStyle: { color: '#16a34a', borderRadius: [4, 4, 0, 0] },
-        barMaxWidth: 22
+        barMaxWidth: 10
       },
       {
         name: '未命中',
         type: 'bar',
         data: trendData.value.map((item) => Number(item.miss) || 0),
         itemStyle: { color: '#f59e0b', borderRadius: [4, 4, 0, 0] },
-        barMaxWidth: 22
+        barMaxWidth: 10
       }
     ]
   })
@@ -147,7 +151,7 @@ const renderTrend = () => {
 
 const fetchTrend = async () => {
   try {
-    const res = await getKbHitTrend({ days: 7 })
+    const res = await getKbHitTrend()
     const list = Array.isArray(res) ? res : (res?.list || [])
     trendData.value = list.filter((item) => item && !isMissing(item.date))
     trendEmpty.value = trendData.value.length === 0
@@ -188,51 +192,67 @@ onBeforeUnmount(() => {
 <template>
   <div class="overview-tab">
     <!-- 三张统计卡 -->
+
     <div class="stat-grid">
       <div class="panel stat-card">
-        <div class="stat-head">
-          <span class="stat-label">知识条目总数</span>
-          <el-icon class="stat-icon is-blue"><Files /></el-icon>
-        </div>
-        <div class="stat-num" :class="{ missing: isMissing(overview?.total) }">{{ totalText }}</div>
-        <div class="stat-sub">
-          已发布
-          <span :class="{ missing: isMissing(overview?.published) }">
-            {{ isMissing(overview?.published) ? MISSING_TEXT : overview.published }}
-          </span>
-          · 草稿
-          <span :class="{ missing: isMissing(overview?.draft) }">
-            {{ isMissing(overview?.draft) ? MISSING_TEXT : overview.draft }}
-          </span>
+        <el-icon class="stat-icon is-blue">
+          <Files />
+        </el-icon>
+
+        <div>
+          <div class="stat-head">
+            <span class="stat-label">知识条目总数</span>
+          </div>
+          <div class="stat-num" :class="{ missing: isMissing(overview?.total) }">{{ totalText }}</div>
+          <div class="stat-sub">
+            已发布
+            <span :class="{ missing: isMissing(overview?.published) }">
+              {{ isMissing(overview?.published) ? MISSING_TEXT : overview.published }}
+            </span>
+            · 草稿
+            <span :class="{ missing: isMissing(overview?.draft) }">
+              {{ isMissing(overview?.draft) ? MISSING_TEXT : overview.draft }}
+            </span>
+          </div>
         </div>
       </div>
 
       <div class="panel stat-card">
-        <div class="stat-head">
-          <span class="stat-label">近 30 天命中率</span>
-          <el-icon class="stat-icon is-green"><TrendCharts /></el-icon>
+        <el-icon class="stat-icon is-green">
+          <TrendCharts />
+        </el-icon>
+        <div>
+          <div class="stat-head">
+            <span class="stat-label">近30天命中率</span>
+
+          </div>
+          <div class="stat-num is-green-text" :class="{ missing: isMissing(overview?.hitRate30d) }">
+            {{ rateText }}
+          </div>
+          <div v-if="deltaVisible" class="stat-sub">较上周 {{ deltaText }}</div>
+
         </div>
-        <div
-          class="stat-num is-green-text"
-          :class="{ missing: isMissing(overview?.hitRate30d) }"
-        >
-          {{ rateText }}
-        </div>
-        <div v-if="deltaVisible" class="stat-sub">较上周 {{ deltaText }}</div>
       </div>
 
       <div class="panel stat-card stat-card--warn" @click="goUnresolved('')">
-        <div class="stat-head">
-          <span class="stat-label">待处理未解决问题</span>
-          <el-icon class="stat-icon is-orange"><QuestionFilled /></el-icon>
+        <el-icon class="stat-icon is-orange">
+          <QuestionFilled />
+        </el-icon>
+        <div>
+          <div class="stat-head">
+            <span class="stat-label">待处理未解决问题</span>
+
+          </div>
+          <div class="stat-num is-orange-text" :class="{ missing: isMissing(overview?.unresolvedPending) }">
+            {{ pendingText }}
+          </div>
+          <div class="stat-link">
+            <span>前往处理</span>
+            <el-icon size="16" color="#2563eb">
+              <CaretRight />
+            </el-icon>
+          </div>
         </div>
-        <div
-          class="stat-num is-orange-text"
-          :class="{ missing: isMissing(overview?.unresolvedPending) }"
-        >
-          {{ pendingText }}
-        </div>
-        <div class="stat-link">前往处理 →</div>
       </div>
     </div>
 
@@ -256,19 +276,21 @@ onBeforeUnmount(() => {
           <p>来自小程序用户，等待你转成标准问答</p>
         </div>
 
-        <div v-for="row in unresolvedList" :key="row.id" class="issue-row">
-          <div class="issue-main">
-            <div class="issue-question">{{ row.question || MISSING_TEXT }}</div>
-            <div class="issue-meta">
-              <span :class="{ missing: isMissing(row.sourceDepartment) }">
-                {{ isMissing(row.sourceDepartment) ? MISSING_TEXT : row.sourceDepartment }}
-              </span>
-              <span>· {{ formatTime(row.occurredAt) }}</span>
+        <div class="issue-scroll">
+          <div v-for="row in unresolvedList" :key="row.id" class="issue-row">
+            <div class="issue-main">
+              <div class="issue-question">{{ row.question || MISSING_TEXT }}</div>
+              <div class="issue-meta">
+                <span :class="{ missing: isMissing(row.sourceDepartment) }">
+                  {{ isMissing(row.sourceDepartment) ? MISSING_TEXT : row.sourceDepartment }}
+                </span>
+                <span>· {{ formatTime(row.occurredAt) }}</span>
+              </div>
             </div>
+            <el-button type="primary" size="small" @click="goUnresolved(row.id)">处理</el-button>
           </div>
-          <el-button class="dark-btn" size="small" @click="goUnresolved(row.id)">处理</el-button>
+          <el-empty v-if="!unresolvedList.length" description="暂无未解决问题" :image-size="80" />
         </div>
-        <el-empty v-if="!unresolvedList.length" description="暂无未解决问题" :image-size="80" />
       </div>
 
       <div class="panel bottom-panel">
@@ -279,7 +301,9 @@ onBeforeUnmount(() => {
 
         <div v-for="row in displayVersions" :key="row.id" class="version-row">
           <div class="version-icon">
-            <el-icon><Promotion /></el-icon>
+            <el-icon>
+              <Promotion />
+            </el-icon>
           </div>
           <div class="version-main">
             <div class="version-title">
@@ -287,10 +311,7 @@ onBeforeUnmount(() => {
             </div>
             <div class="version-time">{{ versionTime(row) }}</div>
           </div>
-          <span
-            class="version-tag"
-            :class="String(row.id) === currentVersionId ? 'is-current' : 'is-history'"
-          >
+          <span class="version-tag" :class="String(row.id) === currentVersionId ? 'is-current' : 'is-history'">
             {{ String(row.id) === currentVersionId ? '当前版本' : '历史版本' }}
           </span>
         </div>
@@ -309,9 +330,12 @@ onBeforeUnmount(() => {
 
 .stat-card {
   margin-bottom: 0;
-  padding: 22px 24px;
+  padding: 15px;
+  display: flex;
+  justify-content: flex-start;
 }
 
+/* 
 .stat-card--warn {
   background: #fff7ed;
   border-color: #fed7aa;
@@ -321,7 +345,7 @@ onBeforeUnmount(() => {
 
 .stat-card--warn:hover {
   box-shadow: 0 8px 22px rgba(234, 88, 12, 0.12);
-}
+} */
 
 .stat-head {
   display: flex;
@@ -335,8 +359,8 @@ onBeforeUnmount(() => {
 }
 
 .stat-icon {
-  width: 36px;
-  height: 36px;
+  width: 45px;
+  height: 45px;
   border-radius: 10px;
   font-size: 18px;
   padding: 9px;
@@ -359,10 +383,10 @@ onBeforeUnmount(() => {
 }
 
 .stat-num {
-  margin-top: 14px;
-  font-size: 34px;
+  /* margin-top: 14px; */
+  font-size: 25px;
   font-weight: 700;
-  line-height: 1.1;
+  margin: 5px 0;
   color: #111827;
 }
 
@@ -375,7 +399,7 @@ onBeforeUnmount(() => {
 }
 
 .stat-sub {
-  margin-top: 10px;
+  /* margin-top: 10px; */
   font-size: 13px;
   color: #9ca3af;
 }
@@ -384,6 +408,9 @@ onBeforeUnmount(() => {
   margin-top: 10px;
   font-size: 13px;
   color: #2563eb;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
 }
 
 .missing {
@@ -432,6 +459,41 @@ onBeforeUnmount(() => {
   margin-bottom: 0;
 }
 
+.issue-scroll {
+  /* 固定为三条问题的高度（单行 74px × 3 + 行间距 12px × 2），超出滚动 */
+  height: 231px;
+  overflow-y: auto;
+  padding-right: 6px;
+  scrollbar-width: thin;
+  scrollbar-color: #c4c9d4 transparent;
+}
+
+.issue-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.issue-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.issue-scroll::-webkit-scrollbar-thumb {
+  background: #d4d8e0;
+  border-radius: 999px;
+}
+
+.issue-scroll::-webkit-scrollbar-thumb:hover {
+  background: #b6bcc8;
+}
+
+.issue-scroll .issue-row:last-child {
+  margin-bottom: 0;
+}
+
+.issue-main {
+  flex: 1;
+  min-width: 0;
+}
+
 .issue-row {
   display: flex;
   align-items: center;
@@ -444,9 +506,12 @@ onBeforeUnmount(() => {
 }
 
 .issue-question {
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 13px;
+  /* font-weight: 600; */
   color: #1f2937;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .issue-meta {
@@ -527,6 +592,7 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 992px) {
+
   .stat-grid,
   .bottom-grid {
     grid-template-columns: 1fr;

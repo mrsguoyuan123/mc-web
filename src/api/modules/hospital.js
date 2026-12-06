@@ -78,3 +78,14 @@ export default {
   getHospitalPatientHealthDetailById,
   getHospitalSummary
 }
+
+/* ===== merge3 ===== */
+// GET /hospital/patients · 患者列表（医院权限=全部科室可筛选；科室权限=仅本科室）
+export function getHospitalPatients(params = {}) {
+  return http.get('/hospital/patients', params)
+}
+
+// GET /hospital/patients/{id}/health-detail · 患者健康详情（饮食/运动/体重/血糖血压7天；检查指标30天；其他附件）
+export function getHospitalPatientsHealthDetailById(id) {
+  return http.get(`/hospital/patients/${encodeURIComponent(String(id))}/health-detail`)
+}

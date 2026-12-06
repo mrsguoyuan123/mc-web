@@ -8,8 +8,11 @@ import {
 import {
   HEALTH_STATUS_TAG,
   MISSING_TEXT,
+  fieldText,
   formatTime,
+  isFieldMissing,
   healthStatusText,
+  isEmptyValue,
   isMissing,
   safeParseJson
 } from '../../../utils/index.js'
@@ -96,11 +99,9 @@ defineExpose({ refresh: () => props.patientId && fetchAll(String(props.patientId
           {{ isMissing(detail.name) ? '?' : String(detail.name).slice(0, 1) }}
         </span>
         <div class="user-name-row">
-          <strong :class="{ 'missing-text': isMissing(detail.name) }">
-            {{ isMissing(detail.name) ? MISSING_TEXT : detail.name }}
-          </strong>
+          <strong :class="{ 'missing-text': isFieldMissing(detail.name) }">{{ fieldText(detail.name) }}</strong>
           <el-tag
-            v-if="!isMissing(detail.healthStatus)"
+            v-if="!isFieldMissing(detail.healthStatus) && !isEmptyValue(detail.healthStatus)"
             size="small"
             :type="HEALTH_STATUS_TAG[detail.healthStatus] || 'info'"
           >
@@ -113,91 +114,78 @@ defineExpose({ refresh: () => props.patientId && fetchAll(String(props.patientId
         <div class="info-row">
           <dt>性别 / 年龄</dt>
           <dd>
-            <template v-if="!isMissing(detail.gender) || !isMissing(detail.age)">
-              {{ isMissing(detail.gender) ? '-' : detail.gender }}
-              / {{ isMissing(detail.age) ? '-' : `${detail.age}岁` }}
+            <template v-if="isFieldMissing(detail.gender) && isFieldMissing(detail.age)">
+              <em class="missing-text">{{ MISSING_TEXT }}</em>
             </template>
-            <em v-else class="missing-text">{{ MISSING_TEXT }}</em>
+            <template v-else>
+              {{ fieldText(detail.gender) }}
+              / {{ isFieldMissing(detail.age) ? MISSING_TEXT : (isEmptyValue(detail.age) ? '-' : `${detail.age}岁`) }}
+            </template>
           </dd>
         </div>
         <div class="info-row">
           <dt>联系电话</dt>
           <dd>
-            <template v-if="!isMissing(detail.phone)">{{ maskPhone(detail.phone) }}</template>
-            <em v-else class="missing-text">{{ MISSING_TEXT }}</em>
+            <em v-if="isFieldMissing(detail.phone)" class="missing-text">{{ MISSING_TEXT }}</em>
+            <template v-else-if="isEmptyValue(detail.phone)">-</template>
+            <template v-else>{{ maskPhone(detail.phone) }}</template>
           </dd>
         </div>
         <div class="info-row">
           <dt>所在地区</dt>
           <dd>
-            <template v-if="!isMissing(detail.region)">{{ detail.region }}</template>
-            <em v-else class="missing-text">{{ MISSING_TEXT }}</em>
+            <em v-if="isFieldMissing(detail.region)" class="missing-text">{{ MISSING_TEXT }}</em>
+            <template v-else>{{ fieldText(detail.region) }}</template>
           </dd>
         </div>
         <div class="info-row">
           <dt>手术地区</dt>
           <dd>
-            <template v-if="!isMissing(pickArchive('surgeryRegion'))">
-              {{ pickArchive('surgeryRegion') }}
-            </template>
-            <em v-else class="missing-text">{{ MISSING_TEXT }}</em>
+            {{ fieldText(pickArchive('surgeryRegion')) }}
           </dd>
         </div>
         <div class="info-row">
           <dt>就诊医院</dt>
           <dd>
-            <template v-if="!isMissing(pickArchive('hospitalName'))">
-              {{ pickArchive('hospitalName') }}
-            </template>
-            <em v-else class="missing-text">{{ MISSING_TEXT }}</em>
+            {{ fieldText(pickArchive('hospitalName')) }}
           </dd>
         </div>
         <div class="info-row">
           <dt>主治医生</dt>
           <dd>
-            <template v-if="!isMissing(pickArchive('surgeon'))">
-              {{ pickArchive('surgeon') }}
-            </template>
-            <em v-else class="missing-text">{{ MISSING_TEXT }}</em>
+            {{ fieldText(pickArchive('surgeon')) }}
           </dd>
         </div>
         <div class="info-row">
           <dt>术式</dt>
           <dd>
-            <template v-if="!isMissing(pickArchive('surgeryType'))">
-              {{ pickArchive('surgeryType') }}
-            </template>
-            <em v-else class="missing-text">{{ MISSING_TEXT }}</em>
+            {{ fieldText(pickArchive('surgeryType')) }}
           </dd>
         </div>
         <div class="info-row">
           <dt>手术日期</dt>
           <dd>
-            <template v-if="!isMissing(pickArchive('surgeryDate'))">
-              {{ pickArchive('surgeryDate') }}
-            </template>
-            <em v-else class="missing-text">{{ MISSING_TEXT }}</em>
+            {{ fieldText(pickArchive('surgeryDate')) }}
           </dd>
         </div>
         <div class="info-row">
           <dt>服务包</dt>
           <dd>
-            <template v-if="!isMissing(detail.servicePackage)">{{ detail.servicePackage }}</template>
-            <em v-else class="missing-text">{{ MISSING_TEXT }}</em>
+            {{ fieldText(detail.servicePackage) }}
           </dd>
         </div>
       </dl>
 
-      <div v-if="!isMissing(detail.communicateStatus) || !isMissing(detail.purchaseIntent)" class="tag-row">
+      <div v-if="!isFieldMissing(detail.communicateStatus) || !isFieldMissing(detail.purchaseIntent)" class="tag-row">
         <el-tag
-          v-if="!isMissing(detail.communicateStatus)"
+          v-if="!isFieldMissing(detail.communicateStatus) && !isEmptyValue(detail.communicateStatus)"
           size="small"
           :type="COMMUNICATE_STATUS_TAG[detail.communicateStatus] || 'info'"
         >
           {{ COMMUNICATE_STATUS_TEXT[detail.communicateStatus] || detail.communicateStatus }}
         </el-tag>
         <el-tag
-          v-if="!isMissing(detail.purchaseIntent)"
+          v-if="!isFieldMissing(detail.purchaseIntent) && !isEmptyValue(detail.purchaseIntent)"
           size="small"
           effect="plain"
           :type="PURCHASE_INTENT_TAG[detail.purchaseIntent] || 'info'"

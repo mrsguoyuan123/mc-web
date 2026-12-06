@@ -139,7 +139,11 @@ const fetchMessages = async () => {
   }
   loading.value = true
   try {
-    const res = await getCaregiverMessagesById(String(conversationId), { size: 100 })
+    // 用列表行的消息条数作为 size：仅正整数才透传，缺失/非法时不传，走后端默认
+    const parsedCount = Number(props.conversation?.messageCount)
+    const params =
+      Number.isInteger(parsedCount) && parsedCount > 0 ? { size: parsedCount } : {}
+    const res = await getCaregiverMessagesById(String(conversationId), params)
     messages.value = Array.isArray(res) ? res : Array.isArray(res?.list) ? res.list : []
   } catch {
     messages.value = []

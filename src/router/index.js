@@ -41,6 +41,8 @@ import csManage from '../views/csManage/index.vue'
 import stationManage from '../views/stationManage/index.vue'
 import StationWorkbenchView from '../views/stationWorkbench/index.vue'
 import doctorAdd from '../views/doctorAdd/doctorCreate.vue'
+import EducationManageView from '../views/educationManage/index.vue'
+import DietPlanView from '../views/dietPlan/index.vue'
 
 
 
@@ -312,7 +314,7 @@ const routes = [
         name: 'templateManage',
         component: TemplateManageView,
         meta: {
-          title: '模板管理',
+          title: '客服回复模板',
           icon: 'Files',
           group: '小程序管理',
           groupIcon: 'Document',
@@ -320,29 +322,53 @@ const routes = [
         }
       },
       {
-        path: '/announceManage',
-        name: 'announceManage',
-        component: AnnounceManageView,
+        path: '/educationManage',
+        name: 'educationManage',
+        component: EducationManageView,
         meta: {
-          title: '资讯管理',
-          icon: 'BellFilled',
+          title: '宣教管理',
+          icon: 'Files',
           group: '小程序管理',
           groupIcon: 'Document',
           roles: ['admin']
         }
       },
       {
-        path: '/bannerManage',
-        name: 'bannerManage',
-        component: BannerManageView,
+        path: '/dietPlan',
+        name: 'dietPlan',
+        component: DietPlanView,
         meta: {
-          title: '宣教内容',
-          icon: 'Picture',
+          title: '饮食六餐',
+          icon: 'Food',
           group: '小程序管理',
           groupIcon: 'Document',
           roles: ['admin']
         }
       },
+      // {
+      //   path: '/announceManage',
+      //   name: 'announceManage',
+      //   component: AnnounceManageView,
+      //   meta: {
+      //     title: '资讯管理',
+      //     icon: 'BellFilled',
+      //     group: '小程序管理',
+      //     groupIcon: 'Document',
+      //     roles: ['admin']
+      //   }
+      // },
+      // {
+      //   path: '/bannerManage',
+      //   name: 'bannerManage',
+      //   component: BannerManageView,
+      //   meta: {
+      //     title: '宣教内容',
+      //     icon: 'Picture',
+      //     group: '小程序管理',
+      //     groupIcon: 'Document',
+      //     roles: ['admin']
+      //   }
+      // },
       {
         path: '/noticeDocManage',
         name: 'noticeDocManage',
@@ -395,25 +421,25 @@ const routes = [
         name: 'doctorManage',
         component: DoctorManageView,
         meta: {
-          title: '医生管理',
+          title: '医生注册与审核',
           icon: 'FirstAidKit',
           group: '医生管理仓',
           groupIcon: 'Stethoscope',
           roles: ['admin']
         }
       },
-      {
-        path: '/doctorAudit',
-        name: 'doctorAudit',
-        component: DoctorAuditView,
-        meta: {
-          title: '医生注册审核',
-          icon: 'CircleCheck',
-          group: '医生管理仓',
-          groupIcon: 'Stethoscope',
-          roles: ['admin']
-        }
-      },
+      // {
+      //   path: '/doctorAudit',
+      //   name: 'doctorAudit',
+      //   component: DoctorAuditView,
+      //   meta: {
+      //     title: '医生注册审核',
+      //     icon: 'CircleCheck',
+      //     group: '医生管理仓',
+      //     groupIcon: 'Stethoscope',
+      //     roles: ['admin']
+      //   }
+      // },
       {
         path: '/staffManage',
         name: 'staffManage',
@@ -510,7 +536,7 @@ const routes = [
         }
       },
       {
-        // 驻点角色页面：业务功能待开发，先使用 PlaceholderView 占位
+        
         path: '/station/doctorAdd',
         name: 'stationDoctorAdd',
         component: doctorAdd,

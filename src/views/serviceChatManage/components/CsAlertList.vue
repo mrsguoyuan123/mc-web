@@ -1,12 +1,13 @@
 <script setup>
 import { ref } from 'vue'
 import { ArrowDown, ArrowUp, InfoFilled } from '@element-plus/icons-vue'
-import { MISSING_TEXT } from '../../../utils/index.js'
+import { MISSING_TEXT, isEmptyValue, isFieldMissing } from '../../../utils/index.js'
 
 // 待后端补：提醒明细随预期 GET /cs/health-overview 一并返回，端点未补前为空数组，不渲染示例患者
 const alerts = ref([])
-// 待后端补：待跟进人数取健康总览端点，未就绪显示「接口未提供」
-const pendingCount = ref(null)
+// 待后端补：待跟进人数取健康总览端点。端点未接入前字段不存在（undefined）→「接口未提供」；
+// 端点就绪后明确给 null/空 → 普通「-」，0 为有效值正常展示
+const pendingCount = ref(undefined)
 
 const expanded = ref(false)
 const toggle = () => {
@@ -29,8 +30,11 @@ const LEVEL_TEXT = { ABNORMAL: '异常', ATTENTION: '关注' }
         <el-icon class="title-icon"><InfoFilled /></el-icon>
         <strong>异常数据提醒</strong>
         <span class="alert-badge">
-          <template v-if="pendingCount !== null">{{ pendingCount }} 位待跟进</template>
-          <span v-else class="missing">{{ MISSING_TEXT }}</span>
+          <template v-if="!isFieldMissing(pendingCount) && !isEmptyValue(pendingCount)">
+            {{ pendingCount }} 位待跟进
+          </template>
+          <span v-else-if="isFieldMissing(pendingCount)" class="missing">{{ MISSING_TEXT }}</span>
+          <span v-else>-</span>
         </span>
       </span>
       <el-icon class="collapse-icon">

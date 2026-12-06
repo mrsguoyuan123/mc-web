@@ -262,7 +262,6 @@ onMounted(fetchList)
   justify-content: space-between;
   margin-bottom: 22px;
 }
-.page-header h1 { margin: 0; font-size: 24px; font-weight: 700; }
 .header-sub { margin: 8px 0 0; font-size: 13px; color: #9ca3af; }
 .count-tag { font-weight: 600; }
 
@@ -371,7 +370,7 @@ onMounted(fetchList)
 .el-button+.el-button{
   margin-left: 0;
 }
-@media (max-width: 1100px) {
+@media (max-width: 900px) {
   .notice-body { grid-template-columns: 1fr; }
 }
 </style>

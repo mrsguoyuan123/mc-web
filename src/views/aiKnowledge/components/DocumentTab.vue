@@ -209,7 +209,7 @@ onBeforeUnmount(() => {
 
     <div class="panel table-card">
       <el-table v-loading="loading" :data="tableData" stripe table-layout="fixed">
-        <el-table-column label="文档名称" min-width="240">
+        <el-table-column label="文档名称" min-width="200">
           <template #default="{ row }">
             <div class="doc-name">
               <el-icon class="doc-icon"><Document /></el-icon>
@@ -217,10 +217,10 @@ onBeforeUnmount(() => {
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="大小" width="120">
+        <el-table-column label="大小" width="100">
           <template #default="{ row }">{{ formatFileSize(row.fileSize) }}</template>
         </el-table-column>
-        <el-table-column label="解析状态" width="140">
+        <el-table-column label="解析状态" width="100">
           <template #default="{ row }">
             <el-tooltip
               v-if="row.parseStatus === 'FAILED' && !isMissing(row.errorMessage)"
@@ -240,7 +240,7 @@ onBeforeUnmount(() => {
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="分块数" width="100" align="center">
+        <el-table-column label="分块数" width="80" align="center">
           <template #default="{ row }">
             <span v-if="isMissing(row.chunkCount)" class="placeholder">—</span>
             <span v-else>{{ row.chunkCount }}</span>

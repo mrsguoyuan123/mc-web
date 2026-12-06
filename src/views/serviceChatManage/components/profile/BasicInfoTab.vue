@@ -7,9 +7,14 @@ import {
 import {
   HEALTH_STATUS_TAG,
   MISSING_TEXT,
+  fieldText,
+  formatFieldText,
   formatTime,
   healthStatusText,
+  isFieldMissing,
+  isEmptyValue,
   isMissing,
+  missingClass,
   safeParseJson
 } from '../../../../utils/index.js'
 import {
@@ -65,7 +70,7 @@ const tags = () => {
 }
 
 // 资料字段统一缺失兜底；0/false 为有效值
-const val = (value) => (isMissing(value) ? MISSING_TEXT : value)
+const val = (value) => fieldText(value)
 const sales = () => profile.value?.sales || {}
 </script>
 
@@ -83,13 +88,11 @@ const sales = () => profile.value?.sales || {}
           </div>
           <div class="cell">
             <label>性别</label>
-            <p :class="{ missing: isMissing(patient.gender) }">{{ val(patient.gender) }}</p>
+            <p :class="missingClass(patient.gender)">{{ val(patient.gender) }}</p>
           </div>
           <div class="cell">
             <label>年龄</label>
-            <p :class="{ missing: isMissing(patient.age) }">
-              {{ isMissing(patient.age) ? MISSING_TEXT : `${patient.age}岁` }}
-            </p>
+            <p :class="missingClass(patient.age)">{{ formatFieldText(patient.age, (v) => `${v}岁`) }}</p>
           </div>
           <div class="cell">
             <!-- 接口未提供：Patient 无用户编号字段，待后端补 patientCode -->
@@ -99,24 +102,22 @@ const sales = () => profile.value?.sales || {}
 
           <div class="cell">
             <label>手机号</label>
-            <p :class="{ missing: isMissing(patient.phone) }">
-              {{ isMissing(patient.phone) ? MISSING_TEXT : maskPhone(patient.phone) }}
-            </p>
+            <p :class="missingClass(patient.phone)">{{ formatFieldText(patient.phone, maskPhone) }}</p>
           </div>
           <div class="cell">
             <label>所在地区</label>
-            <p :class="{ missing: isMissing(patient.region) }">{{ val(patient.region) }}</p>
+            <p :class="missingClass(patient.region)">{{ val(patient.region) }}</p>
           </div>
           <div class="cell">
             <label>保险ID</label>
-            <p :class="{ missing: isMissing(patient.insuranceId) }">
+            <p :class="missingClass(patient.insuranceId)">
               {{ val(patient.insuranceId) }}
             </p>
           </div>
           <div class="cell">
             <label>入库时间</label>
-            <p :class="{ missing: isMissing(patient.createTime) }">
-              {{ isMissing(patient.createTime) ? MISSING_TEXT : formatTime(patient.createTime, true) }}
+            <p :class="missingClass(patient.createTime)">
+              {{ formatFieldText(patient.createTime, (v) => formatTime(v, true)) }}
             </p>
           </div>
 
@@ -128,13 +129,14 @@ const sales = () => profile.value?.sales || {}
           <div class="cell">
             <label>健康状态</label>
             <el-tag
-              v-if="!isMissing(patient.healthStatus)"
+              v-if="!isFieldMissing(patient.healthStatus) && !isEmptyValue(patient.healthStatus)"
               size="small"
               :type="HEALTH_STATUS_TAG[patient.healthStatus] || 'info'"
             >
               {{ healthStatusText(patient.healthStatus) }}
             </el-tag>
-            <p v-else class="missing">{{ MISSING_TEXT }}</p>
+            <p v-else-if="isFieldMissing(patient.healthStatus)" class="missing">{{ MISSING_TEXT }}</p>
+            <p v-else>-</p>
           </div>
           <div class="cell cell-wide">
             <label>用户标签</label>
@@ -145,10 +147,8 @@ const sales = () => profile.value?.sales || {}
           </div>
           <div class="cell">
             <label>附件数量</label>
-            <p :class="{ missing: isMissing(profile.attachmentCount) }">
-              {{ isMissing(profile.attachmentCount)
-                ? MISSING_TEXT
-                : `${profile.attachmentCount}份` }}
+            <p :class="missingClass(profile.attachmentCount)">
+              {{ formatFieldText(profile.attachmentCount, (v) => `${v}份`) }}
             </p>
           </div>
 
@@ -170,9 +170,7 @@ const sales = () => profile.value?.sales || {}
           <!-- 接口未提供：紧急联系人/详细地址/最近登录/健康管理群/同步状态均无对应字段 -->
           <div class="cell cell-wide">
             <label>联系地址</label>
-            <p :class="{ missing: isMissing(patient.region) }">
-              {{ isMissing(patient.region) ? MISSING_TEXT : patient.region }}
-            </p>
+            <p :class="missingClass(patient.region)">{{ fieldText(patient.region) }}</p>
           </div>
           <div class="cell">
             <label>紧急联系人</label>
@@ -189,10 +187,8 @@ const sales = () => profile.value?.sales || {}
           </div>
           <div class="cell">
             <label>沟通状态</label>
-            <p :class="{ missing: isMissing(patient.communicateStatus) }">
-              {{ isMissing(patient.communicateStatus)
-                ? MISSING_TEXT
-                : COMMUNICATE_STATUS_TEXT[patient.communicateStatus] || patient.communicateStatus }}
+            <p :class="missingClass(patient.communicateStatus)">
+              {{ formatFieldText(patient.communicateStatus, (v) => COMMUNICATE_STATUS_TEXT[v] || v) }}
             </p>
           </div>
           <div class="cell">
@@ -202,24 +198,20 @@ const sales = () => profile.value?.sales || {}
 
           <div class="cell">
             <label>服务包</label>
-            <p :class="{ missing: isMissing(patient.servicePackage) }">
+            <p :class="missingClass(patient.servicePackage)">
               {{ val(patient.servicePackage) }}
             </p>
           </div>
           <div class="cell">
             <label>购买意向</label>
-            <p :class="{ missing: isMissing(patient.purchaseIntent) }">
-              {{ isMissing(patient.purchaseIntent)
-                ? MISSING_TEXT
-                : PURCHASE_INTENT_TEXT[patient.purchaseIntent] || patient.purchaseIntent }}
+            <p :class="missingClass(patient.purchaseIntent)">
+              {{ formatFieldText(patient.purchaseIntent, (v) => PURCHASE_INTENT_TEXT[v] || v) }}
             </p>
           </div>
           <div class="cell">
             <label>注册时间</label>
-            <p :class="{ missing: isMissing(patient.registerDate) }">
-              {{ isMissing(patient.registerDate)
-                ? MISSING_TEXT
-                : formatTime(patient.registerDate, true) }}
+            <p :class="missingClass(patient.registerDate)">
+              {{ formatFieldText(patient.registerDate, (v) => formatTime(v, true)) }}
             </p>
           </div>
         </div>

@@ -8,7 +8,6 @@ import {
   Refresh,
   WarningFilled,
   WarnTriangleFilled,
-  InfoFilled,
   ArrowRight
 } from '@element-plus/icons-vue'
 import {
@@ -104,8 +103,8 @@ const fetchOverview = async (silent = false) => {
   }
 }
 
-// 集中映射：swagger kpis 仅 departments/diseases/managedUsers/warningRate/riskUsers，
-// 今日服务触达/服务完成率/环比字段后端暂未提供，缺失走红色「接口未提供」，0 值正常展示
+// 集中映射：字段以联调指南 kpis 为准（departments/diseases/managedUsers/todayReach/
+// serviceCompletionRate/warningRate/riskUsers）；环比 deltas 键名后端未固定，缺失走红色「接口未提供」，0 值正常展示
 const kpiCards = computed(() => {
   const k = overview.value?.kpis || {}
   const deltas = k.deltas || {}
@@ -149,7 +148,7 @@ const kpiCards = computed(() => {
     {
       // 接口未提供：kpis 无完成率字段（焦点对象 FocusNode 内有 completionRate，DB2 接入）
       label: '服务完成率',
-      value: k.completionRate,
+      value: k.serviceCompletionRate,
       unit: '%',
       sub: `较上周 ${deltaText(['completionRateDelta', 'completionRateWeek'])}`,
       tone: 'green'
@@ -544,7 +543,8 @@ const focusMetrics = computed(() => {
   const data = focusData.value || {}
   return [
     { label: '在管用户', value: data.count, suffix: '人' },
-    { label: '服务完成率', value: data.completionRate, suffix: '%' },
+    // FocusNode 字段为 completionRate，兼容 serviceCompletionRate；0 是有效值正常展示
+    { label: '服务完成率', value: data.completionRate ?? data.serviceCompletionRate, suffix: '%' },
     // 接口未提供：近 7 日服务单位后端未定义，仅展示数值
     { label: '近7日服务', value: data.sevenDayServices, suffix: '' },
     { label: '异常预警', value: data.warnings, suffix: '', warn: true }
@@ -574,14 +574,6 @@ const anomalyItems = computed(() =>
   Array.isArray(anomalyData.value?.items) ? anomalyData.value.items : []
 )
 
-// level 枚举待联调，按中英文关键字归一为 high/medium/low 三档配色
-const normalizeLevel = (level) => {
-  const text = String(level ?? '').toUpperCase()
-  if (text.includes('高') || text.includes('HIGH') || text === 'RED') return 'high'
-  if (text.includes('中') || text.includes('MEDIUM') || text.includes('ORANGE')) return 'medium'
-  return 'low'
-}
-
 /* ---------------- DB3：小程序服务项目活跃度（独立加载/容错） ---------------- */
 
 const activityData = ref(null)
@@ -601,25 +593,25 @@ const fetchServiceActivity = async (silent = false) => {
   }
 }
 
-// 按 rate 降序；rate 缺失的项目排末尾，0 值正常参与排序
+// 按 completionRate 降序；缺失的项目排末尾，0 值正常参与排序
 const activityItems = computed(() => {
   const raw = Array.isArray(activityData.value?.items) ? activityData.value.items : []
   return [...raw].sort((a, b) => {
-    if (isMissing(a?.rate)) return 1
-    if (isMissing(b?.rate)) return -1
-    return Number(b.rate) - Number(a.rate)
+    if (isMissing(a?.completionRate)) return 1
+    if (isMissing(b?.completionRate)) return -1
+    return Number(b.completionRate) - Number(a.completionRate)
   })
 })
 
 // 配色阈值待联调：高完成（>=60%）主色，低完成浅色，缺失用灰底
-const activityBarColor = (rate) => {
-  const num = Number(rate)
+const activityBarColor = (completionRate) => {
+  const num = Number(completionRate)
   if (Number.isNaN(num)) return '#cbd5e1'
   return num >= 60 ? '#2563eb' : '#7dd3fc'
 }
 
-const clampRate = (rate) => {
-  const num = Number(rate)
+const clampRate = (completionRate) => {
+  const num = Number(completionRate)
   if (Number.isNaN(num)) return 0
   return Math.min(100, Math.max(0, num))
 }
@@ -627,7 +619,7 @@ const clampRate = (rate) => {
 /* ---------------- DB3：实时事件流（轮询失败静默保留旧数据） ---------------- */
 
 // 单次拉取条数（limit 为 swagger 合法 query，默认值待联调）
-const LIVE_EVENT_LIMIT = 10
+const LIVE_EVENT_LIMIT = 3
 
 const liveEvents = ref([])
 const liveLoading = ref(false)
@@ -879,7 +871,7 @@ onBeforeUnmount(() => {
             <div v-if="activityItems.length" class="activity-list">
               <div
                 v-for="(item, index) in activityItems"
-                :key="index"
+                :key="item.itemId ?? index"
                 class="activity-item"
               >
                 <span class="activity-name">
@@ -890,16 +882,16 @@ onBeforeUnmount(() => {
                   <div
                     class="activity-bar"
                     :style="{
-                      width: `${clampRate(item.rate)}%`,
-                      background: activityBarColor(item.rate)
+                      width: `${clampRate(item.completionRate)}%`,
+                      background: activityBarColor(item.completionRate)
                     }"
                   ></div>
                 </div>
                 <span
                   class="activity-rate"
-                  :class="{ 'missing-text': isMissing(item.rate) }"
+                  :class="{ 'missing-text': isMissing(item.completionRate) }"
                 >
-                  <template v-if="!isMissing(item.rate)">{{ item.rate }}%</template>
+                  <template v-if="!isMissing(item.completionRate)">{{ item.completionRate }}%</template>
                   <template v-else>{{ MISSING_TEXT }}</template>
                 </span>
               </div>
@@ -1007,8 +999,7 @@ onBeforeUnmount(() => {
                 <span class="event-time">{{ formatEventTime(event.time) }}</span>
                 <span class="event-dot">·</span>
                 <span class="event-dept">
-                  <template v-if="!isMissing(event.dept)">{{ event.dept }}</template>
-                  <span v-else class="missing-text">{{ MISSING_TEXT }}</span>
+                  {{ isMissing(event.dept) ? '-' : event.dept }}
                 </span>
                 <span class="event-dot">·</span>
                 <span class="event-message">
@@ -1125,28 +1116,18 @@ onBeforeUnmount(() => {
             <div v-if="anomalyItems.length" class="anomaly-list">
               <div
                 v-for="(item, index) in anomalyItems"
-                :key="index"
+                :key="item.type ?? index"
                 class="anomaly-item"
               >
-                <el-icon class="anomaly-icon" :class="`lv-${normalizeLevel(item.level)}`">
-                  <WarningFilled v-if="normalizeLevel(item.level) === 'high'" />
-                  <WarnTriangleFilled v-else-if="normalizeLevel(item.level) === 'medium'" />
-                  <InfoFilled v-else />
-                </el-icon>
+                <el-icon class="anomaly-icon lv-medium"><WarnTriangleFilled /></el-icon>
                 <div class="anomaly-body">
                   <div class="anomaly-title">
-                    <template v-if="!isMissing(item.title)">{{ item.title }}</template>
+                    <template v-if="!isMissing(item.label)">{{ item.label }}</template>
                     <span v-else class="missing-text">{{ MISSING_TEXT }}</span>
                   </div>
-                  <div class="anomaly-desc">
-                    <template v-if="!isMissing(item.desc)">{{ item.desc }}</template>
-                    <span v-else class="missing-text">{{ MISSING_TEXT }}</span>
-                  </div>
+                  <div v-if="!isMissing(item.type)" class="anomaly-desc">{{ item.type }}</div>
                 </div>
-                <div
-                  class="anomaly-count"
-                  :class="`lv-${normalizeLevel(item.level)}`"
-                >
+                <div class="anomaly-count lv-medium">
                   <template v-if="!isMissing(item.count)">
                     {{ item.count }}<small>人</small>
                   </template>

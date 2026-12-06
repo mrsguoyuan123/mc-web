@@ -256,11 +256,6 @@ const { page: hcPage, pageSize: hcSize, pagedData: pagedConsults, total: hcTotal
   color: #1f2937;
 }
 
-.page-header h1 {
-  margin: 0;
-  font-size: 24px;
-  font-weight: 700;
-}
 
 .page-header p {
   margin: 8px 0 0;

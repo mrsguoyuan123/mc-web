@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { ChatLineSquare, Phone, ArrowRight, Search } from '@element-plus/icons-vue'
 import { getPatientCommunicationsById } from '../../../../api/index.js'
-import { MISSING_TEXT, formatTime, isMissing, toPage } from '../../../../utils/index.js'
+import { MISSING_TEXT, fieldText, formatFieldText, formatTime, isMissing, missingClass, toPage } from '../../../../utils/index.js'
 import { COMMUNICATION_TYPE_TAG, COMMUNICATION_TYPE_TEXT } from '../../utils.js'
 
 const props = defineProps({
@@ -100,7 +100,7 @@ const handleSizeChange = (size) => {
 }
 
 const typeText = (type) =>
-  COMMUNICATION_TYPE_TEXT[type] || (isMissing(type) ? MISSING_TEXT : type)
+  COMMUNICATION_TYPE_TEXT[type] || fieldText(type)
 </script>
 
 <template>
@@ -176,17 +176,13 @@ const typeText = (type) =>
               </el-tag>
             </div>
             <p class="record-meta">
-              <span :class="{ missing: isMissing(item.operator) }">
-                {{ isMissing(item.operator) ? MISSING_TEXT : item.operator }}
-              </span>
+              <span :class="missingClass(item.operator)">{{ fieldText(item.operator) }}</span>
               <span class="dot">·</span>
-              <span>{{ isMissing(item.time) ? MISSING_TEXT : formatTime(item.time) }}</span>
+              <span>{{ formatFieldText(item.time, (v) => formatTime(v)) }}</span>
             </p>
           </div>
           <div class="record-content" :title="item.content || ''">
-            <span :class="{ missing: isMissing(item.content) }">
-              {{ isMissing(item.content) ? MISSING_TEXT : item.content }}
-            </span>
+            <span :class="missingClass(item.content)">{{ fieldText(item.content) }}</span>
             <el-icon class="chevron"><ArrowRight /></el-icon>
           </div>
         </div>

@@ -329,3 +329,94 @@ export default {
   getEscortUsers,
   updateEscortConfig
 }
+
+/* ===== merge3 ===== */
+// GET /escort/active-service · 当前陪诊师进行中服务（无则null）
+export function getEscortActiveService() {
+  return http.get('/escort/active-service')
+}
+
+// POST /escort/bookings · 管理员协助预约
+export function createEscortBookings(data) {
+  return http.post('/escort/bookings', data)
+}
+
+// PUT /escort/bookings/{id} · 管理员改期/备注
+export function updateEscortBookingsById(id, data) {
+  return http.put(`/escort/bookings/${encodeURIComponent(String(id))}`, data)
+}
+
+// PUT /escort/bookings/{id}/assign · 管理员改派陪诊师
+export function assignEscortBookingsById(id, params = {}) {
+  return http.put(`/escort/bookings/${encodeURIComponent(String(id))}/assign`, params)
+}
+
+// POST /escort/bookings/{id}/cancel · 管理员取消预约（返还 1 次）
+export function cancelEscortBookingsById(id) {
+  return http.post(`/escort/bookings/${encodeURIComponent(String(id))}/cancel`)
+}
+
+// GET /escort/orders/{id} · 订单详情（含患者基本信息、服务记录与打卡）
+export function getEscortOrdersById(id) {
+  return http.get(`/escort/orders/${encodeURIComponent(String(id))}`)
+}
+
+// PUT /escort/orders/{id}/accept · 接单（WAIT_ACCEPT→CONFIRMED）
+export function acceptEscortOrdersById(id) {
+  return http.put(`/escort/orders/${encodeURIComponent(String(id))}/accept`)
+}
+
+// POST /escort/orders/{id}/checkin · 到院打卡（定位+地址+照片；记录 ARRIVE 打卡）
+export function createEscortOrdersCheckinById(id, data) {
+  return http.post(`/escort/orders/${encodeURIComponent(String(id))}/checkin`, data)
+}
+
+// POST /escort/orders/{id}/service-record · 提交服务记录（订单归档 COMPLETED；COMPLETED 才累加服务人次）
+export function createEscortOrdersServiceRecordById(id, data) {
+  return http.post(`/escort/orders/${encodeURIComponent(String(id))}/service-record`, data)
+}
+
+// PUT /escort/orders/{id}/start · 开始服务（CONFIRMED→IN_SERVICE）
+export function startEscortOrdersById(id) {
+  return http.put(`/escort/orders/${encodeURIComponent(String(id))}/start`)
+}
+
+// GET /escort/service-records · 权限范围内服务记录（service:escort:manage）
+export function getEscortServiceRecords(params = {}) {
+  return http.get('/escort/service-records', params)
+}
+
+// GET /escort/service-records/stats · 服务记录证据完整度统计（service:escort:manage）
+export function getEscortServiceRecordsStats(params = {}) {
+  return http.get('/escort/service-records/stats', params)
+}
+
+// GET /escort/service-records/{id} · 服务记录与证据详情（service:escort:manage）
+export function getEscortServiceRecordsById(id) {
+  return http.get(`/escort/service-records/${encodeURIComponent(String(id))}`)
+}
+
+// GET /me/escort · 我的陪诊（剩余次数+当前有效预约）
+export function getMeEscort() {
+  return http.get('/me/escort')
+}
+
+// GET /me/escort/bookings · 我的预约列表（含陪诊师联系方式）
+export function getMeEscortBookings() {
+  return http.get('/me/escort/bookings')
+}
+
+// POST /me/escort/bookings · 预约陪诊（预约即扣 1 次；明天起 10 天；时段冲突校验）
+export function createMeEscortBookings(data) {
+  return http.post('/me/escort/bookings', data)
+}
+
+// POST /me/escort/bookings/{id}/cancel · 取消预约（全额返还 1 次；仅 WAIT_ACCEPT/CONFIRMED 可取消）
+export function cancelMeEscortBookingsById(id) {
+  return http.post(`/me/escort/bookings/${encodeURIComponent(String(id))}/cancel`)
+}
+
+// GET /me/escort/caregivers · 可预约陪诊师列表（含忙碌时段）
+export function getMeEscortCaregivers() {
+  return http.get('/me/escort/caregivers')
+}

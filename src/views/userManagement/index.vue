@@ -23,15 +23,18 @@ import {
   getExercisePlanById,
   getRiskAlertPage,
   getRiskAlertSummary,
-  getDictOptions
+  getDictOptions,
+  getDictDiseases
 } from '../../api/index.js'
 import {
-  HEALTH_STATUS_OPTIONS,
+  HEALTH_STATUS_SELECT_OPTIONS,
   displayText,
   formatTime,
   toPage
 } from '../../utils/index.js'
 import AlertCardList from './components/AlertCardList.vue'
+import RecheckReminderList from './components/RecheckReminderList.vue'
+
 import CustomerFormDialog from './components/CustomerFormDialog.vue'
 import CustomerRowDetail from './components/CustomerRowDetail.vue'
 import ChatHistoryDrawer from './components/ChatHistoryDrawer.vue'
@@ -82,7 +85,7 @@ watch(
       fetchList()
     }
   },
- 
+
 )
 
 const loading = ref(false)
@@ -99,7 +102,7 @@ const riskSummary = ref({ pending: 0, high: 0, medium: 0, low: 0 })
 const patientMap = ref({})
 
 // 字典：医院 / 院区 / 科室 / 医生 / 标签（级联下拉包 /dict/options）
-const dict = ref({ hospitals: [], areas: [], departments: [], doctors: [], tags: [] })
+const dict = ref({ hospitals: [], areas: [], departments: [], doctors: [], tags: [], diseases: [] })
 
 const hospitalOptions = computed(() => dict.value.hospitals || [])
 const departmentOptions = computed(() => {
@@ -246,18 +249,44 @@ const fetchAlerts = async () => {
 
 const fetchDict = async () => {
   try {
-    const res = await getDictOptions()
+    const [res, diseaseRes] = await Promise.all([
+      getDictOptions(),
+      getDictDiseases()
+    ])
+    console.log('diseaseRes 原始：', diseaseRes)
+    // 取 list 数组
+    let rawDisease = diseaseRes?.list
+    if (!Array.isArray(rawDisease)) {
+      rawDisease = []
+    }
     dict.value = {
       hospitals: res?.hospitals || [],
       areas: res?.areas || [],
       departments: res?.departments || [],
       doctors: res?.doctors || [],
-      tags: res?.tags || []
+      tags: res?.tags || [],
+      diseases: rawDisease
     }
-  } catch {
-    dict.value = { hospitals: [], areas: [], departments: [], doctors: [], tags: [] }
+  } catch (err) {
+    console.error('字典加载异常', err)
+    dict.value = {
+      hospitals: [],
+      areas: [],
+      departments: [],
+      doctors: [],
+      tags: [],
+      diseases: []
+    }
   }
 }
+
+
+
+const diseaseOptions = computed(() => {
+  const list = dict.value.diseases || []
+  console.log('过滤前疾病列表：', list)
+  return list.filter(item => item.status === 1 && item.deleted === 0)
+})
 
 const handleSearch = () => {
   page.value = 1
@@ -351,6 +380,17 @@ const isExerciseMissing = (row) => {
   if (configured !== null) return configured === false
   return noPlanIds.value.has(String(row.id))
 }
+// 待复查提醒
+// 待复查提醒
+const isRecheckReminder = (row) => {
+  // 未标记提醒，并且存在复查时间
+  const notReminded = row?.recheckReminded === false
+  const hasRecheckTime = !!row?.recheckTime
+  return notReminded && hasRecheckTime
+}
+
+
+
 
 // 医院/科室名称：患者列表仅返回 hospitalId/departmentId，名称经字典接口 /dict/options 关联，
 // 字典缺失或行内无 id 时显示「接口未提供」
@@ -568,7 +608,8 @@ const healthStats = computed(() => {
 })
 
 const onRowClick = (row, column) => {
-  if (column && (column.type === 'expand' || column.type === 'selection')) return
+  // 展开列、勾选列、右侧操作列点击时不触发行展开/收缩
+  if (column && (column.type === 'expand' || column.type === 'selection' || column.label === '操作')) return
   toggleExpand(row)
 }
 
@@ -576,7 +617,7 @@ const rowClassName = () => 'clickable-row'
 
 onMounted(() => {
   const newid = route.query.id
-  if(newid){
+  if (newid) {
     query.id = newid
     query.page = 1
     fetchList()
@@ -623,6 +664,7 @@ watch(expandedId, () => {
         <el-button type="primary" :icon="Plus" @click="openCreate">新增用户</el-button>
       </div>
     </div>
+    <RecheckReminderList />
 
     <section class="panel health-overview">
       <div class="overview-head">
@@ -639,16 +681,17 @@ watch(expandedId, () => {
       </div>
       <div class="stat-grid">
         <div v-for="item in healthStats" :key="item.key" class="stat-card">
-          <div class="stat-label">{{ item.label }}</div>
           <el-icon class="stat-icon" :class="item.iconClass">
             <component :is="item.icon" />
           </el-icon>
-          <div class="stat-value">{{ item.value ?? 0 }}</div>
-          <div class="stat-desc">{{ item.desc }}</div>
+          <div>
+            <div class="stat-label">{{ item.label }}</div>
+            <div class="stat-value">{{ item.value ?? 0 }}</div>
+            <div class="stat-desc">{{ item.desc }}</div>
+          </div>
         </div>
       </div>
     </section>
-
     <AlertCardList :loading="alertLoading" :alerts="riskAlerts" :summary="riskSummary" :patient-map="patientMap"
       @locate="onLocatePatient" />
 
@@ -656,33 +699,47 @@ watch(expandedId, () => {
       <div class="filter-row">
         <div>
 
-        <el-input v-model="query.keyword" class="search-input" size="" clearable placeholder="搜索姓名、保险ID或电话"
-          @keyup.enter="handleSearch" @clear="handleSearch">
-          <template #prefix>
-            <el-icon>
-              <Search />
-            </el-icon>
-          </template>
-        </el-input>
-        <el-select v-model="query.region" class="filter-select" size="" clearable filterable placeholder="全部区域">
-          <el-option v-for="item in regionOptions" :key="item.id || item.name" :label="item.name" :value="item.name" />
-        </el-select>
-        <el-select v-model="query.hospitalId" class="filter-select" size="" clearable placeholder="全部医院"
-          @change="onHospitalChange">
-          <el-option v-for="item in hospitalOptions" :key="item.id" :label="item.name" :value="String(item.id)" />
-        </el-select>
-        <el-select v-model="query.departmentId" class="filter-select" size="" clearable placeholder="全部科室">
-          <el-option v-for="item in departmentOptions" :key="item.id" :label="item.name" :value="String(item.id)" />
-        </el-select>
-        <el-select v-model="query.doctorId" class="filter-select" size="" clearable filterable placeholder="全部医生">
-          <el-option v-for="item in doctorOptions" :key="String(item.id)" :label="item.name" :value="String(item.id)" />
-        </el-select>
-        <el-input v-model="query.disease" class="filter-select" size="" clearable placeholder="疾病关键字"
-          @keyup.enter="handleSearch" @clear="handleSearch" />
-        <el-select v-model="query.healthStatus" class="filter-select" size="" clearable placeholder="健康状态">
-          <el-option v-for="item in HEALTH_STATUS_OPTIONS" :key="item" :label="item" :value="item" />
-        </el-select>
-        <!-- <el-select v-model="query.dataScope" class="filter-select" size="" clearable placeholder="数据范围">
+          <el-input v-model="query.keyword" class="search-input" size="" clearable placeholder="搜索姓名、保险ID或电话"
+            @keyup.enter="handleSearch" @clear="handleSearch">
+            <template #prefix>
+              <el-icon>
+                <Search />
+              </el-icon>
+            </template>
+          </el-input>
+          <el-select v-model="query.hospitalId" class="filter-select" size="" clearable placeholder="全部医院"
+            @change="onHospitalChange">
+            <el-option v-for="item in hospitalOptions" :key="item.id" :label="item.name" :value="String(item.id)" />
+          </el-select>
+          <el-select @change="handleSearch" v-model="query.region" class="filter-select" size="" clearable filterable
+            placeholder="全部区域">
+            <el-option v-for="item in regionOptions" :key="item.id || item.name" :label="item.name"
+              :value="item.name" />
+          </el-select>
+
+          <el-select @change="handleSearch" v-model="query.departmentId" class="filter-select" size="" clearable
+            placeholder="全部科室">
+            <el-option v-for="item in departmentOptions" :key="item.id" :label="item.name" :value="String(item.id)" />
+          </el-select>
+
+          <el-select @change="handleSearch" v-model="query.doctorId" class="filter-select" size="" clearable filterable
+            placeholder="全部医生">
+            <el-option v-for="item in doctorOptions" :key="String(item.id)" :label="item.name"
+              :value="String(item.id)" />
+          </el-select>
+          <el-select @change="handleSearch" class="filter-select" v-model="query.disease" placeholder="请选择疾病" clearable
+            filterable>
+            <el-option v-for="item in diseaseOptions" :key="item.id" :label="item.name" :value="String(item.id)" />
+          </el-select>
+
+
+
+          <el-select @change="handleSearch" v-model="query.healthStatus" class="filter-select" size="" clearable
+            placeholder="健康状态">
+            <el-option v-for="item in HEALTH_STATUS_SELECT_OPTIONS" :key="item.value" :label="item.label"
+              :value="item.value" />
+          </el-select>
+          <!-- <el-select v-model="query.dataScope" class="filter-select" size="" clearable placeholder="数据范围">
           <el-option
             v-for="item in DATA_SCOPE_OPTIONS"
             :key="item.value"
@@ -695,10 +752,10 @@ watch(expandedId, () => {
         </el-select> -->
         </div>
         <div>
-        <el-button type="primary" size="" @click="handleSearch">查询</el-button>
-        <el-button size="" @click="handleReset">重置</el-button>
+          <el-button type="primary" size="" @click="handleSearch">查询</el-button>
+          <el-button size="" @click="handleReset">重置</el-button>
+        </div>
       </div>
-    </div>
     </div>
 
     <div class="panel table-card">
@@ -711,7 +768,7 @@ watch(expandedId, () => {
         </div>
         <div class="batch-actions">
           <el-button type="primary" plain @click="openAssignDialog">批量分配客服</el-button>
-          <el-button type="danger" link @click="handleBatchArchive">
+          <el-button type="danger" plain @click="handleBatchArchive">
             <el-icon>
               <FolderOpened />
             </el-icon>批量归档
@@ -721,12 +778,11 @@ watch(expandedId, () => {
         </div>
       </div>
       <el-table ref="tableRef" v-loading="loading" :data="tableData" stripe row-key="id" :row-class-name="rowClassName"
-        :style="{ '--detail-max-width': detailMaxWidth }"
+        class="user-table" :style="{ '--detail-max-width': detailMaxWidth }"
         :expand-row-keys="expandedRow ? [String(expandedId)] : []" @row-click="onRowClick"
         @selection-change="handleSelectionChange"
         @expand-change="(row, expandedRows) => (expandedId = expandedRows.length ? String(row.id) : '')">
-        <el-table-column type="selection" width="48" align="center" reserve-selection />
-        <el-table-column type="expand">
+        <el-table-column type="expand" width="30">
           <template #default="{ row }">
             <div class="row-detail-wrap">
               <CustomerRowDetail :record="row" @view-detail="goDetail" @edit-doctor="openEdit"
@@ -735,10 +791,12 @@ watch(expandedId, () => {
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="用户姓名" min-width="180">
+        <el-table-column type="selection" width="30" align="center" reserve-selection />
+
+        <el-table-column label="用户姓名" min-width="170">
           <template #default="{ row }">
             <div class="name-cell">
-              <el-avatar :size="34">{{ (row.name || '-').slice(0, 1) }}</el-avatar>
+              <!-- <el-avatar :size="34">{{ (row.name || '-').slice(0, 1) }}</el-avatar> -->
               <div class="name-meta">
                 <span class="name-text">
                   {{ displayText(row.name) }}
@@ -746,6 +804,8 @@ watch(expandedId, () => {
                   <el-tag v-else-if="isAttention(row)" type="warning" size="small" class="status-tag">关注</el-tag>
                   <el-tag v-if="isExerciseMissing(row)" type="danger" effect="plain" size="small"
                     class="exercise-tag">运动方案未配置</el-tag>
+                  <el-tag v-if="isRecheckReminder(row)" type="danger" effect="plain" size="small"
+                    class="exercise-tag">待复查提醒</el-tag>
                 </span>
               </div>
             </div>
@@ -758,7 +818,7 @@ watch(expandedId, () => {
             <span class="not-provided">{{ NOT_PROVIDED }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="手机号" min-width="130">
+        <el-table-column label="手机号" min-width="110">
           <template #default="{ row }">{{ displayText(row.phone) }}</template>
         </el-table-column>
         <el-table-column label="医院" min-width="150" show-overflow-tooltip>
@@ -766,7 +826,7 @@ watch(expandedId, () => {
             <span :class="{ 'not-provided': hospitalName(row) === NOT_PROVIDED }">{{ hospitalName(row) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="科室" min-width="120" show-overflow-tooltip>
+        <el-table-column label="科室" min-width="100" show-overflow-tooltip>
           <template #default="{ row }">
             <span :class="{ 'not-provided': departmentName(row) === NOT_PROVIDED }">{{ departmentName(row) }}</span>
           </template>
@@ -776,27 +836,29 @@ watch(expandedId, () => {
             {{ displayText(row.surgeryType) }}
           </template>
         </el-table-column>
-        <el-table-column label="入库时间" min-width="160">
+        <el-table-column label="入库时间" min-width="140">
           <template #default="{ row }">{{ formatTime(row.createTime) }}</template>
         </el-table-column>
         <el-table-column label="剩余陪诊次数" min-width="110" align="center">
           <template #default="{ row }">{{ row.escortQuota ?? 0 }} 次</template>
         </el-table-column>
-        <el-table-column label="操作" width="190" fixed="right">
+        <el-table-column label="操作" width="110" fixed="right" label-class-name="operation-header-cell">
           <template #default="{ row }">
             <el-tooltip content="编辑" placement="top">
-              <el-button type="primary" link @click="openEdit(row)"><el-icon>
+              <el-button type="primary" link @click.stop="openEdit(row)"><el-icon>
                   <Edit />
                 </el-icon></el-button>
             </el-tooltip>
             <el-tooltip content="沟通" placement="top">
-              <el-button type="primary" link @click="openChat(row)">
-                <el-icon><ChatDotRound /></el-icon>
+              <el-button type="primary" link @click.stop="openChat(row)">
+                <el-icon>
+                  <ChatDotRound />
+                </el-icon>
 
               </el-button>
             </el-tooltip>
             <el-tooltip content="删除" placement="top">
-              <el-button type="danger" link @click="handleArchive(row)"><el-icon>
+              <el-button type="danger" link @click.stop="handleArchive(row)"><el-icon>
                   <Delete />
                 </el-icon></el-button>
             </el-tooltip>
@@ -997,12 +1059,13 @@ watch(expandedId, () => {
 }
 
 .stat-card {
-  position: relative;
-  padding: 18px 20px;
-  border: 1px solid #e5e7eb;
-  border-radius: 14px;
-  background: #fff;
-  transition: box-shadow 0.2s ease;
+  padding: 15px;
+  border-radius: 5px;
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  margin-bottom: 0;
+  border: 1px solid #d6e2ff;
 }
 
 .stat-card:hover {
@@ -1015,10 +1078,9 @@ watch(expandedId, () => {
 }
 
 .stat-icon {
-  position: absolute;
-  top: 16px;
-  right: 18px;
-  font-size: 33px;
+  width: 35px;
+  height: 35px;
+  font-size: 20px;
   padding: 8px;
   border-radius: 50%;
 }
@@ -1044,15 +1106,14 @@ watch(expandedId, () => {
 }
 
 .stat-value {
-  margin-top: 14px;
-  font-size: 30px;
+  font-size: 25px;
   font-weight: 700;
+  line-height: 1;
   color: #111827;
-  line-height: 1.1;
 }
 
 .stat-desc {
-  margin-top: 8px;
+
   font-size: 12px;
   color: #9ca3af;
 }
@@ -1097,6 +1158,10 @@ watch(expandedId, () => {
   display: flex;
   justify-content: flex-end;
   margin-top: 14px;
+}
+
+.user-table :deep(.operation-header-cell) {
+  background-color: #f8fafc !important;
 }
 
 @media (max-width: 1100px) {

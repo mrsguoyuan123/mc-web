@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Plus, Edit, Delete, Search, Grid, OfficeBuilding, FirstAidKit, Location, House } from '@element-plus/icons-vue'
 import {
   getDictOverview,
   getDictHospitalPage,
@@ -8,15 +9,36 @@ import {
   getDictDepartmentPage,
   createDictDepartment,
   updateDictDepartmentById,
-  deleteDictDepartmentById
+  deleteDictDepartmentById,
+  getDictDepartmentsStats,
+  getDictDepartments
 } from '../../api/index.js'
 
 // 科室类别枚举与后端 /dict/departments 对齐
-const categories = ['内科', '外科', '妇产科', '儿科', '其他']
+const categoryPool = ref([])
+
+const filterCategoryOptions = computed(() => {
+  const set = new Set()
+  categoryPool.value.forEach((d) => { if (d.category) set.add(d.category) })
+  return [...set]
+})
+
+async function fetchCategoryPool() {
+  const params = {}
+  if (filterHospitalId.value) params.hospitalId = filterHospitalId.value
+  try {
+    categoryPool.value = (await getDictDepartments(params)) || []
+  } catch {
+    categoryPool.value = []
+  }
+}
 const STATUS_ENABLED = 1
 const STATUS_DISABLED = 0
 const STATUS_TEXT = { [STATUS_ENABLED]: '正常', [STATUS_DISABLED]: '停用' }
-const statuses = [STATUS_ENABLED, STATUS_DISABLED]
+const statusOptions = [
+  { label: '正常', value: STATUS_ENABLED },
+  { label: '停用', value: STATUS_DISABLED }
+]
 
 // 筛选
 const keyword = ref('')
@@ -47,11 +69,13 @@ const areaNameMap = computed(() => {
 
 // 机构概览统计：GET /dict/overview
 const overview = ref({ hospitalCount: 0, departmentCount: 0, doctorCount: 0, provinceCount: 0 })
+const deptStats = ref({ bedCount: 0, averageDoctorsPerDepartment: 0 })
+
 const stats = computed(() => [
-  { label: '科室总数', value: overview.value.departmentCount, unit: '个', desc: '已建科室字典', icon: 'Grid', theme: 'blue' },
-  { label: '覆盖医院', value: overview.value.hospitalCount, unit: '家', desc: '医疗机构总数', icon: 'OfficeBuilding', theme: 'red' },
-  { label: '医生总数', value: overview.value.doctorCount, unit: '位', desc: '在册医生字典', icon: 'FirstAidKit', theme: 'cyan' },
-  { label: '覆盖省份', value: overview.value.provinceCount, unit: '个', desc: '全国覆盖省份', icon: 'Location', theme: 'green' }
+  { label: '科室总数', value: overview.value.departmentCount, unit: '个', desc: '科室', icon: 'Grid', theme: 'blue' },
+  { label: '医生总数', value: overview.value.doctorCount, unit: '名', desc: '医生', icon: 'FirstAidKit', theme: 'red' },
+  { label: '床位总数', value: deptStats.value.bedCount, unit: '张', desc: '床位', icon: 'House', theme: 'cyan' },
+  { label: '平均医生', value: deptStats.value.averageDoctorsPerDepartment, unit: '名', desc: '/科室', icon: 'User', theme: 'green' }
 ])
 
 const buildQuery = () => {
@@ -84,10 +108,17 @@ const fetchOverview = async () => {
   try {
     overview.value = (await getDictOverview()) || {}
   } catch {
-    overview.value = {}
+    overview.value = { hospitalCount: 0, departmentCount: 0, doctorCount: 0, provinceCount: 0 }
   }
 }
-
+const fetchDepartmentsStats = async () => {
+  try {
+    const value = (await getDictDepartmentsStats()) || {}
+    deptStats.value = value
+  } catch {
+    deptStats.value = { bedCount: 0, averageDoctorsPerDepartment: 0 }
+  }
+}
 const fetchList = async () => {
   loading.value = true
   try {
@@ -108,6 +139,7 @@ const handleReset = () => {
   filterCategory.value = ''
   filterHospitalId.value = ''
   page.value = 1
+  fetchCategoryPool()
   fetchList()
 }
 const handlePageChange = (p) => { page.value = p; fetchList() }
@@ -203,6 +235,7 @@ const handleSubmit = async () => {
     }
     dialogVisible.value = false
     fetchList()
+    fetchDepartmentsStats()
     fetchOverview()
   } catch (err) {
     ElMessage.error(err?.message || '保存失败')
@@ -223,6 +256,7 @@ const handleDelete = (row) => {
       if (tableData.value.length === 1 && page.value > 1) page.value -= 1
       fetchList()
       fetchOverview()
+      fetchDepartmentsStats()
     } catch (err) {
       ElMessage.error(err?.message || '删除失败')
     }
@@ -233,9 +267,13 @@ onMounted(() => {
   fetchHospitals()
   fetchAreas()
   fetchOverview()
+  fetchDepartmentsStats()
+  fetchCategoryPool()
   fetchList()
 })
 </script>
+
+
 <template>
   <div class="hospital-page">
     <div class="page-header">
@@ -243,7 +281,7 @@ onMounted(() => {
         <h1>科室管理</h1>
         <p>维护医院科室字典信息</p>
       </div>
-      <el-button type="primary" size="" @click="openAdd">
+      <el-button type="primary" size="default" @click="openAdd">
         <el-icon>
           <Plus />
         </el-icon>
@@ -254,28 +292,28 @@ onMounted(() => {
     <!-- 统计卡片 -->
     <div class="stats-grid">
       <div v-for="item in stats" :key="item.label" class="panel stat-card">
-        <div class="stat-bottom">
-          <span class="stat-icon" :class="item.theme">
-            <el-icon>
-              <component :is="item.icon" />
-            </el-icon>
+        <span class="stat-icon" :class="item.theme">
+          <el-icon>
+            <component :is="item.icon" />
+          </el-icon>
+        </span>
+        <div class="stat-top">
+          <span class="stat-label">{{ item.label }}</span>
+          <span class="stat-value">
+            <span :class="item.theme">{{ item.value }}</span>
+            <small>{{ item.unit }}{{ item.desc }}</small>
           </span>
 
         </div>
-        <div class="stat-top">
-          <span class="stat-label">{{ item.label }}</span>
-          <span class="stat-value">{{ item.value }}<small>{{ item.unit }}</small></span>
-        </div>
-
       </div>
     </div>
 
     <!-- 筛选条件 -->
     <div class="panel filter-card">
-      <div class="card-label">筛选条件</div>
+
       <div class="filter-row">
         <div>
-          <el-input v-model="keyword" class="search-input" size="" clearable placeholder="搜索科室名称..."
+          <el-input v-model="keyword" class="search-input" size="default" clearable placeholder="搜索科室名称..."
             @keyup.enter="handleSearch" @clear="handleSearch">
             <template #prefix>
               <el-icon>
@@ -283,19 +321,20 @@ onMounted(() => {
               </el-icon>
             </template>
           </el-input>
-          <el-select v-model="filterCategory" class="filter-select" size="" clearable placeholder="全部分类"
-            @change="handleSearch">
-            <el-option v-for="category in categories" :key="category" :label="category" :value="category" />
-          </el-select>
-          <el-select v-model="filterHospitalId" class="filter-select" size="" clearable placeholder="全部医院"
+          <el-select v-model="filterHospitalId" class="filter-select" size="default" clearable placeholder="全部医院"
             @change="handleSearch">
             <el-option v-for="hospital in hospitalOptions" :key="hospital.id" :label="hospital.name"
               :value="hospital.id" />
           </el-select>
+          <el-select  @change="handleSearch" v-model="filterCategory" class="filter-select" placeholder="全部科室" clearable>
+            <el-option v-for="c in filterCategoryOptions" :key="c" :label="c" :value="c" />
+          </el-select>
+
+
         </div>
         <div>
-          <el-button type="primary" size="" @click="handleSearch">查询</el-button>
-          <el-button size="" @click="handleReset">重置</el-button>
+          <el-button type="primary" size="default" @click="handleSearch">查询</el-button>
+          <el-button size="default" @click="handleReset">重置</el-button>
         </div>
       </div>
     </div>
@@ -337,14 +376,18 @@ onMounted(() => {
         <el-table-column label="操作" width="110" fixed="right" align="center">
           <template #default="{ row }">
             <el-tooltip content="编辑" placement="top">
-              <el-button type="primary" link @click="openEdit(row)"><el-icon>
+              <el-button class="mr-10" type="primary" link @click="openEdit(row)">
+                <el-icon>
                   <Edit />
-                </el-icon></el-button>
+                </el-icon>
+              </el-button>
             </el-tooltip>
             <el-tooltip content="删除" placement="top">
-              <el-button type="danger" link @click="handleDelete(row)"><el-icon>
+              <el-button type="danger" link @click="handleDelete(row)">
+                <el-icon>
                   <Delete />
-                </el-icon></el-button>
+                </el-icon>
+              </el-button>
             </el-tooltip>
           </template>
         </el-table-column>
@@ -357,7 +400,7 @@ onMounted(() => {
         @current-change="handlePageChange" @size-change="handleSizeChange" />
     </div>
     <!-- 添加/编辑弹窗 -->
-    <el-dialog v-model="dialogVisible" width="640px" class="hospital-dialog" @closed="resetForm">
+    <el-dialog v-model="dialogVisible" width="500px" class="hospital-dialog" @closed="resetForm">
       <template #header>
         <div class="dialog-heading">
           <h3>{{ isEdit ? '编辑科室' : '添加科室' }}</h3>
@@ -366,32 +409,32 @@ onMounted(() => {
       </template>
 
       <el-form ref="formRef" :model="form" :rules="rules" label-position="top" class="hospital-form">
-        <el-form-item label="科室名称" prop="name" >
-          <el-input v-model="form.name" size="" placeholder="请输入科室名称" />
+        <el-form-item label="科室名称" prop="name">
+          <el-input v-model="form.name" size="default" placeholder="请输入科室名称" />
         </el-form-item>
         <el-form-item label="科室分类" prop="category">
+
           <el-select v-model="form.category" class="full-control" placeholder="请选择分类">
-            <el-option v-for="category in categories" :key="category" :label="category" :value="category" />
+            <el-option v-for="category in filterCategoryOptions" :key="category" :label="category" :value="category" />
           </el-select>
         </el-form-item>
         <el-form-item label="所属医院" prop="hospitalId">
           <el-select v-model="form.hospitalId" class="full-control" placeholder="请选择所属医院"
             @change="handleHospitalChange">
             <el-option v-for="hospital in hospitalOptions" :key="hospital.id" :label="hospital.name"
-              :value="hospital.id" />
+              :value="String(hospital.id)" />
           </el-select>
         </el-form-item>
         <el-form-item label="所属院区" prop="areaId">
-          
           <el-select v-model="form.areaId" class="full-control" clearable placeholder="请选择所属院区（可选）">
-            <el-option v-for="area in formAreaOptions" :key="area.id" :label="area.name" :value="area.id" />
+            <el-option v-for="area in formAreaOptions" :key="area.id" :label="area.name" :value="String(area.id)" />
           </el-select>
         </el-form-item>
         <el-form-item label="科室主任" prop="headDoctor">
-          <el-input v-model="form.headDoctor" size="" placeholder="请输入科室主任姓名" />
+          <el-input v-model="form.headDoctor" size="default" placeholder="请输入科室主任姓名" />
         </el-form-item>
-         <el-form-item label="联系电话" prop="headDoctor">
-          <el-input v-model="form.phone" size="" placeholder="请输入联系电话" />
+        <el-form-item label="联系电话" prop="phone">
+          <el-input v-model="form.phone" size="default" placeholder="请输入联系电话" />
         </el-form-item>
         <el-form-item label="医生数量" prop="doctorCount">
           <el-input-number v-model="form.doctorCount" :min="0" controls-position="right" class="full-control"
@@ -401,20 +444,20 @@ onMounted(() => {
           <el-input-number v-model="form.bedCount" :min="0" controls-position="right" class="full-control"
             placeholder="请输入床位数量" />
         </el-form-item>
-       
         <el-form-item label="状态" prop="status">
           <el-select v-model="form.status" class="full-control">
-            <el-option v-for="status in statuses" :key="status" :label="STATUS_TEXT[status]" :value="status" />
+            <el-option v-for="opt in statusOptions" :key="opt.value" :label="opt.label" :value="opt.value" />
           </el-select>
         </el-form-item>
+
         <el-form-item label="科室简介" prop="description" class="full">
           <el-input v-model="form.description" type="textarea" :rows="3" placeholder="请输入科室简介" />
         </el-form-item>
       </el-form>
 
       <template #footer>
-        <el-button size="" @click="dialogVisible = false" class="mr-10">取消</el-button>
-        <el-button type="primary" size="" :loading="submitting" @click="handleSubmit">
+        <el-button size="default" @click="dialogVisible = false" class="mr-10">取消</el-button>
+        <el-button type="primary" size="default" :loading="submitting" @click="handleSubmit">
           {{ isEdit ? '保存修改' : '确认添加' }}
         </el-button>
       </template>
@@ -434,11 +477,6 @@ onMounted(() => {
   justify-content: space-between;
 }
 
-.page-header h1 {
-  margin: 0;
-  font-size: 24px;
-  font-weight: 700;
-}
 
 .page-header p {
   margin: 8px 0 0;
@@ -452,99 +490,7 @@ onMounted(() => {
 
 
 
-/* 统计卡片 */
-.stats-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 20px;
-  margin-top: 22px;
-}
 
-.stat-card {
-  padding: 20px;
-  border-radius: 10px;
-  display: flex;
-  gap: 10px
-}
-
-.stat-top {
-  display: flex;
-  flex-direction: column;
-  /* align-items: center; */
-  justify-content: flex-start;
-}
-
-.stat-label {
-  font-size: 13px;
-  color: #1f2937;
-  margin-bottom: 10px;
-}
-
-.stat-value {
-  font-size: 30px;
-  font-weight: 700;
-  line-height: 1;
-  color: #111827;
-}
-
-.stat-value small {
-  margin-left: 4px;
-  font-size: 13px;
-  font-weight: 400;
-  color: #9ca3af;
-}
-
-.stat-bottom {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  /* margin-top: 26px; */
-}
-
-.stat-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 45px;
-  height: 45px;
-  border-radius: 10px;
-}
-
-.stat-icon i {
-  font-size: 1.5em;
-}
-
-.stat-icon svg {
-  width: 25px;
-  height: 25px;
-}
-
-.stat-icon.blue {
-  background: #e8f0ff;
-  color: #4f6bff;
-}
-
-.stat-icon.green {
-  background: #dcfce7;
-  color: #16a34a;
-}
-
-.stat-icon.red {
-  background: #fee2e2;
-  color: #ef4444;
-}
-
-.stat-icon.cyan {
-  background: #e0f2fe;
-  color: #0284c7;
-}
-
-
-.stat-desc {
-  margin-top: 14px;
-  font-size: 16px;
-  color: #9ca3af;
-}
 
 /* 筛选区 */
 .filter-card {
@@ -564,11 +510,13 @@ onMounted(() => {
   justify-content: space-between;
   gap: 16px;
 }
-.filter-row>div{
+
+.filter-row>div {
   display: flex;
   align-items: center;
   gap: 10px;
 }
+
 .search-input {
   width: 250px;
   max-width: 100%;
@@ -650,9 +598,7 @@ onMounted(() => {
   color: #374151;
 }
 
-/* 弹窗 teleport 到 body，使用全局样式 */
-
-@media (max-width: 1100px) {
+@media (max-width: 1000px) {
   .stats-grid {
     grid-template-columns: repeat(2, 1fr);
   }
@@ -685,10 +631,6 @@ onMounted(() => {
 
 .el-button+.el-button {
   margin-left: 0;
-}
-
-.el-button {
-  /* font-weight: bold; */
 }
 </style>
 <style>

@@ -22,6 +22,13 @@ const STATUS_META = {
 }
 const PERIOD_TEXT = { MORNING: '上午', AFTERNOON: '下午', FULLDAY: '全天' }
 const PERIOD_TIME = { MORNING: '09:00—11:00', AFTERNOON: '14:00—16:00', FULLDAY: '09:00—16:00' }
+const SERVICE_TYPE_META = {
+  HOSPITAL_ESCORT: { label: '院内陪诊' },
+  FOLLOW_UP_ESCORT: { label: '复诊陪诊' },
+  EXAM_ESCORT: { label: '检查陪同' },
+  MEDICATION_PICKUP: { label: '取药陪同' },
+  HOME_ASSIST: { label: '上门协助健康管理' }
+}
 
 const loading = ref(false)
 const orders = ref([])
@@ -219,10 +226,13 @@ const handleSubmit = async () => {
 }
 
 const handleCancel = (row) => {
-  ElMessageBox.confirm(`确认取消订单「${orderNo(row.id)}」吗？取消后将返还患者陪诊额度。`, '取消订单', {
+  const pName = patientMap.value[String(row.patientId)]?.name ?? '-'
+
+  ElMessageBox.confirm(`${patientMap.value[String(row.patientId)]?.name ?? '-'}  ${PERIOD_TIME[row.period]} 驻点人员：${row.caregiverName}。 取消后仍会保留记录，并标记为“管理员协助”。 `, '确认取消本次服务预约？', {
     type: 'warning',
     confirmButtonText: '确认取消',
     cancelButtonText: '再想想'
+
   }).then(async () => {
     try {
       await cancelEscortBookingById(String(row.id))
@@ -278,9 +288,9 @@ onMounted(async () => {
     <!-- 订单列表 -->
     <div class="panel table-card">
       <el-table v-loading="loading" :data="pagedOrders" stripe>
-        <el-table-column label="订单编号" min-width="120">
+        <el-table-column label="订单编号" min-width="180">
           <template #default="{ row }">
-            <span class="order-no">{{ orderNo(row.id) }}</span>
+            <span class="order-no">{{ row.id }}</span>
           </template>
         </el-table-column>
         <el-table-column label="用户" min-width="110">
@@ -297,18 +307,22 @@ onMounted(async () => {
               <span>{{ caregiverMap[String(row.caregiverId)]?.name || '-' }}</span>
               <el-tag v-if="caregiverMap[String(row.caregiverId)]?.levelOrArea" size="small" type="warning"
                 effect="plain" round class="station-tag">
-                {{ caregiverMap[String(row.caregiverId)].levelOrArea}}</el-tag>
+                {{ row.serviceAreaName || '-' }}</el-tag>
             </div>
           </template>
         </el-table-column>
         <el-table-column label="服务类型" min-width="110">
-          <template #default="{ row }">{{ PERIOD_TEXT[row.period] || row.period || '-' }}</template>
+          <template #default="{ row }">
+            {{ SERVICE_TYPE_META[row.serviceType]?.label || row.serviceType || '-' }}
+          </template>
         </el-table-column>
-        <el-table-column label="医院 / 科室" min-width="200" show-overflow-tooltip>
+        <el-table-column label="医院 / 科室 / 服务地点" min-width="200" show-overflow-tooltip>
           <template #default="{ row }">
             <div class="user-cell">
               <span>{{ hospitalMap[String(row.hospitalId)]?.name || '-' }}</span>
-              <span class="user-sub">{{  row.departmentName || '' }}</span>
+              <span class="user-sub">{{ row.departmentName || '' }}</span>
+              <span class="user-sub">{{ row.address || '' }}</span>
+
             </div>
           </template>
         </el-table-column>
@@ -349,15 +363,8 @@ onMounted(async () => {
           <el-empty description="暂无陪诊订单" :image-size="90" />
         </template>
       </el-table>
-      <el-pagination
-        class="list-pager"
-        background
-        v-model:current-page="page"
-        v-model:page-size="pageSize"
-        :page-sizes="[10, 20, 50]"
-        :total="filteredOrders.length"
-        layout="total, sizes, prev, pager, next, jumper"
-      />
+      <el-pagination class="list-pager" background v-model:current-page="page" v-model:page-size="pageSize"
+        :page-sizes="[10, 20, 50]" :total="filteredOrders.length" layout="total, sizes, prev, pager, next, jumper" />
     </div>
     <!-- 协助新增/编辑订单 -->
     <el-dialog v-model="dialogVisible" width="720px" class="order-dialog">

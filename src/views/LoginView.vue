@@ -2,8 +2,10 @@
   <div class="login-page">
     <section class="login-hero">
       <div class="hero-badge">
-        <el-icon><FirstAidKit /></el-icon>
-        <span>伟君医疗服务平台</span>
+        <el-icon>
+          <FirstAidKit />
+        </el-icon>
+        <span>卫君医疗服务平台</span>
       </div>
       <h1>医疗后台管理系统</h1>
       <p class="hero-sub">安全登录 · 角色授权 · 数据看板一体化</p>
@@ -21,13 +23,7 @@
         </el-form-item>
 
         <el-form-item label="密码" prop="password">
-          <el-input
-            v-model="form.password"
-            type="password"
-            placeholder="请输入密码"
-            :prefix-icon="Lock"
-            show-password
-          />
+          <el-input v-model="form.password" type="password" placeholder="请输入密码" :prefix-icon="Lock" show-password />
         </el-form-item>
 
         <el-button type="primary" size="large" class="full-width" :loading="loginLoading" @click="handleLogin">
@@ -40,40 +36,26 @@
       <!-- dev 免登调试面板：仅开发环境展示，生产环境不渲染，且后端该接口在生产不可用 -->
       <div v-if="isDev" class="dev-login">
         <div class="dev-title">dev 免登调试</div>
-        <el-button
-          v-for="key in devKeys"
-          :key="key"
-          size="small"
-          :loading="devLoadingKey === key"
-          :disabled="Boolean(devLoadingKey)"
-          @click="handleDevLogin(key)"
-        >
+        <el-button v-for="key in devKeys" :key="key" size="small" :loading="devLoadingKey === key"
+          :disabled="Boolean(devLoadingKey)" @click="handleDevLogin(key)">
           {{ key }}
         </el-button>
       </div>
     </section>
 
     <!-- 多角色选择弹窗（单角色不弹窗，自动选角直跳） -->
-    <el-dialog
-      v-model="roleDialogVisible"
-      title="请选择登录角色"
-      width="440px"
-      :close-on-click-modal="false"
-      :show-close="false"
-    >
+    <el-dialog v-model="roleDialogVisible" title="请选择登录角色" width="440px" :close-on-click-modal="false"
+      :show-close="false">
       <div v-loading="roleLoading" class="role-list">
-        <div
-          v-for="item in roleList"
-          :key="item.code"
-          class="role-item"
-          :class="{ 'is-disabled': roleLoading }"
-          @click="handleSelectRole(item)"
-        >
+        <div v-for="item in roleList" :key="item.code" class="role-item" :class="{ 'is-disabled': roleLoading }"
+          @click="handleSelectRole(item)">
           <div class="role-main">
             <div class="role-name">{{ item.name }}</div>
             <div class="role-desc">{{ roleDesc(item) }}</div>
           </div>
-          <el-icon class="role-arrow"><ArrowRight /></el-icon>
+          <el-icon class="role-arrow">
+            <ArrowRight />
+          </el-icon>
         </div>
         <el-empty v-if="!roleLoading && roleList.length === 0" description="该账号暂无可用于 PC 端的角色" />
       </div>
@@ -106,7 +88,7 @@ const form = ref({
 const roleDialogVisible = ref(false)
 const roleList = ref([])
 
-const demoAccounts = 'root/admin123（公司管理）；multi/1（多角色选择演示）；admin/1（客服）；admin3/1（驻点）；dev-hospital/1（医院）；deptadmin/1（科室）'
+const demoAccounts = 'pc_test_admin/oeb9ovYV61I-L_c82a0Gh4hAeUzgl11w（公司管理）；pc_test_multi/YBejxtP7EZBnJoaT0Y8rMBDSUD1ckPw8（多角色选择演示）；admin/1（客服）；admin3/1（驻点）；dev-hospital/1（医院）；deptadmin/1（科室）'
 
 const rules = {
   username: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
@@ -140,13 +122,15 @@ const handleLogin = async () => {
       password: form.value.password
     })
     localStorage.setItem('cacheUsername', form.value.username.trim())
+    const name = loginRes?.user?.name ?? ''
+    localStorage.setItem('name', name.trim())
 
     const pcRoles = pickPcRoles(loginRes.roles)
-    // 单角色且后端给了 autoSelectRoleCode：自动完成第二步，直接跳转
-    if (pcRoles.length === 1 && loginRes.autoSelectRoleCode) {
+    // 单PC角色：直接自动选这个角色，不再依赖 autoSelectRoleCode
+    if (pcRoles.length === 1) {
       roleLoading.value = true
       try {
-        await auth.selectRole(loginRes.autoSelectRoleCode)
+        await auth.selectRole(pcRoles[0].code)
         ElMessage.success('登录成功')
         redirectAfterLogin()
       } finally {
@@ -155,20 +139,13 @@ const handleLogin = async () => {
       return
     }
 
-    // 多角色：弹窗由用户选择 roleCode 后再 select-role
+    // 多角色：弹窗选择
     if (pcRoles.length > 1) {
       roleList.value = pcRoles
       roleDialogVisible.value = true
       return
     }
 
-    // 兜底：无明确角色列表时，尝试用 autoSelectRoleCode 自动选角
-    if (loginRes.autoSelectRoleCode) {
-      await auth.selectRole(loginRes.autoSelectRoleCode)
-      ElMessage.success('登录成功')
-      redirectAfterLogin()
-      return
-    }
     ElMessage.error('该账号没有可用于 PC 端的角色，请联系管理员')
   } catch (err) {
     ElMessage.error(err?.message || '登录失败')
@@ -176,6 +153,7 @@ const handleLogin = async () => {
     loginLoading.value = false
   }
 }
+
 
 // 两步式登录第二步：选定角色后 selectPcRole 换取 token
 const handleSelectRole = async (roleItem) => {

@@ -246,3 +246,39 @@ export default {
   getStaffPerformance,
   getHospitalDashboard
 }
+
+/* ===== merge3 ===== */
+// GET /assessment/hospital-dashboard · 医院效能看板（骨架 TODO）
+export function getAssessmentHospitalDashboard() {
+  return http.get('/assessment/hospital-dashboard')
+}
+
+// GET /staff · 员工分页列表（多角色/人员类型）
+export function getStaff(params = {}) {
+  return http.get('/staff', params)
+}
+
+// GET /staff/caregiver-areas · 后台可见的陪诊师负责区域列表
+export function getStaffCaregiverAreas() {
+  return http.get('/staff/caregiver-areas')
+}
+
+// POST /staff/schedules · 新增排班
+export function createStaffSchedules(data) {
+  return http.post('/staff/schedules', data)
+}
+
+// DELETE /staff/schedules/{id} · 删除排班
+export function deleteStaffSchedulesById(id) {
+  return http.delete(`/staff/schedules/${encodeURIComponent(String(id))}`)
+}
+
+// PUT /staff/{id}/password · 重置密码
+export function updateStaffPasswordById(id, data) {
+  return http.put(`/staff/${encodeURIComponent(String(id))}/password`, data)
+}
+
+// PUT /staff/{id}/roles · 全量替换员工角色
+export function updateStaffRolesById(id, data) {
+  return http.put(`/staff/${encodeURIComponent(String(id))}/roles`, data)
+}

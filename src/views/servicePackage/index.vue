@@ -469,11 +469,6 @@ const openItems = (row) => {
   justify-content: space-between;
 }
 
-.page-header h1 {
-  margin: 0;
-  font-size: 24px;
-  font-weight: 700;
-}
 
 .page-header p {
   margin: 8px 0 0;

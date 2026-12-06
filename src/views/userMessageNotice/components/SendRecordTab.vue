@@ -1,17 +1,96 @@
 <script setup>
 import { onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getNotificationPage, markNotificationReadById, markAllNotificationsRead } from '../../../api/index.js'
+import {
+  getMessageCenterRecords,
+  getMessageCenterTemplates,
+  markNotificationReadById,
+  markAllNotificationsRead
+} from '../../../api/index.js'
+import { buildSceneMeta } from '../../../utils/index.js'
 
-// 发送状态/渠道在通知模型上无独立字段，按 type/isRead 映射展示
-const TYPE_META = {
-  MANUAL_SERVICE: { label: '人工服务提醒', scene: '健康管理群新消息' },
-  SYSTEM: { label: '系统信息', scene: '系统通知' },
-  ARTICLE: { label: '资料更新', scene: '内容更新' },
-  RISK: { label: '风险预警', scene: '健康数据异常' }
+// 消息场景中文名（记录通常带 scene，type 为兼容兜底）
+const SCENE_FALLBACK_META = {
+  SYSTEM: '系统通知',
+  FOLLOWUP_REMINDER: '复诊提醒',
+  MEDICATION_REMINDER: '用药提醒',
+  EXERCISE_REMINDER: '运动训练提醒',
+  SLEEP_REMINDER: '睡眠评估提醒',
+  ESCORT_STATUS: '陪诊预约状态',
+  HEALTH_ALERT: '健康数据异常',
+  GROUP_MESSAGE: '健康管理群新消息',
+  CS_REPLY: '客服回复',
+  // 历史场景，仅用于旧数据兜底展示，不进下拉
+  DOCTOR_NOTE: '医生留言'
 }
-const typeLabel = (value) => TYPE_META[value]?.label || value || '-'
-const sceneOf = (row) => TYPE_META[row.type]?.scene || row.title || '-'
+
+// 场景字典由消息模板接口（scene -> sceneName）动态聚合，本地兜底保证接口未覆盖时仍可展示
+const sceneMeta = ref({ ...SCENE_FALLBACK_META })
+
+const fetchSceneMeta = async () => {
+  try {
+    const res = await getMessageCenterTemplates()
+    const list = Array.isArray(res) ? res : (res?.list || [])
+    sceneMeta.value = buildSceneMeta(list, SCENE_FALLBACK_META)
+  } catch {
+    sceneMeta.value = { ...SCENE_FALLBACK_META }
+  }
+}
+const SCENE_OPTIONS = [
+  { value: 'SYSTEM', label: '系统通知' },
+  { value: 'FOLLOWUP_REMINDER', label: '复诊提醒' },
+  { value: 'MEDICATION_REMINDER', label: '用药提醒' },
+  { value: 'EXERCISE_REMINDER', label: '运动训练提醒' },
+  { value: 'SLEEP_REMINDER', label: '睡眠评估提醒' },
+  { value: 'ESCORT_STATUS', label: '陪诊预约状态' },
+  { value: 'HEALTH_ALERT', label: '健康数据异常' },
+  { value: 'GROUP_MESSAGE', label: '健康管理群新消息' },
+  { value: 'CS_REPLY', label: '客服回复' }
+]
+const SEND_STATUS_META = {
+  SUCCESS: { label: '成功', type: 'success' },
+  FAILED: { label: '失败', type: 'danger' },
+  PENDING: { label: '待发送', type: 'warning' }
+}
+const CHANNEL_META = {
+  IN_APP: '站内信',
+  BADGE: '消息Tab红点',
+  HOME_CARD: '首页小卡片'
+}
+
+// 场景 → 小程序端跳转目标（管理端仅展示跳转去向，无对应后台路由）
+const SCENE_JUMP_META = {
+  CHAT_MENTION: '进入健康管理群',
+  EXERCISE_REMINDER: '进入健康管理中心',
+  MEDICATION_REMINDER: '进入用药提醒',
+  GROUP_MESSAGE: '进入健康管理群',
+  ESCORT_STATUS: '进入陪诊服务',
+  FOLLOWUP_REMINDER: '查看复诊计划',
+  HEALTH_ALERT: '进入健康管理中心',
+  SYSTEM: '查看系统通知',
+  SLEEP_REMINDER: '进入睡眠评估',
+  CS_REPLY: '进入客服对话'
+}
+
+const sceneOf = (row) => sceneMeta.value[row.scene] || sceneMeta.value[row.type] || row.title || '-'
+const sendStatusOf = (row) => row.sendStatus || 'SUCCESS'
+const jumpText = (row) => {
+  const jumpKey = row?.scene || row?.type
+  if (jumpKey && SCENE_JUMP_META[jumpKey]) return SCENE_JUMP_META[jumpKey]
+  if (row?.jump) return row.jump
+  return '-'
+}
+// 解析 channelsJson（JSON 字符串数组）走本地字典，返回渠道文案数组供 el-tag 渲染
+const channelList = (row) => {
+  if (!row?.channelsJson) return []
+  try {
+    const codes = JSON.parse(row.channelsJson)
+    if (!Array.isArray(codes) || !codes.length) return []
+    return codes.map((code) => CHANNEL_META[code] || code)
+  } catch {
+    return [row.channelsJson]
+  }
+}
 
 const loading = ref(false)
 const tableData = ref([])
@@ -20,31 +99,27 @@ const page = ref(1)
 const pageSize = ref(10)
 
 const keyword = ref('')
-const filterType = ref('')
+const filterScene = ref('')
+const filterStatus = ref('')
 const filterRead = ref('')
 
 const buildQuery = () => {
   const params = { page: page.value, pageSize: pageSize.value }
-  if (filterType.value) params.type = filterType.value
-  if (filterRead.value !== '') params.isRead = Number(filterRead.value)
+  const word = keyword.value.trim()
+  if (word) params.keyword = word
+  if (filterScene.value) params.scene = filterScene.value
+  if (filterStatus.value) params.sendStatus = filterStatus.value
+  // el-select 点清除叉时模型值变为 undefined，Number(undefined) 会产生 NaN，这里只接受 0/1
+  if (filterRead.value === 0 || filterRead.value === 1) params.isRead = Number(filterRead.value)
   return params
 }
 
 const formatTime = (value) => (value ? String(value).replace('T', ' ').slice(0, 16) : '-')
 
-// 关键词客户端过滤（接口无 keyword 参数）
-const filteredData = () => {
-  const word = keyword.value.trim()
-  if (!word) return tableData.value
-  return tableData.value.filter((row) =>
-    [row.title, row.content, sceneOf(row)].filter(Boolean).some((v) => String(v).includes(word))
-  )
-}
-
 const fetchList = async () => {
   loading.value = true
   try {
-    const res = await getNotificationPage(buildQuery())
+    const res = await getMessageCenterRecords(buildQuery())
     tableData.value = res?.list || []
     total.value = Number(res?.total) || 0
   } catch (err) {
@@ -59,7 +134,8 @@ const fetchList = async () => {
 const handleSearch = () => { page.value = 1; fetchList() }
 const handleReset = () => {
   keyword.value = ''
-  filterType.value = ''
+  filterScene.value = ''
+  filterStatus.value = ''
   filterRead.value = ''
   page.value = 1
   fetchList()
@@ -97,6 +173,7 @@ const markAllRead = async () => {
 }
 
 onMounted(() => {
+  fetchSceneMeta()
   fetchList()
 })
 </script>
@@ -110,12 +187,13 @@ onMounted(() => {
                 <Search />
               </el-icon></template>
           </el-input>
-          <el-select v-model="filterType" class="filter-select" size="" clearable placeholder="全部状态"
+          <!-- <el-select v-model="filterScene" class="filter-select" size="" clearable placeholder="全部消息场景"
             @change="handleSearch">
-            <el-option label="成功" value="MANUAL_SERVICE" />
-            <el-option label="失败" value="SYSTEM" />
-            <el-option label="待发送" value="ARTICLE" />
-            
+            <el-option v-for="item in SCENE_OPTIONS" :key="item.value" :label="item.label" :value="item.value" />
+          </el-select> -->
+          <el-select v-model="filterStatus" class="filter-select" size="" clearable placeholder="全部发送状态"
+            @change="handleSearch">
+            <el-option v-for="(meta, key) in SEND_STATUS_META" :key="key" :label="meta.label" :value="key" />
           </el-select>
           <el-select v-model="filterRead" class="filter-select" size="" clearable placeholder="全部阅读状态"
             @change="handleSearch">
@@ -132,29 +210,44 @@ onMounted(() => {
     </div>
 
     <div class="panel table-card">
-      <el-table v-loading="loading" :data="filteredData()" stripe>
-        <el-table-column label="消息编号" width="120">
-          <template #default="{ row }">MR{{ String(row.id).slice(-6) }}</template>
+      <el-table v-loading="loading" :data="tableData" stripe>
+        <el-table-column label="消息编号" width="200">
+          <template #default="{ row }">{{ row.id || '-' }}</template>
         </el-table-column>
-        <el-table-column label="用户" min-width="110">
-          <template #default="{ row }">{{ row.userType }} · {{ String(row.userId).slice(-4) }}</template>
+        <el-table-column label="用户" min-width="80">
+          <template #default="{ row }">{{ row.userName || `${row.userType} · ${String(row.userId).slice(-4)}`
+            }}</template>
         </el-table-column>
         <el-table-column label="消息场景" min-width="150">
           <template #default="{ row }">{{ sceneOf(row) }}</template>
         </el-table-column>
-        <el-table-column label="模板" prop="title" min-width="180" show-overflow-tooltip />
-        <el-table-column label="推送渠道" min-width="130">
-          <template #default>消息Tab红点 / 站内信</template>
+        <el-table-column label="模板" min-width="150" show-overflow-tooltip>
+          <template #default="{ row }">111{{ row.templateName || row.title || '-' }}</template>
         </el-table-column>
-        <el-table-column label="发送时间" min-width="160">
+        <el-table-column label="推送渠道" min-width="140">
+          <template #default="{ row }">
+            <template v-if="channelList(row).length">
+              <div class="tag-wrapper">
+                <el-tag v-for="channel in channelList(row)" :key="channel"  type="primary"
+                  effect="plain" round>
+                  {{ channel }}
+                </el-tag>
+              </div>
+            </template>
+            <span v-else>-</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="发送时间" min-width="150">
           <template #default="{ row }">{{ formatTime(row.createTime) }}</template>
         </el-table-column>
-        <el-table-column label="发送方式" width="110" align="center">
+        <el-table-column label="发送方式" width="90" align="center">
           <template #default>系统自动</template>
         </el-table-column>
-        <el-table-column label="发送状态" width="100" align="center">
-          <template #default>
-            <el-tag type="success" effect="light" round size="small">成功</el-tag>
+        <el-table-column label="发送状态" width="90" align="center">
+          <template #default="{ row }">
+            <el-tag :type="SEND_STATUS_META[sendStatusOf(row)]?.type || 'success'" effect="light" round size="small">
+              {{ SEND_STATUS_META[sendStatusOf(row)]?.label || '成功' }}
+            </el-tag>
           </template>
         </el-table-column>
         <el-table-column label="阅读状态" width="100" align="center">
@@ -168,8 +261,8 @@ onMounted(() => {
             </el-button>
           </template>
         </el-table-column>
-        <el-table-column label="跳转" min-width="140">
-          <template #default="{ row }">{{ row.bizId ? `业务 #${String(row.bizId).slice(-4)}` : '查看详情' }}</template>
+        <el-table-column label="跳转" min-width="130" show-overflow-tooltip>
+          <template #default="{ row }">{{ jumpText(row) }}</template>
         </el-table-column>
         <template #empty>
           <el-empty description="暂无发送记录" :image-size="90" />
@@ -214,6 +307,8 @@ onMounted(() => {
   margin-top: 18px;
   justify-content: flex-end;
 }
+
+
 
 :deep(.el-table) {
   --el-table-header-bg-color: #f8fafc;

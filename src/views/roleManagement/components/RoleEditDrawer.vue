@@ -12,9 +12,13 @@ import {
   updateRolePermissionsById,
   getRoleDataScopeById,
   updateRoleDataScopeById,
-  getRoleAccountsById
+  getRoleAccountsById,
+  getDictHospitalPage,
+  getDictDepartmentList,
+  getStaffCaregiverAreas,
+  getStaffPage
 } from '../../../api/index.js'
-import { isMissing, MISSING_TEXT } from '../../../utils/index.js'
+import { isMissing, MISSING_TEXT, fieldText, missingClass } from '../../../utils/index.js'
 
 const props = defineProps({
   visible: { type: Boolean, default: false },
@@ -119,13 +123,22 @@ const collectCodes = (nodes) => {
   const codes = []
   const walk = (list) => {
     for (const node of list || []) {
-      if (node.code) codes.push(node.code)
+      if (node.code && node.type !== 'GROUP') codes.push(node.code)
       if (node.children?.length) walk(node.children)
     }
   }
   walk(nodes)
   return codes
 }
+
+const isGroupPermissionCode = (code) => String(code || '').startsWith('group:')
+
+const buildPermissionPayload = () =>
+  Array.from(new Set(
+    checkedCodes.value
+      .map((code) => String(code))
+      .filter((code) => !isGroupPermissionCode(code))
+  ))
 
 // 当前类型子标签下实际渲染的树
 const filteredPermTree = computed(() =>
@@ -139,16 +152,23 @@ const restoreChecked = () => {
   nextTick(() => {
     if (!treeRef.value) return
     const visible = new Set(visibleCodes.value)
-    treeRef.value.setCheckedKeys(checkedCodes.value.filter((code) => visible.has(code)), false)
+    treeRef.value.setCheckedKeys(
+      checkedCodes.value.filter((code) => visible.has(code) && !isGroupPermissionCode(code)),
+      false
+    )
   })
 }
 
 const onPermissionCheck = () => {
   if (!treeRef.value) return
   const visible = new Set(visibleCodes.value)
-  const currentChecked = treeRef.value.getCheckedKeys(false)
+  const currentChecked = treeRef.value
+    .getCheckedKeys(false)
+    .filter((code) => !isGroupPermissionCode(code))
   // 合并其他子标签下已勾选、当前视图不可见的权限码
-  const hiddenChecked = checkedCodes.value.filter((code) => !visible.has(code))
+  const hiddenChecked = checkedCodes.value.filter(
+    (code) => !visible.has(code) && !isGroupPermissionCode(code)
+  )
   checkedCodes.value = Array.from(new Set([...hiddenChecked, ...currentChecked]))
 }
 
@@ -205,7 +225,9 @@ const fetchPermissionData = async (mode, roleId) => {
     const granted = grantedResult.status === 'fulfilled' && Array.isArray(grantedResult.value)
       ? grantedResult.value
       : []
-    checkedCodes.value = granted.map((code) => String(code))
+    checkedCodes.value = granted
+      .map((code) => String(code))
+      .filter((code) => !isGroupPermissionCode(code))
   } finally {
     permLoading.value = false
   }
@@ -240,16 +262,115 @@ const DATA_SCOPE_OPTIONS = [
   { value: 'CUSTOM', label: '自定义范围', desc: '按医院、科室、驻点和人员组合授权' }
 ]
 
-// 自定义范围占位维度；具体字段以后端 scopeJson 结构为准（R2-3 待联调确认项）
-const CUSTOM_PLACEHOLDER_FIELDS = ['医院', '科室', '驻点', '人员']
+
+/* ---------------- 自定义范围：医院 / 科室 / 驻点 / 人员 ---------------- */
+
+const customOptionsLoading = ref(false)
+const customOptionsLoaded = ref(false)
+const customOptionsLoadingPromise = ref(null)
+const hospitalOptions = ref([])
+const departmentOptions = ref([])
+const stationOptions = ref([])
+const staffOptions = ref([])
+
+const customScopeForm = reactive({
+  hospitalIds: [],
+  departmentIds: [],
+  stationIds: [],
+  staffIds: []
+})
+
+const CUSTOM_SCOPE_KEYS = ['hospitalIds', 'departmentIds', 'stationIds', 'staffIds']
+
+const toIdList = (value) =>
+  Array.isArray(value)
+    ? Array.from(new Set(value.map((item) => String(item)).filter(Boolean)))
+    : []
+
+const hasCustomSelection = computed(() =>
+  CUSTOM_SCOPE_KEYS.some((key) => customScopeForm[key].length > 0)
+)
+
+// 每次选择变化都把四个维度同步写入 scopeJson，雪花 ID 统一转字符串
+const syncScopeJson = () => {
+  if (dataScopeForm.dataScope !== 'CUSTOM') return
+  dataScopeForm.scopeJson = JSON.stringify({
+    hospitalIds: customScopeForm.hospitalIds.map(String),
+    departmentIds: customScopeForm.departmentIds.map(String),
+    stationIds: customScopeForm.stationIds.map(String),
+    staffIds: customScopeForm.staffIds.map(String)
+  })
+}
+
+const resetCustomScopeForm = () => {
+  CUSTOM_SCOPE_KEYS.forEach((key) => {
+    customScopeForm[key] = []
+  })
+}
+
+// 编辑回显：后端返回的 scopeJson 可能是字符串或对象，解析失败时保持空选
+const hydrateCustomScopeForm = (scopeJson) => {
+  resetCustomScopeForm()
+  if (!scopeJson) return
+  let parsed = scopeJson
+  if (typeof scopeJson === 'string') {
+    try {
+      parsed = JSON.parse(scopeJson)
+    } catch {
+      return
+    }
+  }
+  if (!parsed || typeof parsed !== 'object') return
+  CUSTOM_SCOPE_KEYS.forEach((key) => {
+    customScopeForm[key] = toIdList(parsed[key])
+  })
+}
+
+// 选项只在需要时拉取一次，避免重复请求
+const ensureCustomScopeOptions = () => {
+  if (customOptionsLoaded.value) return Promise.resolve()
+  if (customOptionsLoadingPromise.value) return customOptionsLoadingPromise.value
+  customOptionsLoading.value = true
+  customOptionsLoadingPromise.value = Promise.allSettled([
+    getDictHospitalPage({ page: 1, pageSize: 100, status: 1 }),
+    getDictDepartmentList(),
+    getStaffCaregiverAreas(),
+    getStaffPage({ page: 1, pageSize: 100, status: 1 })
+  ])
+    .then(([hospitalRes, departmentRes, stationRes, staffRes]) => {
+      hospitalOptions.value =
+        hospitalRes.status === 'fulfilled' ? hospitalRes.value?.list || [] : []
+      departmentOptions.value =
+        departmentRes.status === 'fulfilled' ? departmentRes.value || [] : []
+      // 驻点接口返回去重后的负责区域名称数组，名称即选项值
+      stationOptions.value =
+        stationRes.status === 'fulfilled' && Array.isArray(stationRes.value)
+          ? [...new Set(stationRes.value.filter((name) => name !== null && name !== undefined && name !== ''))]
+          : []
+      staffOptions.value =
+        staffRes.status === 'fulfilled' ? staffRes.value?.list || [] : []
+    })
+    .finally(() => {
+      customOptionsLoading.value = false
+      customOptionsLoaded.value = true
+      customOptionsLoadingPromise.value = null
+    })
+  return customOptionsLoadingPromise.value
+}
 
 const dataScopeLoading = ref(false)
 const dataScopeForm = reactive({ dataScope: '', scopeJson: '' })
 
 const selectDataScope = (value) => {
   dataScopeForm.dataScope = value
-  // 切离自定义范围时清掉草稿，避免把 scopeJson 带到其他范围
-  if (value !== 'CUSTOM') dataScopeForm.scopeJson = ''
+  if (value === 'CUSTOM') {
+    ensureCustomScopeOptions()
+    syncScopeJson()
+  } else {
+    // 切离自定义范围时清掉草稿，避免把 scopeJson 带到其他范围
+    dataScopeForm.scopeJson = ''
+    resetCustomScopeForm()
+  }
 }
 
 // 已保存的 scopeJson 只读预览；后端返回非合法 JSON 时原样展示
@@ -267,6 +388,7 @@ const fetchDataScope = async (mode, roleId) => {
   if (mode === 'create' || !roleId) {
     dataScopeForm.dataScope = ''
     dataScopeForm.scopeJson = ''
+    resetCustomScopeForm()
     return
   }
   dataScopeLoading.value = true
@@ -274,10 +396,17 @@ const fetchDataScope = async (mode, roleId) => {
     const result = await getRoleDataScopeById(String(roleId))
     dataScopeForm.dataScope = result?.dataScope || ''
     dataScopeForm.scopeJson = result?.scopeJson || ''
+    if (dataScopeForm.dataScope === 'CUSTOM') {
+      hydrateCustomScopeForm(dataScopeForm.scopeJson)
+      ensureCustomScopeOptions()
+    } else {
+      resetCustomScopeForm()
+    }
   } catch (err) {
     // 失败不阻断抽屉，保留空态，用户可重新选择后保存
     dataScopeForm.dataScope = ''
     dataScopeForm.scopeJson = ''
+    resetCustomScopeForm()
     ElMessage.error(err?.message || '数据范围加载失败')
   } finally {
     dataScopeLoading.value = false
@@ -307,10 +436,20 @@ const staffHeaderCount = computed(() => {
   return staffLoaded.value ? staffTotal.value : accountCount.value
 })
 
-const personTypeText = (value) => {
-  if (isMissing(value)) return MISSING_TEXT
-  // 未收录的枚举值原样展示，不编造中文
-  return PERSON_TYPE_TEXT[value] || String(value)
+// 人员类型：字段缺失→红色「接口未提供」；存在但 null/''→「-」；有效→枚举中文（未收录原样展示）
+const personTypeField = (row) => {
+  if (!Object.prototype.hasOwnProperty.call(row, 'personType')) return { text: MISSING_TEXT, missing: true }
+  if (isMissing(row.personType)) return { text: '-', missing: false }
+  const value = row.personType
+  return { text: PERSON_TYPE_TEXT[value] || String(value), missing: false }
+}
+
+// 账号状态：字段缺失→红色「接口未提供」；存在但 null/''→「-」；有效→启用/停用
+const statusField = (row) => {
+  if (!Object.prototype.hasOwnProperty.call(row, 'status')) return { text: MISSING_TEXT, missing: true }
+  if (isMissing(row.status)) return { text: '-', missing: false }
+  const enabled = Number(row.status) === 1
+  return { text: enabled ? '启用' : '停用', missing: false, enabled }
 }
 
 const fetchStaffAccounts = async () => {
@@ -365,6 +504,7 @@ const resetForm = () => {
   permKeyword.value = ''
   dataScopeForm.dataScope = ''
   dataScopeForm.scopeJson = ''
+  resetCustomScopeForm()
   staffList.value = []
   staffTotal.value = 0
   staffPage.value = 1
@@ -389,22 +529,22 @@ const openDrawer = async () => {
   const detailTask = isCreate.value || !props.roleId
     ? Promise.resolve()
     : (async () => {
-        loading.value = true
-        try {
-          const detail = await getRoleById(String(props.roleId))
-          rawDetail.value = detail || {}
-          fillForm(rawDetail.value)
-          if (isCopy.value) {
-            // 复制：以源角色为模板，预填建议名称与编码，用户可改
-            form.name = `${rawDetail.value.name || ''}副本`
-            form.code = `${rawDetail.value.code || ''}_copy`
-          }
-        } catch (err) {
-          ElMessage.error(err?.message || '角色详情加载失败')
-        } finally {
-          loading.value = false
+      loading.value = true
+      try {
+        const detail = await getRoleById(String(props.roleId))
+        rawDetail.value = detail || {}
+        fillForm(rawDetail.value)
+        if (isCopy.value) {
+          // 复制：以源角色为模板，预填建议名称与编码，用户可改
+          form.name = `${rawDetail.value.name || ''}副本`
+          form.code = `${rawDetail.value.code || ''}_copy`
         }
-      })()
+      } catch (err) {
+        ElMessage.error(err?.message || '角色详情加载失败')
+      } finally {
+        loading.value = false
+      }
+    })()
 
   await Promise.all([
     detailTask,
@@ -443,11 +583,7 @@ const buildPayload = () => ({
   sortNo: isMissing(form.sortNo) ? undefined : Number(form.sortNo),
   description: form.description,
   status: Number(form.status),
-  permissionCodes: Array.isArray(rawDetail.value.permissionCodes)
-    ? rawDetail.value.permissionCodes
-    : Array.isArray(rawDetail.value.permissions)
-      ? rawDetail.value.permissions
-      : undefined
+  permissionCodes: buildPermissionPayload()
 })
 
 const handleSave = async () => {
@@ -456,7 +592,7 @@ const handleSave = async () => {
   submitting.value = true
   try {
     if (isCreate.value) {
-      await createRole({ ...buildPayload(), permissionCodes: [...checkedCodes.value] })
+      await createRole({ ...buildPayload(), permissionCodes: buildPermissionPayload() })
       ElMessage.success('角色创建成功')
     } else if (isCopy.value) {
       // 复制仅提交新名称/编码，权限与配置由后端按源角色克隆
@@ -468,6 +604,11 @@ const handleSave = async () => {
         ElMessage.warning('请选择数据范围')
         return
       }
+      if (dataScopeForm.dataScope === 'CUSTOM' && !hasCustomSelection.value) {
+        ElMessage.warning('请至少选择一个自定义范围（医院 / 科室 / 驻点 / 人员）')
+        return
+      }
+      syncScopeJson()
       const scopePayload = {
         dataScope: dataScopeForm.dataScope,
         scopeJson:
@@ -484,7 +625,7 @@ const handleSave = async () => {
       await updateRoleById(String(props.roleId), { ...rawDetail.value, ...buildPayload() })
       // 功能权限全量覆盖保存；权限树加载失败（为空）时跳过，避免误清空已授权限
       if (permissionTree.value.length) {
-        await updateRolePermissionsById(String(props.roleId), [...checkedCodes.value])
+        await updateRolePermissionsById(String(props.roleId), buildPermissionPayload())
       }
       ElMessage.success('角色保存成功')
     }
@@ -500,21 +641,19 @@ const handleSave = async () => {
 </script>
 
 <template>
-  <el-drawer
-    v-model="drawerVisible"
-    :size="560"
-    :close-on-click-modal="false"
-    append-to-body
-    destroy-on-close
-    class="role-edit-drawer"
-  >
+  <el-drawer v-model="drawerVisible" :size="600" :close-on-click-modal="false" append-to-body
+    class="role-edit-drawer">
     <template #header>
       <div class="drawer-head">
-        <span class="head-icon"><el-icon><Lock /></el-icon></span>
+        <span class="head-icon"><el-icon>
+            <Lock />
+          </el-icon></span>
         <div class="head-meta">
           <h2 class="head-title">
             {{ drawerTitle }}
-            <el-icon v-if="isEdit && isSystem" class="head-lock" title="系统内置角色"><Lock /></el-icon>
+            <el-icon v-if="isEdit && isSystem" class="head-lock" title="系统内置角色">
+              <Lock />
+            </el-icon>
           </h2>
           <p class="head-sub">配置角色基础信息、功能权限、数据范围与关联员工。</p>
         </div>
@@ -522,35 +661,20 @@ const handleSave = async () => {
     </template>
 
     <div v-loading="loading" class="drawer-body">
-      <el-alert
-        v-if="isEdit"
-        type="warning"
-        :closable="false"
-        show-icon
-        :title="`当前角色已关联 ${accountCount} 个账号，停用或删除前请确认影响范围。`"
-        class="account-alert"
-      />
+      <!-- <el-alert v-if="isEdit" type="warning" :closable="false" show-icon
+        :title="`当前角色已关联 ${accountCount} 个账号，停用或删除前请确认影响范围。`" class="account-alert mini-alert" /> -->
 
       <el-tabs v-model="currentTab" class="role-tabs">
-        <el-tab-pane
-          v-for="tab in TABS"
-          :key="tab.key"
-          :label="tab.label"
-          :name="tab.key"
-        />
+        <el-tab-pane v-for="tab in TABS" :key="tab.key" :label="tab.label" :name="tab.key" />
       </el-tabs>
 
       <!-- 基本信息 -->
-      <el-form
-        v-if="currentTab === 'basic'"
-        ref="formRef"
-        :model="form"
-        :rules="rules"
-        label-position="top"
-        class="role-form"
-      >
+      <el-form v-if="currentTab === 'basic'" ref="formRef" :model="form" :rules="rules" label-position="top"
+        class="role-form">
         <div v-if="isEdit && isSystem" class="lock-tip">
-          <el-icon><Lock /></el-icon>
+          <el-icon>
+            <Lock />
+          </el-icon>
           <span>系统内置角色的角色编码与删除权限已锁定。</span>
         </div>
 
@@ -562,13 +686,11 @@ const handleSave = async () => {
           </el-col>
           <el-col :span="12">
             <el-form-item label="角色编码" prop="code" required>
-              <el-input
-                v-model="form.code"
-                :readonly="codeReadonly"
-                placeholder="请输入角色编码"
-              >
+              <el-input v-model="form.code" :readonly="codeReadonly" placeholder="请输入角色编码">
                 <template v-if="codeReadonly" #suffix>
-                  <el-icon class="input-lock"><Lock /></el-icon>
+                  <el-icon class="input-lock">
+                    <Lock />
+                  </el-icon>
                 </template>
               </el-input>
             </el-form-item>
@@ -580,24 +702,15 @@ const handleSave = async () => {
           <el-col :span="12">
             <el-form-item label="适用端">
               <el-select v-model="form.terminal" class="full-width" placeholder="请选择适用端">
-                <el-option
-                  v-for="option in TERMINAL_OPTIONS"
-                  :key="option.value"
-                  :label="option.label"
-                  :value="option.value"
-                />
+                <el-option v-for="option in TERMINAL_OPTIONS" :key="option.value" :label="option.label"
+                  :value="option.value" />
               </el-select>
             </el-form-item>
           </el-col>
           <el-col :span="12">
             <el-form-item label="排序">
-              <el-input-number
-                v-model="form.sortNo"
-                :min="0"
-                controls-position="right"
-                class="full-width"
-                placeholder="排序号"
-              />
+              <el-input-number v-model="form.sortNo" :min="0" controls-position="right" class="full-width"
+                placeholder="排序号" />
             </el-form-item>
           </el-col>
         </el-row>
@@ -607,24 +720,16 @@ const handleSave = async () => {
           <el-col :span="12">
             <el-form-item label="基础架构角色" prop="baseRole" required>
               <el-select v-model="form.baseRole" class="full-width" placeholder="请选择基础架构角色">
-                <el-option
-                  v-for="option in BASE_ROLE_OPTIONS"
-                  :key="option.value"
-                  :label="option.label"
-                  :value="option.value"
-                />
+                <el-option v-for="option in BASE_ROLE_OPTIONS" :key="option.value" :label="option.label"
+                  :value="option.value" />
               </el-select>
             </el-form-item>
           </el-col>
         </el-row>
 
         <el-form-item label="角色说明">
-          <el-input
-            v-model="form.description"
-            type="textarea"
-            :autosize="{ minRows: 3, maxRows: 6 }"
-            placeholder="请输入角色说明"
-          />
+          <el-input v-model="form.description" type="textarea" :autosize="{ minRows: 3, maxRows: 6 }"
+            placeholder="请输入角色说明" />
         </el-form-item>
 
         <div class="status-card">
@@ -653,57 +758,32 @@ const handleSave = async () => {
           </div>
         </div>
 
-        <el-input
-          v-model="permKeyword"
-          class="perm-search"
-          clearable
-          placeholder="搜索权限名称"
-          @input="onPermSearch"
-          @clear="onPermSearch"
-        >
+        <el-input v-model="permKeyword" class="perm-search" clearable placeholder="搜索权限名称" @input="onPermSearch"
+          @clear="onPermSearch">
           <template #prefix>
-            <el-icon><Search /></el-icon>
+            <el-icon>
+              <Search />
+            </el-icon>
           </template>
         </el-input>
 
         <div class="perm-type-tabs">
-          <button
-            v-for="item in PERMISSION_TYPES"
-            :key="item.key"
-            type="button"
-            class="type-item"
-            :class="{ active: activePermType === item.key }"
-            @click="activePermType = item.key; onPermTypeChange()"
-          >
+          <button v-for="item in PERMISSION_TYPES" :key="item.key" type="button" class="type-item"
+            :class="{ active: activePermType === item.key }" @click="activePermType = item.key; onPermTypeChange()">
             {{ item.label }}
           </button>
         </div>
 
-        <el-alert
-          type="warning"
-          :closable="false"
-          show-icon
-          title="权限保存为全量覆盖：未勾选的权限将被收回。"
-          class="perm-alert"
-        />
+        <el-alert type="warning" :closable="false" show-icon title="权限保存为全量覆盖：未勾选的权限将被收回。" class="perm-alert mini-alert" />
 
         <el-empty v-if="!permLoading && !filteredPermTree.length" description="暂无权限数据" :image-size="80" />
-        <el-tree
-          v-else
-          ref="treeRef"
-          :data="filteredPermTree"
-          node-key="code"
-          show-checkbox
-          highlight-current
-          :props="{ label: 'name', children: 'children' }"
-          :filter-node-method="filterNode"
-          class="perm-tree"
-          @check="onPermissionCheck"
-        >
+        <el-tree v-else ref="treeRef" :data="filteredPermTree" node-key="code" show-checkbox highlight-current
+          :props="{ label: 'name', children: 'children' }" :filter-node-method="filterNode" class="perm-tree"
+          @check="onPermissionCheck">
           <template #default="{ data }">
             <span class="tree-node">
               <span class="tree-label">{{ data.name }}</span>
-              <span v-if="data.code" class="tree-code">{{ data.code }}</span>
+              <!-- <span v-if="data.code" class="tree-code">{{ data.code }}</span> -->
             </span>
           </template>
         </el-tree>
@@ -711,23 +791,12 @@ const handleSave = async () => {
 
       <!-- 数据权限 -->
       <div v-else-if="currentTab === 'data'" v-loading="dataScopeLoading" class="scope-panel">
-        <el-alert
-          type="info"
-          :closable="false"
-          show-icon
-          :icon="CircleCheckFilled"
-          title="数据权限决定该角色可以查看哪些业务数据，功能权限决定该角色可以访问哪些菜单和操作。"
-          class="scope-banner"
-        />
+        <el-alert type="info" :closable="false" show-icon :icon="CircleCheckFilled"
+          title="数据权限决定该角色可以查看哪些业务数据，功能权限决定该角色可以访问哪些菜单和操作。" class="scope-banner  mini-alert" />
 
         <div class="scope-grid">
-          <div
-            v-for="item in DATA_SCOPE_OPTIONS"
-            :key="item.value"
-            class="scope-card"
-            :class="{ active: dataScopeForm.dataScope === item.value }"
-            @click="selectDataScope(item.value)"
-          >
+          <div v-for="item in DATA_SCOPE_OPTIONS" :key="item.value" class="scope-card"
+            :class="{ active: dataScopeForm.dataScope === item.value }" @click="selectDataScope(item.value)">
             <div class="scope-meta">
               <span class="scope-label">{{ item.label }}</span>
               <span class="scope-desc">{{ item.desc }}</span>
@@ -740,29 +809,33 @@ const handleSave = async () => {
           </div>
         </div>
 
-        <!-- 自定义范围：维度与 scopeJson 结构待后端定稿，本版先留占位控件与空态 -->
-        <div v-if="dataScopeForm.dataScope === 'CUSTOM'" class="custom-scope">
-          <el-alert
-            type="warning"
-            :closable="false"
-            show-icon
-            title="自定义范围的医院 / 科室 / 驻点 / 人员维度待后端 scopeJson 结构确认后开放，当前版本先保留占位。"
-            class="custom-alert"
-          />
+        <!-- 自定义范围：按医院 / 科室 / 驻点 / 人员组合授权，结果写入 scopeJson -->
+        <div v-if="dataScopeForm.dataScope === 'CUSTOM'" v-loading="customOptionsLoading" class="custom-scope">
+          <el-alert type="info" :closable="false" show-icon
+            title="支持按医院、科室、驻点和人员组合授权，均可多选；选中结果会保存到 scopeJson。" class="custom-alert  mini-alert" />
           <div class="custom-fields">
-            <el-select
-              v-for="field in CUSTOM_PLACEHOLDER_FIELDS"
-              :key="field"
-              disabled
-              class="custom-field"
-              :placeholder="field + '（待联调）'"
-            />
+            <el-select v-model="customScopeForm.hospitalIds" multiple filterable clearable collapse-tags collapse-tags-tooltip
+              class="custom-field" placeholder="选择医院" @change="syncScopeJson">
+              <el-option v-for="item in hospitalOptions" :key="String(item.id)" :label="item.name" :value="String(item.id)" />
+            </el-select>
+            <el-select v-model="customScopeForm.departmentIds" multiple filterable clearable collapse-tags collapse-tags-tooltip
+              class="custom-field" placeholder="选择科室" @change="syncScopeJson">
+              <el-option v-for="item in departmentOptions" :key="String(item.id)" :label="item.name" :value="String(item.id)" />
+            </el-select>
+            <el-select v-model="customScopeForm.stationIds" multiple filterable clearable collapse-tags collapse-tags-tooltip
+              class="custom-field" placeholder="选择驻点" @change="syncScopeJson">
+              <el-option v-for="name in stationOptions" :key="name" :label="name" :value="name" />
+            </el-select>
+            <el-select v-model="customScopeForm.staffIds" multiple filterable clearable collapse-tags collapse-tags-tooltip
+              class="custom-field" placeholder="选择人员" @change="syncScopeJson">
+              <el-option v-for="item in staffOptions" :key="String(item.id)" :label="item.name" :value="String(item.id)" />
+            </el-select>
           </div>
-          <div v-if="formattedScopeJson" class="scope-json-box">
+          <div v-if="formattedScopeJson && hasCustomSelection" class="scope-json-box">
             <p class="scope-json-title">已保存的 scopeJson（只读预览）</p>
             <pre class="scope-json">{{ formattedScopeJson }}</pre>
           </div>
-          <el-empty v-else description="暂无自定义范围数据" :image-size="70" />
+          <el-empty v-else-if="customOptionsLoaded && !hasCustomSelection" description="暂无自定义范围数据" :image-size="70" />
         </div>
       </div>
 
@@ -778,46 +851,38 @@ const handleSave = async () => {
         <el-table :data="staffList" stripe table-layout="fixed" class="staff-table">
           <el-table-column label="姓名" min-width="90">
             <template #default="{ row }">
-              <span v-if="isMissing(row.name)" class="missing">{{ MISSING_TEXT }}</span>
-              <span v-else>{{ row.name }}</span>
+              <span :class="missingClass(row.name)">{{ fieldText(row.name) }}</span>
             </template>
           </el-table-column>
           <el-table-column label="用户名" min-width="110">
             <template #default="{ row }">
-              <span v-if="isMissing(row.username)" class="missing">{{ MISSING_TEXT }}</span>
-              <span v-else>{{ row.username }}</span>
+              <span :class="missingClass(row.username)">{{ fieldText(row.username) }}</span>
             </template>
           </el-table-column>
           <el-table-column label="手机号" min-width="120">
             <template #default="{ row }">
-              <span v-if="isMissing(row.phone)" class="missing">{{ MISSING_TEXT }}</span>
-              <span v-else>{{ row.phone }}</span>
+              <span :class="missingClass(row.phone)">{{ fieldText(row.phone) }}</span>
             </template>
           </el-table-column>
           <el-table-column label="人员类型" min-width="90">
             <template #default="{ row }">
-              <span :class="{ missing: isMissing(row.personType) }">
-                {{ personTypeText(row.personType) }}
+              <span :class="{ missing: personTypeField(row).missing }">
+                {{ personTypeField(row).text }}
               </span>
             </template>
           </el-table-column>
           <el-table-column label="等级/区域" min-width="110" show-overflow-tooltip>
             <template #default="{ row }">
-              <span v-if="isMissing(row.levelOrArea)" class="missing">{{ MISSING_TEXT }}</span>
-              <span v-else>{{ row.levelOrArea }}</span>
+              <span :class="missingClass(row.levelOrArea)">{{ fieldText(row.levelOrArea) }}</span>
             </template>
           </el-table-column>
           <el-table-column label="账号状态" min-width="90" align="center">
             <template #default="{ row }">
-              <el-tag
-                v-if="!isMissing(row.status)"
-                :type="Number(row.status) === 1 ? 'success' : 'info'"
-                size="small"
-                effect="light"
-              >
-                {{ Number(row.status) === 1 ? '启用' : '停用' }}
+              <el-tag v-if="!statusField(row).missing && !isMissing(row.status)" :type="statusField(row).enabled ? 'success' : 'info'"
+                size="small" effect="light">
+                {{ statusField(row).text }}
               </el-tag>
-              <span v-else class="missing">{{ MISSING_TEXT }}</span>
+              <span v-else :class="{ missing: statusField(row).missing }">{{ statusField(row).text }}</span>
             </template>
           </el-table-column>
           <template #empty>
@@ -825,31 +890,18 @@ const handleSave = async () => {
           </template>
         </el-table>
 
-        <el-pagination
-          v-if="staffTotal > 0"
-          class="staff-pager"
-          background
-          :current-page="staffPage"
-          :page-size="staffPageSize"
-          :page-sizes="[10, 20, 50, 100]"
-          :total="staffTotal"
-          layout="total, prev, pager, next, sizes"
-          @current-change="onStaffPageChange"
-          @size-change="onStaffSizeChange"
-        />
+        <el-pagination v-if="staffTotal > 0" class="staff-pager" background :current-page="staffPage"
+          :page-size="staffPageSize" :page-sizes="[10, 20, 50, 100]" :total="staffTotal"
+          layout="total, prev, pager, next, sizes" @current-change="onStaffPageChange"
+          @size-change="onStaffSizeChange" />
       </div>
     </div>
 
     <template #footer>
       <div class="drawer-footer">
         <el-button @click="drawerVisible = false">取消</el-button>
-        <el-button
-          v-if="currentTab !== 'staff'"
-          type="primary"
-          class="save-btn"
-          :loading="submitting"
-          @click="handleSave"
-        >
+        <el-button v-if="currentTab !== 'staff'" type="primary" class="save-btn" :loading="submitting"
+          @click="handleSave">
           {{ saveButtonText }}
         </el-button>
       </div>
@@ -871,7 +923,7 @@ const handleSave = async () => {
   width: 40px;
   height: 40px;
   border-radius: 10px;
-  background: #111827;
+  background: #1d4ed8;
   color: #fff;
   font-size: 20px;
   flex: 0 0 auto;
@@ -882,7 +934,7 @@ const handleSave = async () => {
   align-items: center;
   gap: 6px;
   margin: 0;
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 700;
   color: #111827;
 }
@@ -894,7 +946,7 @@ const handleSave = async () => {
 
 .head-sub {
   margin: 4px 0 0;
-  font-size: 13px;
+  font-size: 12px;
   color: #9ca3af;
 }
 
@@ -906,7 +958,13 @@ const handleSave = async () => {
 
 .account-alert {
   margin-bottom: 16px;
+  /* font-size: 13px; */
 }
+.mini-alert :deep(.el-alert__title) {
+  font-size: 12px !important;
+  font-weight: 400 !important;
+}
+
 
 .role-tabs {
   margin-bottom: 18px;
@@ -1027,7 +1085,7 @@ const handleSave = async () => {
 
 .perm-tools {
   display: flex;
-  gap: 8px;
+  /* gap: 8px; */
 }
 
 .perm-type-tabs {
@@ -1128,7 +1186,7 @@ const handleSave = async () => {
   gap: 10px;
   padding: 16px 18px;
   border: 1px solid #e5e7eb;
-  border-radius: 12px;
+  border-radius: 5px;
   background: #fff;
   cursor: pointer;
   transition: all 0.2s ease;
@@ -1147,8 +1205,8 @@ const handleSave = async () => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
+  width: 15px;
+  height: 15px;
   border: 1.5px solid #d1d5db;
   border-radius: 50%;
   background: #fff;
@@ -1274,4 +1332,6 @@ const handleSave = async () => {
   color: #ef4444;
   font-size: 13px;
 }
+
+
 </style>

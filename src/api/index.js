@@ -7,480 +7,84 @@
  */
 
 /* 个人账号模块（5 个） */
-export {
-  getMySecuritySettings,
-  updateMySecuritySettings,
-  getMyLoginLogs,
-  getMyOperationLogs,
-  updateMyAccountProfile
-} from './modules/account.js'
+export { getMySecuritySettings, updateMySecuritySettings, getMyLoginLogs, getMyOperationLogs, updateMyAccountProfile, updateMeAccountProfile, getMeLoginLogs, getMeOperationLogs, getMeSecurity, updateMeSecurity,getMyAccountProfile,getMypassWord } from './modules/account.js'
 
 /* 小程序内容管理模块（35 个） */
-export {
-  getAppOverview,
-  getAppNoticePage,
-  createAppNotice,
-  updateAppNoticeById,
-  deleteAppNoticeById,
-  updateAppNoticeStatusById,
-  sortAppNotices,
-  updateAppBannerStatusById,
-  sortAppBanners,
-  getAppLoginAgreements,
-  getAllAppLoginAgreements,
-  updateAppLoginAgreementById,
-  getAppLoginAgreementVersionsById,
-  acceptAppLoginAgreementById,
-  getMyPendingAppLoginAgreements,
-  getAppBanners,
-  createAppBanner,
-  getAllAppBanners,
-  updateAppBannerById,
-  deleteAppBannerById,
-  getAppArticlePage,
-  createAppArticle,
-  getAllAppArticles,
-  updateAppArticleById,
-  deleteAppArticleById,
-  getAllAppReplyTemplates,
-  createAppReplyTemplate,
-  updateAppReplyTemplateById,
-  deleteAppReplyTemplateById,
-  updateAppReplyTemplateStatusById,
-  getAppInformedConsents,
-  createAppInformedConsent,
-  updateAppInformedConsentById,
-  deleteAppInformedConsentById,
-  updateAppInformedConsentStatusById
-} from './modules/app.js'
+export { getAppOverview, getAppNoticePage, createAppNotice, updateAppNoticeById, deleteAppNoticeById, updateAppNoticeStatusById, sortAppNotices, updateAppBannerStatusById, sortAppBanners, getAppLoginAgreements, getAllAppLoginAgreements, updateAppLoginAgreementById, getAppLoginAgreementVersionsById, acceptAppLoginAgreementById, getMyPendingAppLoginAgreements, getAppBanners, createAppBanner, getAllAppBanners, updateAppBannerById, deleteAppBannerById, getAppArticlePage, createAppArticle, getAllAppArticles, updateAppArticleById, deleteAppArticleById, getAllAppReplyTemplates, createAppReplyTemplate, updateAppReplyTemplateById, deleteAppReplyTemplateById, updateAppReplyTemplateStatusById, getAppInformedConsents, createAppInformedConsent, updateAppInformedConsentById, deleteAppInformedConsentById, updateAppInformedConsentStatusById, getAppArticles, createAppArticles, getAppArticlesAll, deleteAppArticlesById, updateAppArticlesById, createAppBanners, getAppBannersAll, updateAppBannersSort, deleteAppBannersById, updateAppBannersById, updateAppBannersStatusById, createAppInformedConsents, deleteAppInformedConsentsById, updateAppInformedConsentsById, updateAppInformedConsentsStatusById, getAppLoginAgreementsAll, updateAppLoginAgreementsById, getAppLoginAgreementsVersionsById, getAppNotices, createAppNotices, updateAppNoticesSort, deleteAppNoticesById, updateAppNoticesById, updateAppNoticesStatusById, createAppTemplates, getAppTemplatesAll, deleteAppTemplatesById, updateAppTemplatesById, updateAppTemplatesStatusById, getMeLoginAgreementsPending, acceptMeLoginAgreementsById } from './modules/app.js'
 
 /* 认证模块（19 个） */
-export {
-  pcLogin,
-  selectPcRole,
-  switchPcRole,
-  doctorSmsLogin,
-  loginByPassword,
-  registerPatient,
-  sendSmsCode,
-  loginBySms,
-  loginByWx,
-  refreshToken,
-  logout,
-  getCurrentUser,
-  getDevTokens,
-  changePassword,
-  getMeSettings,
-  updateMeSettings,
-  getLoginLogs,
-  getOperationLogs,
-  updateAccountSecurity
-} from './modules/auth.js'
+export { pcLogin, selectPcRole, switchPcRole, doctorSmsLogin, loginByPassword, registerPatient, sendSmsCode, loginBySms, loginByWx, refreshToken, logout, getCurrentUser, getDevTokens, changePassword, getMeSettings, updateMeSettings, getLoginLogs, getOperationLogs, updateAccountSecurity, getAccountsLoginLogs, getAccountsOperationLogs, updateAccountsSecurity, getAuthDevTokens, loginAuthDoctorSms, loginAuth, logoutAuth, getAuthMe, updateAuthPassword, loginAuthPc, createAuthPcSelectRole, createAuthPcSwitchRole, refreshAuth, createAuthRegister, createAuthSmsCode, loginAuthSms, loginAuthWx } from './modules/auth.js'
 
 /* 驻点陪诊师聊天模块（4 个） */
-export {
-  getCaregiverScope,
-  getCaregiverConversationPage,
-  getCaregiverConversationStats,
-  getCaregiverMessagesById
-} from './modules/caregiver.js'
+export { getCaregiverScope, getCaregiverConversationPage, getCaregiverConversationStats, getCaregiverMessagesById, getCaregiverConversations, getCaregiverConversationsDepartments, getCaregiverConversationsHospitals, getCaregiverConversationsStats, getCaregiverConversationsMessagesById } from './modules/caregiver.js'
 
 /* 会诊模块（11 个） */
-export {
-  getConsultationPage,
-  createConsultation,
-  getConsultationById,
-  getConsultationStats,
-  getConsultationsByPatientId,
-  createConsultationFollowUpById,
-  closeConsultationById,
-  resolveConsultationById,
-  updateConsultationInternalNoteById,
-  markConsultationReplyReadById,
-  forwardConsultationReplyToUserById
-} from './modules/consult.js'
+export { getConsultationPage, createConsultation, getConsultationById, getConsultationStats, getConsultationsByPatientId, createConsultationFollowUpById, closeConsultationById, resolveConsultationById, updateConsultationInternalNoteById, markConsultationReplyReadById, forwardConsultationReplyToUserById, getConsultations, createConsultations, getConsultationsPatientsBypatientIdById, getConsultationsStats, getConsultationsById, closeConsultationsById, createConsultationsFollowUpsById, updateConsultationsInternalNoteById, createConsultationsRepliesByreplyIdForwardToUserById, updateConsultationsRepliesByreplyIdReadById, resolveConsultationsById } from './modules/consult.js'
 
 /* 会话与消息模块（28 个） */
-export {
-  getConversationPage,
-  getConversationWorkspaceById,
-  getConversationById,
-  getConversationStats,
-  getMyConversations,
-  getEnabledReplyTemplates,
-  createReplyTemplate,
-  getReplyTemplatePage,
-  updateReplyTemplateById,
-  deleteReplyTemplateById,
-  updateReplyTemplateStatusById,
-  updateReplyTemplateBatchStatus,
-  recordReplyTemplateUseById,
-  getReplyTemplateUsageLogsById,
-  updateConversationStatusById,
-  updateConversationPriorityById,
-  getConversationMessagesById,
-  sendConversationMessageById,
-  editConversationMessageById,
-  auditConversationById,
-  markConversationReadById,
-  requestManualServiceById,
-  evaluateConversationById,
-  sendMyConversationMessageById,
-  submitMyConversationEvaluationById,
-  requestMyManualServiceById,
-  getManualServiceRequests,
-  acceptManualServiceRequestById
-} from './modules/conversation.js'
+export { getConversationPage, getConversationWorkspaceById, getConversationById, getConversationStats, getMyConversations, getEnabledReplyTemplates, createReplyTemplate, getReplyTemplatePage, updateReplyTemplateById, deleteReplyTemplateById, updateReplyTemplateStatusById, updateReplyTemplateBatchStatus, recordReplyTemplateUseById, getReplyTemplateUsageLogsById, getReplyTemplateCreatorOptions, updateConversationStatusById, updateConversationPriorityById, getConversationMessagesById, sendConversationMessageById, editConversationMessageById, auditConversationById, markConversationReadById, requestManualServiceById, evaluateConversationById, sendMyConversationMessageById, submitMyConversationEvaluationById, requestMyManualServiceById, getManualServiceRequests, acceptManualServiceRequestById, getConversations, getConversationsStats, getConversationsById, auditConversationsById, getConversationsDoctorsById, updateConversationsDoctorsById, createConversationsEvaluationById, createConversationsManualServiceById, getConversationsMessagesById, createConversationsMessagesById, updateConversationsMessagesBymessageIdById, updateConversationsPriorityById, createConversationsReadById, updateConversationsStatusById, getConversationsWorkspaceById, updateManualServiceRequestsById, getMeConversations, createMeConversationsEvaluationById, createMeConversationsManualServiceById, createMeConversationsMessagesById, getReplyTemplates, createReplyTemplates, getReplyTemplatesAll, updateReplyTemplatesBatchStatus, deleteReplyTemplatesById, updateReplyTemplatesById, updateReplyTemplatesStatusById, getReplyTemplatesUsageLogsById, createReplyTemplatesUseById } from './modules/conversation.js'
 
 /* 客服模块（9 个） */
-export {
-  getCsPatientPage,
-  getCsStats,
-  getCsPatientById,
-  getCsPatientAiSummaryById,
-  getCsPatientAiPredictionById,
-  getCsPatientPhoneStatusById,
-  getCsFaq,
-  createCsCallRecordById,
-  startCsCallById
-} from './modules/cs.js'
+export { getCsPatientPage, getCsStats, getCsPatientById, getCsPatientAiSummaryById, getCsPatientAiPredictionById, getCsPatientPhoneStatusById, getCsFaq, createCsCallRecordById, startCsCallById, getCsPatients, getCsPatientsById, getCsPatientsAiPredictionById, getCsPatientsAiSummaryById, createCsPatientsCallById, createCsPatientsCallsById, getCsPatientsPhoneStatusById } from './modules/cs.js'
 
 /* 数据看板模块（18 个） */
-export {
-  getDashboardOverview,
-  getDashboardServiceTrend,
-  getDashboardServiceActivity,
-  getDashboardKnowledgeGraph,
-  getDashboardFocusNode,
-  getDashboardAnomalies,
-  getDashboardLiveEvents,
-  getDashboardFilters,
-  getHospitalDashboardSummary,
-  getHospitalDashboardTrends,
-  getHospitalDepartmentDistribution,
-  getHospitalDailyActivity,
-  getHospitalEfficiency,
-  getDepartmentDashboardSummary,
-  getDepartmentDashboardTrends,
-  getDepartmentDailyConsultations,
-  getDepartmentHourlyDistribution,
-  getDepartmentEfficiency
-} from './modules/dashboard.js'
+export { getDashboardOverview, getDashboardServiceTrend, getDashboardServiceActivity, getDashboardKnowledgeGraph, getDashboardFocusNode, getDashboardAnomalies, getDashboardLiveEvents, getDashboardFilters, getHospitalDashboardSummary, getHospitalDashboardTrends, getHospitalDepartmentDistribution, getHospitalDailyActivity, getHospitalEfficiency, getDepartmentDashboardSummary, getDepartmentDashboardTrends, getDepartmentDailyConsultations, getDepartmentHourlyDistribution, getDepartmentEfficiency, getDepartmentDashboardDailyConsultations, getDepartmentDashboardEfficiency, getDepartmentDashboardHourlyDistribution, getHospitalDashboardDailyActivity, getHospitalDashboardDepartments, getHospitalDashboardEfficiency } from './modules/dashboard.js'
 
 /* 机构与字典模块（27 个） */
-export {
-  getDictOverview,
-  getDictOptions,
-  getDictHospitalPage,
-  createDictHospital,
-  getDictHospitalById,
-  updateDictHospitalById,
-  deleteDictHospitalById,
-  getDictAreaPage,
-  getDictAreaList,
-  createDictArea,
-  getDictAreaById,
-  updateDictAreaById,
-  deleteDictAreaById,
-  getDictDepartmentPage,
-  getDictDepartmentList,
-  createDictDepartment,
-  getDictDepartmentById,
-  updateDictDepartmentById,
-  deleteDictDepartmentById,
-  getDictDoctorPage,
-  createDictDoctor,
-  updateDictDoctorById,
-  deleteDictDoctorById,
-  getDictTagList,
-  createDictTag,
-  updateDictTagById,
-  deleteDictTagById
-} from './modules/dict.js'
+export { getDictOverview, getDictOptions, getDictHospitalPage, createDictHospital, getDictHospitalById, updateDictHospitalById, deleteDictHospitalById, getDictAreaPage, getDictAreaList, createDictArea, getDictAreaById, updateDictAreaById, deleteDictAreaById, getDictDepartmentPage, getDictDepartmentList, createDictDepartment, getDictDepartmentById, updateDictDepartmentById, deleteDictDepartmentById, getDictDoctorPage, createDictDoctor, updateDictDoctorById, deleteDictDoctorById, getDictTagList, createDictTag, updateDictTagById, deleteDictTagById, getDictAreas, createDictAreas, getDictAreasPage, deleteDictAreasById, getDictAreasById, updateDictAreasById, getDictDepartments, createDictDepartments, getDictDepartmentsPage, getDictDepartmentsStats, deleteDictDepartmentsById, getDictDepartmentsById, updateDictDepartmentsById, getDictDoctors, createDictDoctors, deleteDictDoctorsById, updateDictDoctorsById, getDictHospitals, createDictHospitals, getDictHospitalsStats, deleteDictHospitalsById, getDictHospitalsById, updateDictHospitalsById, getDictTags, createDictTags, deleteDictTagsById, updateDictTagsById, getDictDiseases, createDictDisease } from './modules/dict.js'
 
 /* 医生模块（21 个） */
-export {
-  getDoctorPage,
-  createDoctor,
-  getDoctorById,
-  updateDoctorById,
-  updateDoctorStatusById,
-  updateDoctorManagerById,
-  getDoctorOptions,
-  getDoctorTeamById,
-  getDoctorPatientsById,
-  updateDoctorPatientsById,
-  getDoctorChangeLogsById,
-  getMyConsultations,
-  viewMyConsultationById,
-  replyMyConsultationById,
-  getMyDoctorProfile,
-  updateMyDoctorProfile,
-  getMyPatients,
-  getMyPatientArchiveById,
-  createMyPatientAttachmentById,
-  deleteMyPatientAttachmentById,
-  getMyPatientConversationById
-} from './modules/doctor.js'
+export { getDoctorPage, createDoctor, getDoctorById, updateDoctorById, updateDoctorStatusById, updateDoctorManagerById, getDoctorOptions, getDoctorTeamById, getDoctorPatientsById, updateDoctorPatientsById, getDoctorChangeLogsById, getMyConsultations, viewMyConsultationById, replyMyConsultationById, getMyDoctorProfile, updateMyDoctorProfile, getMyPatients, getMyPatientArchiveById, createMyPatientAttachmentById, deleteMyPatientAttachmentById, getMyPatientConversationById, getDictTitleList, getDictHospitalList, getDoctorConsultations, createDoctorConsultationsRepliesById, viewDoctorConsultationsById, getDoctorNotes, getDoctorNotesUnreadCounts, updateDoctorNotesReadById, updateDoctorNotesRepliedById, getDoctorPatients, getDoctorPatientsArchiveById, createDoctorPatientsAttachmentsById, deleteDoctorPatientsAttachmentsByattIdById, getDoctorPatientsConversationById, getDoctorProfile, updateDoctorProfile, getDoctors, createDoctors, getDoctorsOptions, getDoctorsById, updateDoctorsById, getDoctorsChangeLogsById, updateDoctorsManagerById, getDoctorsPatientsById, updateDoctorsPatientsById, updateDoctorsStatusById, getDoctorsTeamById, getPatientsBypatientIdDoctorNotesById, createPatientsBypatientIdDoctorNotesById } from './modules/doctor.js'
 
 /* 陪诊服务模块（21 个） */
-export {
-  createEscortBooking,
-  getEscortBookings,
-  updateEscortBookingById,
-  cancelEscortBookingById,
-  assignEscortCaregiverById,
-  getMyEscort,
-  getMyEscortCaregivers,
-  createMyEscortBooking,
-  getMyEscortBookings,
-  cancelMyEscortBookingById,
-  getEscortStats,
-  getEscortOrders,
-  getEscortOrderById,
-  acceptEscortOrderById,
-  startEscortOrderById,
-  checkinEscortOrderById,
-  submitEscortServiceRecordById,
-  getEscortSchedules,
-  getEscortProfileStats,
-  getEscortUsers,
-  updateEscortConfig
-} from './modules/escort.js'
+export { createEscortBooking, getEscortBookings, updateEscortBookingById, cancelEscortBookingById, assignEscortCaregiverById, getMyEscort, getMyEscortCaregivers, createMyEscortBooking, getMyEscortBookings, cancelMyEscortBookingById, getEscortStats, getEscortOrders, getEscortOrderById, acceptEscortOrderById, startEscortOrderById, checkinEscortOrderById, submitEscortServiceRecordById, getEscortSchedules, getEscortProfileStats, getEscortUsers, updateEscortConfig, getEscortActiveService, createEscortBookings, updateEscortBookingsById, assignEscortBookingsById, cancelEscortBookingsById, getEscortOrdersById, acceptEscortOrdersById, createEscortOrdersCheckinById, createEscortOrdersServiceRecordById, startEscortOrdersById, getEscortServiceRecords, getEscortServiceRecordsStats, getEscortServiceRecordsById, getMeEscort, getMeEscortBookings, createMeEscortBookings, cancelMeEscortBookingsById, getMeEscortCaregivers } from './modules/escort.js'
 
 /* 检查检验模块（15 个） */
-export {
-  getExamCategoriesByPatientId,
-  createExamCategoryByPatientId,
-  updateExamCategoryById,
-  deleteExamCategoryById,
-  getExamReportPageByPatientId,
-  createExamReportByPatientId,
-  deleteExamReportById,
-  runExamReportOcrById,
-  getExamIndicatorPageByPatientId,
-  createExamIndicatorByPatientId,
-  updateExamIndicatorById,
-  deleteExamIndicatorById,
-  getExamAiSummaryByPatientId,
-  updateExamAiSummaryByPatientId,
-  generateExamAiSummaryByPatientId
-} from './modules/exam.js'
+export { getExamCategoriesByPatientId, createExamCategoryByPatientId, updateExamCategoryById, deleteExamCategoryById, getExamReportPageByPatientId, createExamReportByPatientId, deleteExamReportById, runExamReportOcrById, getExamIndicatorPageByPatientId, createExamIndicatorByPatientId, updateExamIndicatorById, deleteExamIndicatorById, getExamAiSummaryByPatientId, updateExamAiSummaryByPatientId, generateExamAiSummaryByPatientId, getPatientsBypatientIdExamAiSummaryById, updatePatientsBypatientIdExamAiSummaryById, generatePatientsBypatientIdExamAiSummaryById, getPatientsBypatientIdExamCategoriesById, createPatientsBypatientIdExamCategoriesById, deletePatientsBypatientIdExamCategoriesById, updatePatientsBypatientIdExamCategoriesById, getPatientsBypatientIdExamIndicatorsById, createPatientsBypatientIdExamIndicatorsById, deletePatientsBypatientIdExamIndicatorsById, updatePatientsBypatientIdExamIndicatorsById, getPatientsBypatientIdExamReportsById, createPatientsBypatientIdExamReportsById, deletePatientsBypatientIdExamReportsById, ocrPatientsBypatientIdExamReportsById } from './modules/exam.js'
 
 /* 文件存储模块（3 个） */
-export {
-  uploadFile,
-  uploadFiles,
-  getLocalFile
-} from './modules/file.js'
+export { uploadFile, uploadFiles, getLocalFile, createFilesUploads, getFilesBydirByfilenameById } from './modules/file.js'
 
 /* 随访模块（7 个） */
-export {
-  getFollowUpTaskPage,
-  createFollowUpTask,
-  updateFollowUpTaskById,
-  createFollowUpCallRecordById,
-  getFollowUpCallRecordsById,
-  getFollowUpPhoneStatusById,
-  getFollowUpSummary
-} from './modules/followup.js'
+export { getFollowUpTaskPage, createFollowUpTask, updateFollowUpTaskById, createFollowUpCallRecordById, getFollowUpCallRecordsById, getFollowUpPhoneStatusById, getFollowUpSummary, getFollowUpTasks, createFollowUpTasks, updateFollowUpTasksById, getFollowUpTasksCallsById, createFollowUpTasksCallsById, getFollowUpTasksPhoneStatusById } from './modules/followup.js'
 
 /* 健康数据模块（54 个） */
-export {
-  getMedicationRemindersByPatientId,
-  createMedicationReminderByPatientId,
-  updateMedicationReminderById,
-  deleteMedicationReminderById,
-  updateMedicationReminderPushById,
-  getMedicationRecordsByPatientId,
-  updateMedicationRecordByLogId,
-  getSleepAssessmentsByPatientId,
-  saveSleepAssessmentAdviceById,
-  getSleepDeviceByPatientId,
-  getExerciseWeeklyCompletionById,
-  getExercisePlanById,
-  saveExercisePlanById,
-  saveExercisePlanOrderById,
-  archiveExercisePlanItemById,
-  archiveExercisePlanItemsById,
-  unlockExercisePlanItemById,
-  getExerciseLibrary,
-  getExerciseSelfEvalLibrary,
-  getExerciseSelfEvalConfigById,
-  saveExerciseSelfEvalConfigById,
-  getMyHealthRecords,
-  createMyHealthRecord,
-  getPatientHealthRecordsById,
-  createPatientHealthRecordById,
-  updateHealthRecordAdviceById,
-  getPatientHealthDashboardById,
-  getMyHealthDashboard,
-  analyzeMyNutrition,
-  getMyHealthArchive,
-  getMyPsqiQuestions,
-  getMyPsqiStatus,
-  saveMyPsqiDraft,
-  submitMyPsqi,
-  getMyPsqiSubmissions,
-  getPatientScalesById,
-  getMyExercisePlan,
-  completeMyExerciseSetById,
-  finishMyExerciseById,
-  pauseMyExerciseById,
-  submitMyExerciseEvaluationById,
-  getMyExerciseEvalConfig,
-  getMyWeightRecords,
-  createMyWeightRecord,
-  deleteMyWeightRecordById,
-  getMyDevices,
-  bindMyDevice,
-  unbindMyDeviceById,
-  syncMyDeviceById,
-  getMyMedicationToday,
-  addMyMedication,
-  takeMyMedicationById,
-  deleteMyMedicationById,
-  updateMyMedicationReminder
-} from './modules/health.js'
+export { getMedicationRemindersByPatientId, createMedicationReminderByPatientId, updateMedicationReminderById, deleteMedicationReminderById, updateMedicationReminderPushById, getMedicationRecordsByPatientId, updateMedicationRecordByLogId, getSleepAssessmentsByPatientId, saveSleepAssessmentAdviceById, getSleepDeviceByPatientId, getExerciseWeeklyCompletionById, getExercisePlanById, saveExercisePlanById, saveExercisePlanOrderById, archiveExercisePlanItemById, archiveExercisePlanItemsById, unlockExercisePlanItemById, getExerciseLibrary, getExerciseSelfEvalLibrary, getExerciseSelfEvalConfigById, saveExerciseSelfEvalConfigById, getMyHealthRecords, createMyHealthRecord, getPatientHealthRecordsById, createPatientHealthRecordById, updateHealthRecordAdviceById, getPatientHealthDashboardById, getMyHealthDashboard, analyzeMyNutrition, getMyHealthArchive, getMyPsqiQuestions, getMyPsqiStatus, saveMyPsqiDraft, submitMyPsqi, getMyPsqiSubmissions, getPatientScalesById, getMyExercisePlan, completeMyExerciseSetById, finishMyExerciseById, pauseMyExerciseById, submitMyExerciseEvaluationById, getMyExerciseEvalConfig, getMyWeightRecords, createMyWeightRecord, deleteMyWeightRecordById, getMyDevices, bindMyDevice, unbindMyDeviceById, syncMyDeviceById, getMyMedicationToday, addMyMedication, takeMyMedicationById, deleteMyMedicationById, updateMyMedicationReminder, updateHealthRecordsAdviceById, getMeDevices, createMeDevices, deleteMeDevicesById, syncMeDevicesById, getMeExerciseEvalConfig, createMeExerciseItemsCompleteSetById, createMeExerciseItemsEvaluationById, createMeExerciseItemsFinishById, createMeExerciseItemsPauseById, getMeExercisePlan, getMeHealthArchive, getMeHealthDashboard, getMeHealthRecords, createMeHealthRecords, createMeMedication, updateMeMedicationReminder, getMeMedicationToday, deleteMeMedicationById, takeMeMedicationById, createMeNutritionAnalyze, getMeScalesPsqi, createMeScalesPsqiDraft, getMeScalesPsqiStatus, getMeScalesPsqiSubmissions, createMeScalesPsqiSubmissions, getMeWeightRecords, createMeWeightRecords, deleteMeWeightRecordsById, updatePatientsExerciseItemsByitemIdUnlockById, getPatientsExercisePlanById, updatePatientsExercisePlanById, createPatientsExercisePlanItemsArchiveById, createPatientsExercisePlanItemsByitemIdArchiveById, updatePatientsExercisePlanOrderById, getPatientsExerciseSelfEvalConfigById, updatePatientsExerciseSelfEvalConfigById, getPatientsExerciseWeeklyCompletionById, getPatientsHealthDashboardById, getPatientsHealthRecordsById, createPatientsHealthRecordsById, getPatientsScalesById, getPatientsBypatientIdMedicationRecordsById, updatePatientsBypatientIdMedicationRecordsBylogIdById, getPatientsBypatientIdMedicationRemindersById, createPatientsBypatientIdMedicationRemindersById, deletePatientsBypatientIdMedicationRemindersById, updatePatientsBypatientIdMedicationRemindersById, updatePatientsBypatientIdMedicationRemindersPushById, getPatientsBypatientIdSleepAssessmentsById, updatePatientsBypatientIdSleepAssessmentsByassessmentIdAdviceById, getPatientsBypatientIdSleepDeviceById } from './modules/health.js'
 
 /* 医院视角患者模块（3 个） */
-export {
-  getHospitalPatientPage,
-  getHospitalPatientHealthDetailById,
-  getHospitalSummary
-} from './modules/hospital.js'
+export { getHospitalPatientPage, getHospitalPatientHealthDetailById, getHospitalSummary, getHospitalPatients, getHospitalPatientsHealthDetailById } from './modules/hospital.js'
 
 /* 知识库模块（24 个） */
-export {
-  getKbOverview,
-  testKbSearch,
-  getKbHitTrend,
-  getKbTrainPreview,
-  getKbEntryPage,
-  createKbEntry,
-  updateKbEntryById,
-  deleteKbEntryById,
-  updateKbEntryStatusById,
-  updateKbEntryBatchStatus,
-  deleteKbEntryBatch,
-  importKbEntries,
-  importKbEntriesFile,
-  getKbDocumentPage,
-  uploadKbDocument,
-  deleteKbDocumentById,
-  getKbDocumentChunksById,
-  reparseKbDocumentById,
-  getKbUnresolvedPage,
-  createKbUnresolved,
-  convertKbUnresolvedById,
-  mergeKbUnresolvedById,
-  ignoreKbUnresolvedById,
-  getKbVersions,
-  startKbTrain,
-  getKbTrainJobById,
-  publishKbVersionById,
-  rollbackKbVersion
-} from './modules/kb.js'
+export { getKbOverview, testKbSearch, getKbHitTrend, getKbTrainPreview, getKbEntryPage, createKbEntry, updateKbEntryById, deleteKbEntryById, updateKbEntryStatusById, updateKbEntryBatchStatus, deleteKbEntryBatch, importKbEntries, importKbEntriesFile, getKbDocumentPage, uploadKbDocument, deleteKbDocumentById, getKbDocumentChunksById, reparseKbDocumentById, getKbUnresolvedPage, createKbUnresolved, convertKbUnresolvedById, mergeKbUnresolvedById, ignoreKbUnresolvedById, getKbVersions, startKbTrain, getKbTrainJobById, publishKbVersionById, rollbackKbVersion, getKbDocuments, createKbDocuments, deleteKbDocumentsById, getKbDocumentsChunksById, reparseKbDocumentsById, getKbEntries, createKbEntries, deleteKbEntriesBatch, updateKbEntriesBatchStatus, createKbEntriesImportCsv, getKbEntriesImportTemplate, deleteKbEntriesById, updateKbEntriesById, updateKbEntriesStatusById, rollbackKb, trainKb, getKbTrainByjobIdById, getKbUnresolved, publishKbVersionsById } from './modules/kb.js'
 
 /* 站内通知模块（6 个） */
-export {
-  getNotificationTodo,
-  getNotificationUnreadCount,
-  getNotificationPage,
-  markNotificationReadById,
-  markAllNotificationsRead,
-  registerWxSubscribe
-} from './modules/notification.js'
+export { getNotificationTodo, getNotificationUnreadCount, getNotificationPage, markNotificationReadById, markAllNotificationsRead, registerWxSubscribe, getMessageCenterRecords, getMessageCenterRules, updateMessageCenterRulesById, getMessageCenterStatistics, getMessageCenterTemplates, createMessageCenterTemplates, deleteMessageCenterTemplatesById, updateMessageCenterTemplatesById, updateMessageCenterTemplatesStatusById, getNotifications, updateNotificationsRead, updateNotificationsReadCategory, getNotificationsTodo, getNotificationsUnreadCount, getNotificationsUnreadSummary, createNotificationsWxSubscribe, updateNotificationsReadById } from './modules/notification.js'
 
 /* 患者管理模块（21 个） */
-export {
-  getPatientPage,
-  exportPatients,
-  batchAssignPatientsCs,
-  batchArchivePatients,
-  exportSelectedPatients,
-  getPatientDetailById,
-  updatePatientDetail,
-  recognizePatientAttachment,
-  createPatient,
-  getPatientById,
-  updatePatientById,
-  deletePatientById,
-  getPatientProfileById,
-  getPatientServiceRelationsById,
-  getEscortQuotaRecordsById,
-  getPatientCommunicationsById,
-  getPatientHealthSummaryById,
-  getPatientAttachmentsById,
-  createPatientAttachmentById,
-  deletePatientAttachmentById,
-  getPatientMedicalRecordById,
-  updatePatientMedicalRecordById,
-  createPatientMedicalRecordOcrById,
-  getPatientMedicalRecordOcrResultById,
-  updatePatientMatchById,
-  updatePatientTagsById,
-  updatePatientEscortQuotaById
-} from './modules/patient.js'
+export { getPatientPage, exportPatients, batchAssignPatientsCs, batchArchivePatients, exportSelectedPatients, getPatientDetailById, updatePatientDetail, recognizePatientAttachment, createPatient, getPatientById, updatePatientById, deletePatientById, getPatientProfileById, getPatientServiceRelationsById, getEscortQuotaRecordsById, getPatientCommunicationsById, getPatientHealthSummaryById, getPatientAttachmentsById, createPatientAttachmentById, deletePatientAttachmentById, getPatientMedicalRecordById, updatePatientMedicalRecordById, createPatientMedicalRecordOcrById, getPatientMedicalRecordOcrResultById, updatePatientMatchById, updatePatientTagsById, updatePatientEscortQuotaById, getPatients, createPatients, getPatientsAreaOptions, getPatientsHealthOverview, deletePatientsById, getPatientsById, updatePatientsById, getPatientsAttachmentsById, createPatientsAttachmentsById, deletePatientsAttachmentsByattachmentIdById, getPatientsCommunicationsById, updatePatientsEscortQuotaById, getPatientsEscortQuotaRecordsById, getPatientsHealthGroupById, updatePatientsHealthGroupById, getPatientsHealthGroupStaffOptionsById, getPatientsHealthSnapshotById, getPatientsHealthSummaryById, updatePatientsMatchById, deletePatientsMatchByrelationTypeById, getPatientsMedicalRecordById, updatePatientsMedicalRecordById, ocrPatientsMedicalRecordById, getPatientsMedicalRecordOcrBytaskIdById, getPatientsProfileById, getPatientsServiceRecordsById, getPatientsServiceRelationsById, updatePatientsTagsById,getRecheckReminders, updateRecheckRemindersById } from './modules/patient.js'
 
 /* 动态角色与权限模块（13 个） */
-export {
-  getRolePage,
-  createRole,
-  getRoleById,
-  updateRoleById,
-  deleteRoleById,
-  copyRoleById,
-  updateRoleStatusById,
-  getRolePermissionsById,
-  updateRolePermissionsById,
-  getPermissionTree,
-  getRoleDataScopeById,
-  updateRoleDataScopeById,
-  getRoleAccountsById
-} from './modules/rbac.js'
+export { getRolePage, createRole, getRoleById, updateRoleById, deleteRoleById, copyRoleById, updateRoleStatusById, getRolePermissionsById, updateRolePermissionsById, getPermissionTree, getRoleDataScopeById, updateRoleDataScopeById, getRoleAccountsById, getPermissionsTree, getRoles, createRoles, deleteRolesById, getRolesById, updateRolesById, getRolesAccountsById, copyRolesById, getRolesDataScopeById, updateRolesDataScopeById, getRolesPermissionsById, updateRolesPermissionsById, updateRolesStatusById} from './modules/rbac.js'
 
 /* 风险提示模块（4 个） */
-export {
-  getRiskAlertPage,
-  createRiskAlert,
-  getRiskAlertSummary,
-  updateRiskAlertById
-} from './modules/risk.js'
+export { getRiskAlertPage, createRiskAlert, getRiskAlertSummary, updateRiskAlertById, getRiskAlerts, createRiskAlerts, getRiskAlertsSummary, updateRiskAlertsById } from './modules/risk.js'
 
 /* 员工管理模块（13 个） */
-export {
-  getStaffPage,
-  createStaff,
-  getStaffById,
-  updateStaffById,
-  updateStaffStatusById,
-  resetStaffPasswordById,
-  replaceStaffRolesById,
-  getStaffWorkloadById,
-  getStaffSchedules,
-  createStaffSchedule,
-  deleteStaffScheduleById,
-  getStaffPerformance,
-  getHospitalDashboard
-} from './modules/staff.js'
+export { getStaffPage, createStaff, getStaffById, updateStaffById, updateStaffStatusById, resetStaffPasswordById, replaceStaffRolesById, getStaffWorkloadById, getStaffSchedules, createStaffSchedule, deleteStaffScheduleById, getStaffPerformance, getHospitalDashboard, getAssessmentHospitalDashboard, getStaff, getStaffCaregiverAreas, createStaffSchedules, deleteStaffSchedulesById, updateStaffPasswordById, updateStaffRolesById } from './modules/staff.js'
 
 /* 患者端“我的”模块（10 个） */
-export {
-  getMyHome,
-  getMyHealthManager,
-  getMyInformedConsents,
-  confirmInformedConsentById,
-  getMyProfile,
-  updateMyProfile,
-  getMyMedicalRecord,
-  scanMedicalRecord,
-  getMedicalRecordScanResultById,
-  confirmMedicalRecord
-} from './modules/user.js'
+export { getMyHome, getMyHealthManager, getMyInformedConsents, confirmInformedConsentById, getMyProfile, updateMyProfile, getMyMedicalRecord, scanMedicalRecord, getMedicalRecordScanResultById, confirmMedicalRecord, getMeHealthManager, getMeHome, getMeInformedConsent, confirmMeInformedConsentById, getMeMedicalRecord, confirmMeMedicalRecord, createMeMedicalRecordScan, getMeMedicalRecordScanBytaskIdById, createMeMedicalRecordScanBytaskIdApplyById, getMeProfile, updateMeProfile } from './modules/user.js'
 
 /* 沟通记录（只读）模块（2 个，接口路径待后端确认） */
 export {
   getConversationMessages,
   getConversationMembers
 } from './modules/chatHistory.js'
+
+/* 饮食六餐配置 */
+export {
+  getDietSixMeals,
+  saveDietSixMeals,
+  resetDietSixMeals,
+  uploadDietSixMealMedia
+} from './modules/app.js'

@@ -5,8 +5,11 @@ import { Download, Folder, View } from '@element-plus/icons-vue'
 import { getPatientAttachmentsById } from '../../../../api/index.js'
 import {
   MISSING_TEXT,
+  fieldText,
+  formatFieldText,
   formatTime,
   isMissing,
+  missingClass,
   resolveFileUrl,
   toPage
 } from '../../../../utils/index.js'
@@ -175,9 +178,7 @@ const downloadFile = (item) => {
           </span>
           <div class="file-meta">
             <div class="file-name-row">
-              <span class="file-name" :class="{ missing: isMissing(item.fileName) }">
-                {{ isMissing(item.fileName) ? MISSING_TEXT : item.fileName }}
-              </span>
+              <span class="file-name" :class="missingClass(item.fileName)">{{ fieldText(item.fileName) }}</span>
               <el-tag
                 v-if="!isMissing(item.category)"
                 size="small"
@@ -192,7 +193,7 @@ const downloadFile = (item) => {
               <span class="dot">·</span>
               <span>{{ formatFileSize(item.fileSize) }}</span>
               <span class="dot">·</span>
-              <span>{{ isMissing(item.createTime) ? MISSING_TEXT : formatTime(item.createTime, true) }}</span>
+              <span>{{ formatFieldText(item.createTime, (v) => formatTime(v, true)) }}</span>
               <span class="dot">·</span>
               <span>上传角色：</span>
               <span :class="{ missing: !uploaderText(item) }">

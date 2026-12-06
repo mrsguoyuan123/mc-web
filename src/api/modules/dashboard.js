@@ -285,3 +285,34 @@ export default {
   getDepartmentHourlyDistribution,
   getDepartmentEfficiency
 }
+
+/* ===== merge3 ===== */
+// GET /department/dashboard/daily-consultations · 科室近 N 日咨询
+export function getDepartmentDashboardDailyConsultations(params = {}) {
+  return http.get('/department/dashboard/daily-consultations', params)
+}
+
+// GET /department/dashboard/efficiency · 科室效能
+export function getDepartmentDashboardEfficiency() {
+  return http.get('/department/dashboard/efficiency')
+}
+
+// GET /department/dashboard/hourly-distribution · 科室时段分布
+export function getDepartmentDashboardHourlyDistribution(params = {}) {
+  return http.get('/department/dashboard/hourly-distribution', params)
+}
+
+// GET /hospital/dashboard/daily-activity · 医院近 N 日活跃
+export function getHospitalDashboardDailyActivity(params = {}) {
+  return http.get('/hospital/dashboard/daily-activity', params)
+}
+
+// GET /hospital/dashboard/departments · 医院科室分布
+export function getHospitalDashboardDepartments(params = {}) {
+  return http.get('/hospital/dashboard/departments', params)
+}
+
+// GET /hospital/dashboard/efficiency · 医院效能
+export function getHospitalDashboardEfficiency() {
+  return http.get('/hospital/dashboard/efficiency')
+}
