@@ -239,22 +239,23 @@ onMounted(() => {
   padding-right: 6px;
 }
 
-/* 细滚动条，贴合卡片浅灰风格 */
 .risk-list::-webkit-scrollbar {
   width: 6px;
+  height: 6px;
+}
+
+.risk-list::-webkit-scrollbar-track {
+  background: transparent;
+  border-radius: 3px;
 }
 
 .risk-list::-webkit-scrollbar-thumb {
-  background: #d7dce5;
+  background: #d8dee8;
   border-radius: 3px;
 }
 
 .risk-list::-webkit-scrollbar-thumb:hover {
   background: #b6bcc8;
-}
-
-.risk-list::-webkit-scrollbar-track {
-  background: transparent;
 }
 
 .risk-item {

@@ -56,6 +56,43 @@ export function formatDate(value) {
   return value ? String(value).slice(0, 10) : '-'
 }
 
+// Filter chart records by a recent time window. Supports 7 and 30 days; defaults to 7.
+export function filterRecentChartData(
+  list = [],
+  days = 7,
+  dateKeys = ['day', 'recordDate', 'date', 'createTime', 'updateTime', 'timeText', 'label']
+) {
+  if (!Array.isArray(list)) return []
+
+  const limit = Number(days) === 30 ? 30 : 7
+  const end = new Date()
+  end.setHours(23, 59, 59, 999)
+  const start = new Date(end)
+  start.setDate(start.getDate() - (limit - 1))
+  start.setHours(0, 0, 0, 0)
+
+  const parseChartTime = (value) => {
+    if (value === undefined || value === null || value === '') return 0
+    if (typeof value === 'number') return value
+
+    let text = String(value).trim().replace(' ', 'T')
+    if (/^\d{2}-\d{2}$/.test(text)) {
+      text = `${end.getFullYear()}-${text}T00:00:00`
+    }
+
+    const time = new Date(text).getTime()
+    return Number.isFinite(time) ? time : 0
+  }
+
+  return list.filter((item) => {
+    const rawDate = dateKeys
+      .map((key) => item?.[key])
+      .find((value) => value !== undefined && value !== null && value !== '')
+    const time = parseChartTime(rawDate)
+    return time >= start.getTime() && time <= end.getTime()
+  })
+}
+
 // JSON 字符串解析：失败回退 fallback，不抛错
 export function safeParseJson(value, fallback = null) {
   if (value === undefined || value === null || value === '') return fallback

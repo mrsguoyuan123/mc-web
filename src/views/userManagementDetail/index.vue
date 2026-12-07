@@ -25,18 +25,29 @@ import { displayText } from '../../utils/index.js'
 import CustomerFormDialog from '../userManagement/components/CustomerFormDialog.vue'
 import AttachmentPanel from './components/AttachmentPanel.vue'
 import DietAnalysisPanel from './components/DietAnalysisPanel.vue'
+import ExercisePanel from './components/ExercisePanel.vue'
+import SleepPanel from './components/SleepPanel.vue'
+import WeightPanel from './components/WeightPanel.vue'
+import ServicePanel from './components/ServicePanel.vue'
+import BloodPanel from './components/BloodPanel.vue'
+import MedicationPanel from './components/MedicationPanel.vue'
+import ReportPanel from './components/ReportPanel.vue'
+
 
 const route = useRoute()
 const router = useRouter()
 
 // URL 通过 query.id 携带患者 id（雪花 ID 字符串）
 const patientId = computed(() => (route.query.id ? String(route.query.id) : ''))
-
+const queryDoctorName = computed(() => route.query.doctorName ? String(route.query.doctorName) : '')
+const queryCsName = computed(() => route.query.matchedCsName ? String(route.query.matchedCsName) : '')
+const queryCaregiverName = computed(() => route.query.matchedCaregiverName ? String(route.query.matchedCaregiverName) : '')
 // 接口未提供的字段统一红色展示该文案
 const NOT_PROVIDED = '接口未提供'
 
 const TABS = [
   { key: 'base', label: '基本信息' },
+  { key: 'service', label: '服务记录' },
   { key: 'attachment', label: '附件管理' },
   { key: 'diet', label: '饮食分析' },
   { key: 'exercise', label: '运动分析' },
@@ -62,42 +73,50 @@ const HISTORY_ITEMS = [
   { key: 'diabetes', label: '糖尿病' },
   { key: 'cerebrovascular', label: '脑血管疾病' },
   { key: 'respiratory', label: '呼吸系统疾病' },
-  { key: 'kidney', label: '肾脏疾病' },
-  { key: 'liver', label: '肝脏疾病' },
-  { key: 'surgeryTrauma', label: '手术外伤史' },
-  { key: 'transfusion', label: '输血史' },
-  { key: 'poisoning', label: '药物/食物中毒史' },
-  { key: 'infectious', label: '传染病史' },
-  { key: 'hepatitis', label: '病毒性肝炎' }
+  { key: 'kidneyDisease', label: '肾脏疾病' },
+  { key: 'liverDisease', label: '肝脏疾病' },
+  { key: 'surgeryHistory', label: '手术外伤史' },
+  { key: 'bloodTransfusion', label: '输血史' },
+  { key: 'poisoningHistory', label: '药物/食物中毒史' },
+  { key: 'infectiousHistory', label: '传染病史' },
+  { key: 'viralHepatitis', label: '病毒性肝炎' }
 ]
+
 
 // 化疗监测标准说明（固定说明文案，非业务数据）
 const MONITOR_TIPS = [
-  '固定监测中性粒细胞、血小板、血红蛋白，化疗前、化疗后 7/14 天关键抽血节点',
-  '所有化疗副作用采用通用 CTC AE 分级量化',
-  '区分奥沙利铂神经毒性、卡培他滨手足综合征等不良反应'
+  '固定监测中性粒细胞、血小板、血红蛋白，锁定化疗前、化疗后 7/14 天空腹抽血标准时点',
+  '所有化疗副作用采用肿瘤通用 CTCAE 分级量化',
+  '区分奥沙利铂神经毒性、卡培他滨手足综合征等特有不良反应'
 ]
 
 const BASE_FIELDS = [
-  { key: 'name', label: '姓名', type: 'input', required: true },
-  { key: 'gender', label: '性别', type: 'select', options: GENDER_OPTIONS, required: true },
-  { key: 'birthDate', label: '出生日期', type: 'date', required: true },
-  { key: 'age', label: '年龄', type: 'number', readonly: true },
-  { key: 'region', label: '籍贯', type: 'input' },
-  { key: 'occupation', label: '职业', type: 'input' },
-  { key: 'phone', label: '联系方式', type: 'input' },
-  { key: 'education', label: '文化程度', type: 'select', options: EDUCATION_OPTIONS },
-  { key: 'heightCm', label: '身高(cm)', type: 'number' },
-  { key: 'weightKg', label: '体重(kg)', type: 'number' },
-  { key: 'maritalStatus', label: '婚姻状况', type: 'select', options: MARITAL_OPTIONS },
-  { key: 'childrenStatus', label: '子女健康情况', type: 'textarea' },
-  { key: 'spouseHealth', label: '配偶健康情况', type: 'textarea' },
-  { key: 'idCard', label: '身份证号', type: 'input', readonly: true },
-  { key: 'address', label: '住址', type: 'input' }
+  { key: 'name', label: '姓名', type: 'input', required: true, span: 6 },
+  { key: 'medicalRecordNo', label: '病案号', type: 'input', required: true, span: 6 },
+  { key: 'gender', label: '性别', type: 'select', options: GENDER_OPTIONS, required: true, span: 6 },
+  { key: 'birthDate', label: '出生日期', type: 'date', required: true, span: 6 },
+  { key: 'age', label: '年龄', type: 'number', readonly: true, span: 6 },
+  { key: 'nativePlace', label: '籍贯', type: 'input', span: 6 },
+  { key: 'occupation', label: '职业', type: 'input', span: 6 },
+  { key: 'phone', label: '联系方式', type: 'input', span: 6 },
+  { key: 'education', label: '文化程度', type: 'select', options: EDUCATION_OPTIONS, span: 6 },
+  { key: 'heightCm', label: '身高(cm)', type: 'number', span: 6 },
+  { key: 'weightKg', label: '体重(kg)', type: 'number', span: 6 },
+  { key: 'maritalStatus', label: '婚姻状况', type: 'select', options: MARITAL_OPTIONS, span: 6 },
+  { key: 'childHealth', label: '子女健康情况', type: 'textarea', span: 6 },
+  { key: 'spouseHealth', label: '配偶健康情况', type: 'textarea', span: 6 },
+  { key: 'idCard', label: '身份证号', type: 'input', readonly: true, span: 6 },
+  { key: 'address', label: '住址', type: 'input', span: 6 },
+  { key: 'followupTime', label: '复查时间', type: 'date', required: true, span: 12 },
+  { key: 'precautions', label: '注意事项（陪诊 / 上门服务快速查看）', type: 'textarea', span: 12 }
 ]
 
+
 const loading = ref(false)
-const activeTab = ref('base')
+const queryActive = Array.isArray(route.query.active) ? route.query.active[0] : route.query.active
+const activeTab = ref(
+  queryActive && TABS.some((tab) => tab.key === queryActive) ? String(queryActive) : 'base'
+)
 const editing = ref(false)
 const saving = ref(false)
 const formRef = ref(null)
@@ -118,13 +137,13 @@ const createDefaultForm = () => ({
   heightCm: '',
   weightKg: '',
   maritalStatus: '',
-  childrenStatus: '',
+  childHealth: '',
   spouseHealth: '',
   idCard: '',
   address: '',
   bloodPressure: '',
   painScore: '',
-  nutritionStatus: '',
+  nutrition: '',
   bmi: '',
   smokingDrinking: '',
   allergyHistory: '',
@@ -133,36 +152,51 @@ const createDefaultForm = () => ({
   recentAntibiotic: '',
   admissionDiagnosis: '',
   admissionCondition: '',
-  treatmentCourse: '',
-  chemoRegimen: '',
+  treatmentProcess: '',
+  chemoPlan: '',
   mdtRecord: '',
   dischargeDiagnosis: '',
   pathologyReport: '',
   dischargeMedication: '',
-  tumorStage: '',
-  dietPlan: '',
-  exercisePlan: '',
-  sleepPlan: '',
+  tumorStaging: '',
+  rehabDiet: '',
+  rehabExercise: '',
+  rehabSleep: '',
   reviewItems: '',
   weightTarget: '',
   chemoStatus: '',
   neutrophilTarget: '',
   hbTarget: '',
   pltTarget: '',
-  liverTarget: '',
-  renalTarget: '',
-  electrolyteTarget: '',
-  nutritionFollowup: '',
-  imagingFollowup: '',
-  tumorMarkers: '',
-  adverseReaction: '',
-  longTermFollowup: '',
+  liverFunctionTarget: '',
+  kidneyFunctionTarget: '',
+  electrolytesTarget: '',
+  followupDigestive: '',
+  followupImaging: '',
+  followupTumorMarkers: '',
+  followupAdverseReactions: '',
+  followupLongTerm: '',
+  followupComplications:'',
   history: Object.fromEntries(HISTORY_ITEMS.map((item) => [item.key, false]))
 })
-
+const stageOptions = [
+  '0期',
+  'Ⅰ期',
+  'Ⅱ期A',
+  'Ⅱ期B',
+  'Ⅲ期A',
+  'Ⅲ期B',
+  'Ⅲ期C',
+  'Ⅳ期'
+]
 const form = reactive(createDefaultForm())
 
 const isEmpty = (value) => value === undefined || value === null || value === ''
+// 原逻辑删掉，换成下面
+const hasKey = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key)
+
+
+const isEmptyValue = (v) => v === undefined || v === null || v === ''
 
 const pick = (source, keys) => {
   for (const key of keys) {
@@ -205,26 +239,28 @@ const normalizeDetail = (raw = {}) => {
   const next = createDefaultForm()
   const set = (key, candidates) => {
     const value = pick(raw, candidates)
-    if (!isEmpty(value)) next[key] = value
+    next[key] = isEmptyValue(value) ? null : value
   }
+
   set('name', ['name'])
+  set('medicalRecordNo', ['medicalRecordNo'])
   set('gender', ['gender'])
   set('birthDate', ['birthDate'])
   set('age', ['age'])
-  set('region', ['region', 'nativePlace'])
+  set('nativePlace', ['region', 'nativePlace'])
   set('occupation', ['occupation', 'job'])
   set('phone', ['phone'])
   set('education', ['education', 'educationLevel'])
   set('heightCm', ['heightCm', 'height'])
   set('weightKg', ['weightKg', 'weight'])
   set('maritalStatus', ['maritalStatus', 'marriage'])
-  set('childrenStatus', ['childrenStatus', 'childHealth'])
+  set('childHealth', ['childHealth', 'childHealth'])
   set('spouseHealth', ['spouseHealth'])
   set('idCard', ['idCard'])
   set('address', ['address', 'homeAddress'])
   set('bloodPressure', ['bloodPressure', 'bp'])
   set('painScore', ['painScore'])
-  set('nutritionStatus', ['nutritionStatus'])
+  set('nutrition', ['nutrition'])
   set('bmi', ['bmi'])
   set('smokingDrinking', ['smokingDrinking', 'smokingHistory'])
   set('allergyHistory', ['allergyHistory'])
@@ -233,30 +269,33 @@ const normalizeDetail = (raw = {}) => {
   set('recentAntibiotic', ['recentAntibiotic'])
   set('admissionDiagnosis', ['admissionDiagnosis'])
   set('admissionCondition', ['admissionCondition'])
-  set('treatmentCourse', ['treatmentCourse', 'treatmentProcess'])
-  set('chemoRegimen', ['chemoRegimen', 'chemoPlan'])
+  set('treatmentProcess', ['treatmentCourse', 'treatmentProcess'])
+  set('chemoPlan', ['chemoPlan', 'chemoRegimen'])
   set('mdtRecord', ['mdtRecord'])
   set('dischargeDiagnosis', ['dischargeDiagnosis'])
   set('pathologyReport', ['pathologyReport'])
   set('dischargeMedication', ['dischargeMedication'])
-  set('tumorStage', ['tumorStage'])
-  set('dietPlan', ['dietPlan', 'rehabDiet'])
-  set('exercisePlan', ['exercisePlan', 'rehabExercise'])
-  set('sleepPlan', ['sleepPlan', 'rehabSleep'])
+  set('tumorStaging', ['tumorStaging'])
+  set('rehabDiet', ['rehabDiet', 'rehabDiet'])
+  set('rehabExercise', ['rehabExercise', 'rehabExercise'])
+  set('rehabSleep', ['rehabSleep', 'rehabSleep'])
   set('reviewItems', ['reviewItems'])
   set('weightTarget', ['weightTarget'])
   next.chemoStatus = normalizeChemoStatus(raw.chemoStatus)
   set('neutrophilTarget', ['neutrophilTarget'])
   set('hbTarget', ['hbTarget'])
   set('pltTarget', ['pltTarget'])
-  set('liverTarget', ['liverTarget'])
-  set('renalTarget', ['renalTarget'])
-  set('electrolyteTarget', ['electrolyteTarget'])
-  set('nutritionFollowup', ['nutritionFollowup', 'followupNutrition'])
-  set('imagingFollowup', ['imagingFollowup', 'followupImaging'])
-  set('tumorMarkers', ['tumorMarkers', 'followupTumorMarkers'])
-  set('adverseReaction', ['adverseReaction', 'followupAdverse'])
-  set('longTermFollowup', ['longTermFollowup', 'followupLongTerm'])
+  set('liverFunctionTarget', ['liverFunctionTarget'])
+  set('kidneyFunctionTarget', ['kidneyFunctionTarget'])
+  set('electrolytesTarget', ['electrolytesTarget'])
+  set('followupDigestive', ['followupDigestive', 'followupNutrition'])
+  set('followupImaging', ['followupImaging', 'followupImaging'])
+  set('followupTumorMarkers', ['followupTumorMarkers', 'followupfollowupTumorMarkers'])
+  set('followupAdverseReactions', ['followupAdverseReactions', 'followupAdverse'])
+  set('followupLongTerm', ['followupLongTerm'])
+  set('followupComplications', ['followupComplications'])
+  set('followupTime', ['followupTime'])
+  set('precautions', ['precautions'])
 
   // 既往史：优先取嵌套 pastHistory，其次取平铺开关位
   const historySource =
@@ -265,13 +304,26 @@ const normalizeDetail = (raw = {}) => {
     next.history[item.key] = Boolean(historySource[item.key])
   })
 
-  if (isEmpty(next.age)) next.age = calcAge(next.birthDate)
-  if (isEmpty(next.bmi)) next.bmi = calcBmi(next.heightCm, next.weightKg)
+  // 年龄：为空则计算
+  if (isEmptyValue(next.age)) next.age = calcAge(next.birthDate)
+  // BMI：为空则计算
+  if (isEmptyValue(next.bmi)) next.bmi = calcBmi(next.heightCm, next.weightKg)
+
   return next
 }
 
-const ageDisplay = computed(() => (!isEmpty(form.age) ? form.age : calcAge(form.birthDate)))
-const bmiDisplay = computed(() => (!isEmpty(form.bmi) ? form.bmi : calcBmi(form.heightCm, form.weightKg)))
+
+const ageDisplay = computed(() => {
+  // 有 age 字段且非空 → 展示；否则计算
+  return hasKey(form, 'age') && !isEmptyValue(form.age)
+    ? form.age
+    : calcAge(form.birthDate)
+})
+const bmiDisplay = computed(() => {
+  return hasKey(form, 'bmi') && !isEmptyValue(form.bmi)
+    ? form.bmi
+    : calcBmi(form.heightCm, form.weightKg)
+})
 
 const subtitleName = computed(() => displayText(rawBase.value.name))
 const insuranceText = computed(() => rawBase.value.insuranceId || '')
@@ -311,17 +363,21 @@ const fetchDetail = async () => {
   loading.value = true
   try {
     const detail = await getPatientDetailById(patientId.value)
-    rawBase.value = detail || {}
-    // 病历样表字段在聚合对象内同层，保存时仍需原始结构，故整体留存
-    rawRecord.value = detail || {}
-    Object.assign(form, normalizeDetail(detail))
+    rawBase.value = {
+      ...(detail || {}),
+      // 接口没有值时，用 query 传过来的名称兜底
+      attendingDoctorName: detail?.attendingDoctorName ?? queryDoctorName.value,
+      matchedCsName: detail?.matchedCsName ?? queryCsName.value,
+      matchedCaregiverName: detail?.matchedCaregiverName ?? queryCaregiverName.value
+    }
+    rawRecord.value = rawBase.value
+    Object.assign(form, normalizeDetail(rawBase.value))
   } catch (err) {
     ElMessage.error(err?.message || '用户详情加载失败')
   } finally {
     loading.value = false
   }
 }
-
 const rules = {
   name: [{ required: true, message: '请输入姓名', trigger: 'blur' }],
   gender: [{ required: true, message: '请选择性别', trigger: 'change' }],
@@ -346,7 +402,7 @@ const cancelEdit = () => {
 const BASE_KEYS = ['name', 'gender', 'age', 'phone', 'idCard', 'region', 'heightCm', 'weightKg']
 
 const saveDetail = async () => {
-  await formRef.value.validate()
+  // await formRef.value.validate()
   const base = {}
   BASE_KEYS.forEach((key) => {
     base[key] = form[key]
@@ -508,10 +564,15 @@ const startRecognize = async () => {
     const fields = result?.result?.fields
     if (fields && typeof fields === 'object') {
       const recognized = normalizeDetail(fields)
-      Object.keys(recognized).forEach((key) => {
-        if (key === 'history') return
-        if (!isEmpty(recognized[key])) form[key] = recognized[key]
-      })
+      if (recognized && typeof recognized === 'object') {
+        Object.keys(recognized).forEach((key) => {
+          if (key === 'history') return
+          // 识别结果不为空，才回填覆盖表单
+          if (!isEmptyValue(recognized[key])) {
+            form[key] = recognized[key]
+          }
+        })
+      }
     }
     ElMessage.success('识别完成，已回填可识别字段，请核对后保存')
     uploadVisible.value = false
@@ -523,6 +584,7 @@ const startRecognize = async () => {
     uploadLoading.value = false
   }
 }
+
 
 onMounted(() => {
   fetchDetail()
@@ -550,7 +612,9 @@ onMounted(() => {
       <section class="role-card-grid">
         <div v-for="card in roleCards" :key="card.key" class="role-card" :class="card.cardClass">
           <div class="role-main">
-            <el-icon class="role-icon"><component :is="card.icon" /></el-icon>
+            <el-icon class="role-icon">
+              <component :is="card.icon" />
+            </el-icon>
             <div class="role-meta">
               <span class="role-label">{{ card.label }}</span>
               <span class="role-name">{{ card.name }}</span>
@@ -562,8 +626,21 @@ onMounted(() => {
 
       <el-tabs v-model="activeTab" :before-leave="beforeTabLeave" class="detail-tabs">
         <el-tab-pane v-for="tab in TABS" :key="tab.key" :label="tab.label" :name="tab.key">
-          <AttachmentPanel v-if="tab.key === 'attachment'" :patient-id="patientId" />
+          <ServicePanel v-if="tab.key === 'service'" :patient-id="patientId" />
+         
+          <AttachmentPanel v-else-if="tab.key === 'attachment'" :patient-id="patientId" />
           <DietAnalysisPanel v-else-if="tab.key === 'diet'" :patient-id="patientId" />
+         
+          <ExercisePanel v-else-if="tab.key === 'exercise'" :patient-id="patientId" />
+          <WeightPanel v-else-if="tab.key === 'weight'" :patient-id="patientId" />
+
+          <BloodPanel v-else-if="tab.key === 'blood'" :patient-id="patientId" />
+        
+          <MedicationPanel v-else-if="tab.key === 'medication'" :patient-id="patientId" />
+          <SleepPanel v-else-if="tab.key === 'sleep'" :patient-id="patientId" />
+         
+          <ReportPanel v-else-if="tab.key === 'report'" :patient-id="patientId" />
+         
           <el-empty v-else-if="tab.key !== 'base'" description="内容待补充" :image-size="90" />
 
           <div v-else class="tab-body">
@@ -581,72 +658,56 @@ onMounted(() => {
             <el-form ref="formRef" :model="form" :rules="rules" label-position="top">
               <!-- 5.1 基本信息 -->
               <section class="info-card">
-                <h2 class="card-title"><el-icon><User /></el-icon>基本信息</h2>
+                <h2 class="card-title"><el-icon>
+                    <User />
+                  </el-icon>基本信息</h2>
                 <el-row :gutter="16">
-                  <el-col v-for="field in BASE_FIELDS" :key="field.key" :xs="12" :sm="12" :md="8" :lg="6">
-    <el-form-item :label="field.label" :prop="['name', 'gender', 'birthDate', 'phone'].includes(field.key) ? field.key : ''">
+                  <el-col v-for="field in BASE_FIELDS" :key="field.key" :span="field.span">
+                    <el-form-item :label="field.label"
+                      :prop="['name', 'gender', 'birthDate', 'phone'].includes(field.key) ? field.key : ''">
                       <template v-if="!editing">
-                        <span v-if="field.key === 'age'">{{ displayText(ageDisplay) }}</span>
-                        <span v-else-if="isEmpty(form[field.key])" class="missing">{{ NOT_PROVIDED }}</span>
-                        <span v-else class="readonly-text">{{ form[field.key] }}</span>
+                        <span v-if="field.key === 'age'">
+                          {{ displayText(ageDisplay) }}
+                        </span>
+                        <span v-else-if="!hasKey(form, field.key)" class="missing">
+                          {{ NOT_PROVIDED }}
+                        </span>
+                        <span class="text-empty" v-else-if="isEmptyValue(form[field.key])">
+                          暂无
+                        </span>
+                        <span v-else class="readonly-text">
+                          {{ form[field.key] }}
+                        </span>
                       </template>
                       <template v-else>
-                        <el-input
-                          v-if="field.type === 'input'"
-                          v-model="form[field.key]"
-                          :readonly="field.readonly"
-                          :placeholder="field.readonly ? '' : `请输入${field.label}`"
-                        />
-                        <el-select
-                          v-else-if="field.type === 'select'"
-                          v-model="form[field.key]"
-                          clearable
-                          class="full-width"
-                          :placeholder="`请选择${field.label}`"
-                        >
+                        <el-input v-if="field.type === 'input'" v-model="form[field.key]" :readonly="field.readonly"
+                          :placeholder="field.readonly ? '' : `请输入${field.label}`" />
+                        <el-select v-else-if="field.type === 'select'" v-model="form[field.key]" clearable
+                          class="full-width" :placeholder="`请选择${field.label}`">
                           <el-option v-for="option in field.options" :key="option" :label="option" :value="option" />
                         </el-select>
-                        <el-date-picker
-                          v-else-if="field.type === 'date'"
-                          v-model="form[field.key]"
-                          type="date"
-                          value-format="YYYY-MM-DD"
-                          class="full-width"
-                          placeholder="请选择出生日期"
-                        />
-                        <el-input-number
-                          v-else-if="field.type === 'number'"
-                          v-model="form[field.key]"
-                          :min="0"
-                          :disabled="field.readonly"
-                          :placeholder="field.readonly ? '由出生日期推算' : ''"
-                          controls-position="right"
-                          class="full-width"
-                        />
-                        <el-input
-                          v-else
-                          v-model="form[field.key]"
-                          type="textarea"
-                          :autosize="{ minRows: 1, maxRows: 3 }"
-                          :placeholder="`请输入${field.label}`"
-                        />
+                        <el-date-picker v-else-if="field.type === 'date'" v-model="form[field.key]" type="date"
+                          value-format="YYYY-MM-DD" class="full-width" placeholder="请选择日期" />
+                        <el-input-number v-else-if="field.type === 'number'" v-model="form[field.key]" :min="0"
+                          :disabled="field.readonly" :placeholder="field.readonly ? '由出生日期推算' : ''"
+                          controls-position="right" class="full-width" />
+                        <el-input v-else v-model="form[field.key]" type="textarea"
+                          :autosize="{ minRows: 1, maxRows: 3 }" :placeholder="`请输入${field.label}`" />
                       </template>
                     </el-form-item>
                   </el-col>
                 </el-row>
               </section>
-
               <!-- 5.2 医疗信息 -->
               <section class="info-card">
-                <h2 class="card-title"><el-icon><FirstAidKit /></el-icon>医疗信息</h2>
+                <h2 class="card-title"><el-icon>
+                    <FirstAidKit />
+                  </el-icon>医疗信息</h2>
                 <h3 class="sub-title">既往病史</h3>
                 <el-row :gutter="12">
                   <el-col v-for="item in HISTORY_ITEMS" :key="item.key" :xs="12" :sm="8" :md="6">
-                    <div
-                      class="history-item"
-                      :class="{ 'is-on': form.history[item.key], 'is-editable': editing }"
-                      @click="editing && (form.history[item.key] = !form.history[item.key])"
-                    >
+                    <div class="history-item" :class="{ 'is-on': form.history[item.key], 'is-editable': editing }"
+                      @click="editing && (form.history[item.key] = !form.history[item.key])">
                       <span class="history-label">{{ item.label }}</span>
                       <span class="history-badge" :class="form.history[item.key] ? 'badge-on' : 'badge-off'">
                         {{ form.history[item.key] ? '是' : '否' }}
@@ -660,27 +721,31 @@ onMounted(() => {
                   <el-col :xs="12" :sm="12" :md="6">
                     <el-form-item label="血压(mmHg)">
                       <el-input v-if="editing" v-model="form.bloodPressure" placeholder="如 138/86" />
-                      <span v-else-if="isEmpty(form.bloodPressure)" class="missing">{{ NOT_PROVIDED }}</span>
+                      <span v-else-if="!hasKey(form, 'bloodPressure')" class="missing">{{ NOT_PROVIDED }}</span>
+                      <span class="text-empty" v-else-if="isEmptyValue(form.bloodPressure)">暂无</span>
                       <span v-else>{{ form.bloodPressure }}</span>
                     </el-form-item>
                   </el-col>
                   <el-col :xs="12" :sm="12" :md="6">
                     <el-form-item label="疼痛分">
-                      <el-input-number v-if="editing" v-model="form.painScore" :min="0" controls-position="right" class="full-width" />
-                      <span v-else-if="isEmpty(form.painScore)" class="missing">{{ NOT_PROVIDED }}</span>
+                      <el-input-number v-if="editing" v-model="form.painScore" :min="0" controls-position="right"
+                        class="full-width" />
+                      <span v-else-if="!hasKey(form, 'painScore')" class="missing">{{ NOT_PROVIDED }}</span>
+                      <span class="text-empty" v-else-if="isEmptyValue(form.painScore)">暂无</span>
                       <span v-else>{{ form.painScore }}</span>
                     </el-form-item>
                   </el-col>
                   <el-col :xs="12" :sm="12" :md="6">
                     <el-form-item label="营养状态">
-                      <el-input v-if="editing" v-model="form.nutritionStatus" placeholder="请输入营养状态" />
-                      <span v-else-if="isEmpty(form.nutritionStatus)" class="missing">{{ NOT_PROVIDED }}</span>
-                      <span v-else>{{ form.nutritionStatus }}</span>
+                      <el-input v-if="editing" v-model="form.nutrition" placeholder="请输入营养状态" />
+                      <span v-else-if="!hasKey(form, 'nutrition')" class="missing">{{ NOT_PROVIDED }}</span>
+                      <span class="text-empty" v-else-if="isEmptyValue(form.nutrition)">暂无</span>
+                      <span v-else>{{ form.nutrition }}</span>
                     </el-form-item>
                   </el-col>
                   <el-col :xs="12" :sm="12" :md="6">
                     <el-form-item label="BMI">
-                      <span v-if="isEmpty(bmiDisplay)" class="missing">{{ NOT_PROVIDED }}</span>
+                      <span v-if="isEmptyValue(bmiDisplay)" class="missing">{{ NOT_PROVIDED }}</span>
                       <span v-else>{{ bmiDisplay }}</span>
                     </el-form-item>
                   </el-col>
@@ -690,36 +755,46 @@ onMounted(() => {
                 <el-row :gutter="16">
                   <el-col :xs="24" :sm="12" :md="6">
                     <el-form-item label="烟酒史">
-                      <el-input v-if="editing" v-model="form.smokingDrinking" type="textarea" :autosize="{ minRows: 2 }" />
-                      <p v-else-if="isEmpty(form.smokingDrinking)" class="missing">{{ NOT_PROVIDED }}</p>
+                      <el-input v-if="editing" v-model="form.smokingDrinking" type="textarea"
+                        :autosize="{ minRows: 2 }" />
+                      <p v-else-if="!hasKey(form, 'smokingDrinking')" class="missing">{{ NOT_PROVIDED }}</p>
+                      <p class="text-empty" v-else-if="isEmptyValue(form.smokingDrinking)">暂无</p>
                       <p v-else class="multiline">{{ form.smokingDrinking }}</p>
                     </el-form-item>
                   </el-col>
                   <el-col :xs="24" :sm="12" :md="6">
                     <el-form-item label="过敏史">
-                      <el-input v-if="editing" v-model="form.allergyHistory" type="textarea" :autosize="{ minRows: 2 }" />
-                      <p v-else-if="isEmpty(form.allergyHistory)" class="missing">{{ NOT_PROVIDED }}</p>
+                      <el-input v-if="editing" v-model="form.allergyHistory" type="textarea"
+                        :autosize="{ minRows: 2 }" />
+                      <p v-else-if="!hasKey(form, 'allergyHistory')" class="missing">{{ NOT_PROVIDED }}</p>
+                      <p class="text-empty" v-else-if="isEmptyValue(form.allergyHistory)">暂无</p>
                       <p v-else class="multiline">{{ form.allergyHistory }}</p>
                     </el-form-item>
                   </el-col>
                   <el-col :xs="24" :sm="12" :md="6">
                     <el-form-item label="长期用药情况">
-                      <el-input v-if="editing" v-model="form.longTermMedication" type="textarea" :autosize="{ minRows: 2 }" />
-                      <p v-else-if="isEmpty(form.longTermMedication)" class="missing">{{ NOT_PROVIDED }}</p>
+                      <el-input v-if="editing" v-model="form.longTermMedication" type="textarea"
+                        :autosize="{ minRows: 2 }" />
+                      <p v-else-if="!hasKey(form, 'longTermMedication')" class="missing">{{ NOT_PROVIDED }}</p>
+                      <p class="text-empty" v-else-if="isEmptyValue(form.longTermMedication)">暂无</p>
                       <p v-else class="multiline">{{ form.longTermMedication }}</p>
                     </el-form-item>
                   </el-col>
                   <el-col :xs="24" :sm="12" :md="6">
                     <el-form-item label="外院用药">
-                      <el-input v-if="editing" v-model="form.externalMedication" type="textarea" :autosize="{ minRows: 2 }" />
-                      <p v-else-if="isEmpty(form.externalMedication)" class="missing">{{ NOT_PROVIDED }}</p>
+                      <el-input v-if="editing" v-model="form.externalMedication" type="textarea"
+                        :autosize="{ minRows: 2 }" />
+                      <p v-else-if="!hasKey(form, 'externalMedication')" class="missing">{{ NOT_PROVIDED }}</p>
+                      <p class="text-empty" v-else-if="isEmptyValue(form.externalMedication)">暂无</p>
                       <p v-else class="multiline">{{ form.externalMedication }}</p>
                     </el-form-item>
                   </el-col>
                   <el-col :span="24">
-                    <el-form-item label="近一周使用抗菌药情况">
-                      <el-input v-if="editing" v-model="form.recentAntibiotic" type="textarea" :autosize="{ minRows: 2 }" />
-                      <p v-else-if="isEmpty(form.recentAntibiotic)" class="missing">{{ NOT_PROVIDED }}</p>
+                    <el-form-item label="近一周使用抗凝药情况">
+                      <el-input v-if="editing" v-model="form.recentAntibiotic" type="textarea"
+                        :autosize="{ minRows: 2 }" />
+                      <p v-else-if="!hasKey(form, 'recentAntibiotic')" class="missing">{{ NOT_PROVIDED }}</p>
+                      <p class="text-empty" v-else-if="isEmptyValue(form.recentAntibiotic)">暂无</p>
                       <p v-else class="multiline">{{ form.recentAntibiotic }}</p>
                     </el-form-item>
                   </el-col>
@@ -728,40 +803,49 @@ onMounted(() => {
 
               <!-- 5.3 入院情况 -->
               <section class="info-card">
-                <h2 class="card-title"><el-icon><Calendar /></el-icon>入院情况</h2>
+                <h2 class="card-title"><el-icon>
+                    <Calendar />
+                  </el-icon>入院情况</h2>
                 <el-row :gutter="16">
                   <el-col :span="24">
                     <el-form-item label="入院诊断">
                       <el-input v-if="editing" v-model="form.admissionDiagnosis" />
-                      <span v-else-if="isEmpty(form.admissionDiagnosis)" class="missing">{{ NOT_PROVIDED }}</span>
+                      <span v-else-if="!hasKey(form, 'admissionDiagnosis')" class="missing">{{ NOT_PROVIDED }}</span>
+                      <span class="text-empty" v-else-if="isEmptyValue(form.admissionDiagnosis)">暂无</span>
                       <span v-else>{{ form.admissionDiagnosis }}</span>
                     </el-form-item>
                   </el-col>
                   <el-col :span="24">
                     <el-form-item label="入院情况">
-                      <el-input v-if="editing" v-model="form.admissionCondition" type="textarea" :autosize="{ minRows: 2 }" />
-                      <p v-else-if="isEmpty(form.admissionCondition)" class="missing">{{ NOT_PROVIDED }}</p>
+                      <el-input v-if="editing" v-model="form.admissionCondition" type="textarea"
+                        :autosize="{ minRows: 2 }" />
+                      <p v-else-if="!hasKey(form, 'admissionCondition')" class="missing">{{ NOT_PROVIDED }}</p>
+                      <p class="text-empty" v-else-if="isEmptyValue(form.admissionCondition)">暂无</p>
                       <p v-else class="multiline">{{ form.admissionCondition }}</p>
                     </el-form-item>
                   </el-col>
                   <el-col :span="24">
                     <el-form-item label="诊疗经过">
-                      <el-input v-if="editing" v-model="form.treatmentCourse" type="textarea" :autosize="{ minRows: 2 }" />
-                      <p v-else-if="isEmpty(form.treatmentCourse)" class="missing">{{ NOT_PROVIDED }}</p>
-                      <p v-else class="multiline">{{ form.treatmentCourse }}</p>
+                      <el-input v-if="editing" v-model="form.treatmentProcess" type="textarea"
+                        :autosize="{ minRows: 2 }" />
+                      <p v-else-if="!hasKey(form, 'treatmentProcess')" class="missing">{{ NOT_PROVIDED }}</p>
+                      <p class="text-empty" v-else-if="isEmptyValue(form.treatmentProcess)">暂无</p>
+                      <p v-else class="multiline">{{ form.treatmentProcess }}</p>
                     </el-form-item>
                   </el-col>
                   <el-col :xs="24" :md="12">
                     <el-form-item label="化疗方案">
-                      <el-input v-if="editing" v-model="form.chemoRegimen" type="textarea" :autosize="{ minRows: 2 }" />
-                      <p v-else-if="isEmpty(form.chemoRegimen)" class="missing">{{ NOT_PROVIDED }}</p>
-                      <p v-else class="multiline">{{ form.chemoRegimen }}</p>
+                      <el-input v-if="editing" v-model="form.chemoPlan" type="textarea" :autosize="{ minRows: 2 }" />
+                      <p v-else-if="!hasKey(form, 'chemoPlan')" class="missing">{{ NOT_PROVIDED }}</p>
+                      <p class="text-empty" v-else-if="isEmptyValue(form.chemoPlan)">暂无</p>
+                      <p v-else class="multiline">{{ form.chemoPlan }}</p>
                     </el-form-item>
                   </el-col>
                   <el-col :xs="24" :md="12">
                     <el-form-item label="多学科会诊记录">
                       <el-input v-if="editing" v-model="form.mdtRecord" type="textarea" :autosize="{ minRows: 2 }" />
-                      <p v-else-if="isEmpty(form.mdtRecord)" class="missing">{{ NOT_PROVIDED }}</p>
+                      <p v-else-if="!hasKey(form, 'mdtRecord')" class="missing">{{ NOT_PROVIDED }}</p>
+                      <p class="text-empty" v-else-if="isEmptyValue(form.mdtRecord)">暂无</p>
                       <p v-else class="multiline">{{ form.mdtRecord }}</p>
                     </el-form-item>
                   </el-col>
@@ -770,26 +854,33 @@ onMounted(() => {
 
               <!-- 5.4 出院情况 -->
               <section class="info-card">
-                <h2 class="card-title"><el-icon><Document /></el-icon>出院情况</h2>
+                <h2 class="card-title"><el-icon>
+                    <Document />
+                  </el-icon>出院情况</h2>
                 <el-row :gutter="16">
                   <el-col :span="24">
                     <el-form-item label="出院诊断">
                       <el-input v-if="editing" v-model="form.dischargeDiagnosis" />
-                      <span v-else-if="isEmpty(form.dischargeDiagnosis)" class="missing">{{ NOT_PROVIDED }}</span>
+                      <span v-else-if="!hasKey(form, 'dischargeDiagnosis')" class="missing">{{ NOT_PROVIDED }}</span>
+                      <span class="text-empty" v-else-if="isEmptyValue(form.dischargeDiagnosis)">暂无</span>
                       <span v-else>{{ form.dischargeDiagnosis }}</span>
                     </el-form-item>
                   </el-col>
                   <el-col :xs="24" :md="12">
                     <el-form-item label="病理报告">
-                      <el-input v-if="editing" v-model="form.pathologyReport" type="textarea" :autosize="{ minRows: 3 }" />
-                      <p v-else-if="isEmpty(form.pathologyReport)" class="missing">{{ NOT_PROVIDED }}</p>
+                      <el-input v-if="editing" v-model="form.pathologyReport" type="textarea"
+                        :autosize="{ minRows: 3 }" />
+                      <p v-else-if="!hasKey(form, 'pathologyReport')" class="missing">{{ NOT_PROVIDED }}</p>
+                      <p class="text-empty" v-else-if="isEmptyValue(form.pathologyReport)">暂无</p>
                       <p v-else class="multiline">{{ form.pathologyReport }}</p>
                     </el-form-item>
                   </el-col>
                   <el-col :xs="24" :md="12">
                     <el-form-item label="出院带药">
-                      <el-input v-if="editing" v-model="form.dischargeMedication" type="textarea" :autosize="{ minRows: 3 }" />
-                      <p v-else-if="isEmpty(form.dischargeMedication)" class="missing">{{ NOT_PROVIDED }}</p>
+                      <el-input v-if="editing" v-model="form.dischargeMedication" type="textarea"
+                        :autosize="{ minRows: 3 }" />
+                      <p v-else-if="!hasKey(form, 'dischargeMedication')" class="missing">{{ NOT_PROVIDED }}</p>
+                      <p class="text-empty" v-else-if="isEmptyValue(form.dischargeMedication)">暂无</p>
                       <p v-else class="multiline">{{ form.dischargeMedication }}</p>
                     </el-form-item>
                   </el-col>
@@ -798,52 +889,55 @@ onMounted(() => {
 
               <!-- 5.5 康复管理方案 -->
               <section class="info-card">
-                <h2 class="card-title"><el-icon><Tickets /></el-icon>康复管理方案（各类针对性处方）</h2>
+                <h2 class="card-title"><el-icon>
+                    <Tickets />
+                  </el-icon>康复管理方案（各类针对性处方）</h2>
                 <el-row :gutter="16">
                   <el-col :xs="24" :md="8">
                     <el-form-item label="肿瘤分期">
-                      <el-select
-                        v-if="editing"
-                        v-model="form.tumorStage"
-                        filterable
-                        allow-create
-                        clearable
-                        class="full-width"
-                        placeholder="请选择肿瘤分期"
-                      >
-                        <el-option :label="form.tumorStage" :value="form.tumorStage" v-if="form.tumorStage" />
+                      <el-select v-if="editing" v-model="form.tumorStaging" filterable allow-create clearable
+                        class="full-width" placeholder="请选择肿瘤分期">
+                        <el-option v-for="item in stageOptions" :key="item" :label="item" :value="item" />
+                        <!-- 保留这条：当输入了不在列表里的值时，也能正常显示 -->
+                        <el-option v-if="form.tumorStaging && !stageOptions.includes(form.tumorStaging)"
+                          :label="form.tumorStaging" :value="form.tumorStaging" />
                       </el-select>
-                      <span v-else-if="isEmpty(form.tumorStage)" class="missing">{{ NOT_PROVIDED }}</span>
-                      <span v-else>{{ form.tumorStage }}</span>
+                      <span v-else-if="!hasKey(form, 'tumorStaging')" class="missing">{{ NOT_PROVIDED }}</span>
+                      <span class="text-empty" v-else-if="isEmptyValue(form.tumorStaging)">暂无</span>
+                      <span v-else>{{ form.tumorStaging }}</span>
                     </el-form-item>
                   </el-col>
                 </el-row>
                 <el-row :gutter="16">
                   <el-col :xs="24" :md="8">
                     <el-form-item label="饮食处方">
-                      <el-input v-if="editing" v-model="form.dietPlan" type="textarea" :autosize="{ minRows: 3 }" />
-                      <p v-else-if="isEmpty(form.dietPlan)" class="missing">{{ NOT_PROVIDED }}</p>
-                      <p v-else class="multiline">{{ form.dietPlan }}</p>
+                      <el-input v-if="editing" v-model="form.rehabDiet" type="textarea" :autosize="{ minRows: 3 }" />
+                      <p v-else-if="!hasKey(form, 'rehabDiet')" class="missing">{{ NOT_PROVIDED }}</p>
+                      <p class="text-empty" v-else-if="isEmptyValue(form.rehabDiet)">暂无</p>
+                      <p v-else class="multiline">{{ form.rehabDiet }}</p>
                     </el-form-item>
                   </el-col>
                   <el-col :xs="24" :md="8">
                     <el-form-item label="运动处方">
-                      <el-input v-if="editing" v-model="form.exercisePlan" type="textarea" :autosize="{ minRows: 3 }" />
-                      <p v-else-if="isEmpty(form.exercisePlan)" class="missing">{{ NOT_PROVIDED }}</p>
-                      <p v-else class="multiline">{{ form.exercisePlan }}</p>
+                      <el-input v-if="editing" v-model="form.rehabExercise" type="textarea" :autosize="{ minRows: 3 }" />
+                      <p v-else-if="!hasKey(form, 'rehabExercise')" class="missing">{{ NOT_PROVIDED }}</p>
+                      <p class="text-empty" v-else-if="isEmptyValue(form.rehabExercise)">暂无</p>
+                      <p v-else class="multiline">{{ form.rehabExercise }}</p>
                     </el-form-item>
                   </el-col>
                   <el-col :xs="24" :md="8">
                     <el-form-item label="睡眠处方">
-                      <el-input v-if="editing" v-model="form.sleepPlan" type="textarea" :autosize="{ minRows: 3 }" />
-                      <p v-else-if="isEmpty(form.sleepPlan)" class="missing">{{ NOT_PROVIDED }}</p>
-                      <p v-else class="multiline">{{ form.sleepPlan }}</p>
+                      <el-input v-if="editing" v-model="form.rehabSleep" type="textarea" :autosize="{ minRows: 3 }" />
+                      <p v-else-if="!hasKey(form, 'rehabSleep')" class="missing">{{ NOT_PROVIDED }}</p>
+                      <p class="text-empty" v-else-if="isEmptyValue(form.rehabSleep)">暂无</p>
+                      <p v-else class="multiline">{{ form.rehabSleep }}</p>
                     </el-form-item>
                   </el-col>
                   <el-col :span="24">
                     <el-form-item label="复查指标">
                       <el-input v-if="editing" v-model="form.reviewItems" type="textarea" :autosize="{ minRows: 2 }" />
-                      <p v-else-if="isEmpty(form.reviewItems)" class="missing">{{ NOT_PROVIDED }}</p>
+                      <p v-else-if="!hasKey(form, 'reviewItems')" class="missing">{{ NOT_PROVIDED }}</p>
+                      <p class="text-empty" v-else-if="isEmptyValue(form.reviewItems)">暂无</p>
                       <p v-else class="multiline">{{ form.reviewItems }}</p>
                     </el-form-item>
                   </el-col>
@@ -852,21 +946,27 @@ onMounted(() => {
 
               <!-- 5.6 康复监测数据及恢复目标 -->
               <section class="info-card">
-                <h2 class="card-title"><el-icon><DataAnalysis /></el-icon>康复管理监测数据以及恢复目标</h2>
+                <h2 class="card-title"><el-icon>
+                    <DataAnalysis />
+                  </el-icon>康复管理监测数据以及恢复目标</h2>
                 <el-row :gutter="16" class="target-head">
                   <el-col :xs="24" :md="12">
                     <el-form-item label="体重目标">
                       <el-input v-if="editing" v-model="form.weightTarget" />
-                      <span v-else-if="isEmpty(form.weightTarget)" class="missing">{{ NOT_PROVIDED }}</span>
+                      <span v-else-if="!hasKey(form, 'weightTarget')" class="missing">{{ NOT_PROVIDED }}</span>
+                      <span class="text-empty" v-else-if="isEmptyValue(form.weightTarget)">暂无</span>
                       <span v-else>{{ form.weightTarget }}</span>
                     </el-form-item>
                   </el-col>
                   <el-col :xs="24" :md="12">
                     <el-form-item label="化疗状态">
                       <el-segmented v-if="editing" v-model="form.chemoStatus" :options="CHEMO_OPTIONS" />
-                      <el-tag v-else-if="form.chemoStatus === '有化疗'" type="primary" effect="dark" size="small">有化疗</el-tag>
+                      <el-tag v-else-if="form.chemoStatus === '有化疗'" type="primary" effect="dark"
+                        size="small">有化疗</el-tag>
                       <el-tag v-else-if="form.chemoStatus === '无化疗'" size="small">无化疗</el-tag>
-                      <span v-else class="missing">{{ NOT_PROVIDED }}</span>
+                      <span v-else-if="!hasKey(form, 'chemoStatus')" class="missing">{{ NOT_PROVIDED }}</span>
+                      <span class="text-empty" v-else-if="isEmptyValue(form.chemoStatus)">暂无</span>
+                      <span v-else>{{ form.chemoStatus }}</span>
                     </el-form-item>
                   </el-col>
                 </el-row>
@@ -878,20 +978,22 @@ onMounted(() => {
                   ]" :key="target.key" :xs="24" :md="8">
                     <el-form-item :label="`血常规目标 · ${target.label}`">
                       <el-input v-if="editing" v-model="form[target.key]" type="textarea" :autosize="{ minRows: 2 }" />
-                      <p v-else-if="isEmpty(form[target.key])" class="missing">{{ NOT_PROVIDED }}</p>
+                      <p v-else-if="!hasKey(form, target.key)" class="missing">{{ NOT_PROVIDED }}</p>
+                      <p class="text-empty" v-else-if="isEmptyValue(form[target.key])">暂无</p>
                       <p v-else class="multiline">{{ form[target.key] }}</p>
                     </el-form-item>
                   </el-col>
                 </el-row>
                 <el-row :gutter="16">
                   <el-col v-for="target in [
-                    { key: 'liverTarget', label: '肝功能' },
-                    { key: 'renalTarget', label: '肾功能' },
-                    { key: 'electrolyteTarget', label: '电解质' }
+                    { key: 'liverFunctionTarget', label: '肝功能' },
+                    { key: 'kidneyFunctionTarget', label: '肾功能' },
+                    { key: 'electrolytesTarget', label: '电解质' }
                   ]" :key="target.key" :xs="24" :md="8">
                     <el-form-item :label="`其他指标目标 · ${target.label}`">
                       <el-input v-if="editing" v-model="form[target.key]" type="textarea" :autosize="{ minRows: 2 }" />
-                      <p v-else-if="isEmpty(form[target.key])" class="missing">{{ NOT_PROVIDED }}</p>
+                      <p v-else-if="!hasKey(form, target.key)" class="missing">{{ NOT_PROVIDED }}</p>
+                      <p class="text-empty" v-else-if="isEmptyValue(form[target.key])">暂无</p>
                       <p v-else class="multiline">{{ form[target.key] }}</p>
                     </el-form-item>
                   </el-col>
@@ -906,22 +1008,28 @@ onMounted(() => {
 
               <!-- 5.7 随访记录汇总（只读） -->
               <section class="info-card">
-                <h2 class="card-title"><el-icon><ChatLineSquare /></el-icon>随访记录（查看各项指标汇总）</h2>
+                <h2 class="card-title"><el-icon>
+                    <ChatLineSquare />
+                  </el-icon>随访记录（查看各项指标汇总）</h2>
                 <el-row :gutter="16">
                   <el-col v-for="item in [
-                    { key: 'nutritionFollowup', label: '消化道与营养评估' },
-                    { key: 'imagingFollowup', label: '影像学检查' },
-                    { key: 'tumorMarkers', label: '肿瘤标志物' },
-                    { key: 'adverseReaction', label: '不良反应记录' },
-                    { key: 'longTermFollowup', label: '长期随访' }
-                  ]" :key="item.key" :xs="24" :md="item.key === 'longTermFollowup' ? 24 : 12">
+                    { key: 'followupDigestive', label: '消化道与营养评估' },
+                    { key: 'followupImaging', label: '影像学检查' },
+                    { key: 'followupTumorMarkers', label: '肿瘤标志物' },
+                    { key: 'followupAdverseReactions', label: '不良反应记录' },
+                    { key: 'followupComplications', label: '并发症' },
+                    { key: 'followupLongTerm', label: '长期随访' }
+                  ]" :key="item.key" :xs="24" :md="12">
                     <el-form-item :label="item.label">
-                      <p v-if="isEmpty(form[item.key])" class="missing">{{ NOT_PROVIDED }}</p>
+                      <el-input v-if="editing" v-model="form[item.key]" type="textarea" :autosize="{ minRows: 2 }" />
+                      <p v-else-if="!hasKey(form, item.key)" class="missing">{{ NOT_PROVIDED }}</p>
+                      <p class="text-empty" v-else-if="isEmptyValue(form[item.key])">暂无</p>
                       <p v-else class="multiline">{{ form[item.key] }}</p>
                     </el-form-item>
                   </el-col>
                 </el-row>
               </section>
+
             </el-form>
           </div>
         </el-tab-pane>
@@ -931,24 +1039,15 @@ onMounted(() => {
     <!-- 上传附件并识别弹窗 -->
     <el-dialog v-model="uploadVisible" title="上传附件并识别" width="520px" :close-on-click-modal="false" append-to-body>
       <p class="upload-subtitle">上传用户档案、病历或表格，系统将自动识别并填充基本信息字段。</p>
-      <div
-        class="upload-dragger"
-        :class="{ 'is-dragover': dragOver }"
-        @click="uploadInput?.click()"
-        @dragover.prevent="dragOver = true"
-        @dragleave.prevent="dragOver = false"
-        @drop.prevent="onDrop"
-      >
-        <el-icon class="upload-icon"><UploadFilled /></el-icon>
+      <div class="upload-dragger" :class="{ 'is-dragover': dragOver }" @click="uploadInput?.click()"
+        @dragover.prevent="dragOver = true" @dragleave.prevent="dragOver = false" @drop.prevent="onDrop">
+        <el-icon class="upload-icon">
+          <UploadFilled />
+        </el-icon>
         <p class="upload-text">点击选择文件，或拖拽至此处</p>
         <p class="upload-hint">支持 PDF、JPG、PNG、DOCX，最大 20MB</p>
-        <input
-          ref="uploadInput"
-          type="file"
-          accept=".pdf,.jpg,.jpeg,.png,.docx"
-          class="hidden-input"
-          @change="onInputChange"
-        >
+        <input ref="uploadInput" type="file" accept=".pdf,.jpg,.jpeg,.png,.docx" class="hidden-input"
+          @change="onInputChange">
       </div>
       <div v-if="fileList.length" class="file-list">
         <div v-for="file in fileList" :key="file.name" class="file-item">
@@ -969,19 +1068,10 @@ onMounted(() => {
     <el-dialog v-model="assignVisible" :title="assignTitle" width="440px" :close-on-click-modal="false" append-to-body>
       <el-form label-position="top">
         <el-form-item :label="assignType === 'CS' ? '服务客服' : '服务陪诊师'" required>
-          <el-select
-            v-model="assignForm.staffId"
-            class="full-width"
-            filterable
-            :loading="assignLoading"
-            :placeholder="assignType === 'CS' ? '请选择客服人员' : '请选择陪诊师'"
-          >
-            <el-option
-              v-for="item in assignOptions"
-              :key="String(item.id)"
-              :label="item.name || item.username || `人员 ${item.id}`"
-              :value="String(item.id)"
-            />
+          <el-select v-model="assignForm.staffId" class="full-width" filterable :loading="assignLoading"
+            :placeholder="assignType === 'CS' ? '请选择客服人员' : '请选择陪诊师'">
+            <el-option v-for="item in assignOptions" :key="String(item.id)"
+              :label="item.name || item.username || `人员 ${item.id}`" :value="String(item.id)" />
             <template #empty><span class="missing">暂无可选人员</span></template>
           </el-select>
         </el-form-item>
@@ -993,12 +1083,8 @@ onMounted(() => {
     </el-dialog>
 
     <!-- 主治医生修改：复用用户编辑弹窗链路 -->
-    <CustomerFormDialog
-      :visible="formDialogVisible"
-      :record="rawBase"
-      @close="formDialogVisible = false"
-      @saved="onFormSaved"
-    />
+    <CustomerFormDialog :visible="formDialogVisible" :record="rawBase" @close="formDialogVisible = false"
+      @saved="onFormSaved" />
   </div>
 </template>
 
@@ -1008,7 +1094,13 @@ onMounted(() => {
   flex-direction: column;
   gap: 14px;
 }
-
+:deep(.el-form-item__content) {
+    background-color: #f8faff;
+    min-height: 30px;
+    padding: 0 10px;
+    border: 1px solid #e5e7eb;
+    border-radius: 5px;
+}
 .detail-header {
   display: flex;
   align-items: center;
@@ -1131,8 +1223,9 @@ onMounted(() => {
 .info-card {
   background: #fff;
   border: 1px solid #e5e7eb;
-  border-radius: 12px;
-  padding: 16px 18px 4px;
+  border-radius: 10px;
+  padding: 20px;
+  margin-bottom: 20px;
 }
 
 .card-title {
@@ -1154,6 +1247,21 @@ onMounted(() => {
   font-size: 13px;
   font-weight: 600;
   color: #4b5563;
+  position: relative;
+  padding-left: 12px;
+}
+
+:deep(.sub-title::before) {
+  content: '';
+  display: block;
+  width: 3px;
+  height: 15px;
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  /* 垂直居中 */
+  background: #155dfc;
 }
 
 .full-width {
@@ -1328,6 +1436,12 @@ onMounted(() => {
 .file-size {
   font-size: 12px;
   color: #9ca3af;
+}
+
+.text-empty {
+  font-size: 12px;
+  color: #9ca3af;
+  color: red
 }
 
 @media (max-width: 900px) {

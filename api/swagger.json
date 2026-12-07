@@ -61,7 +61,7 @@
     },
     {
       "name": "doctor",
-      "description": "医生：驻点录入/管理/团队/手机号登录 + 医生端本人患者/临床档案/只读群聊"
+      "description": "医生：驻点录入/管理/团队/手机号登录 + 医生端本人患者/临床档案/后台入群协作"
     },
     {
       "name": "exam",
@@ -189,6 +189,10 @@
         "code": {
           "type": "string",
           "description": "短信验证码"
+        },
+        "bindToken": {
+          "type": "string",
+          "description": "可选：wx-login 返回的微信手机号绑定凭证，30 分钟有效"
         }
       }
     },
@@ -260,7 +264,7 @@
         },
         "bindToken": {
           "type": "string",
-          "description": "微信新用户注册绑定令牌（wx-login 返回；短信自助注册可不带）"
+          "description": "旧注册字段，不再使用：自助注册已关闭"
         }
       }
     },
@@ -340,11 +344,6 @@
     },
     "AuthResponse": {
       "type": "object",
-      "required": [
-        "token",
-        "refreshToken",
-        "user"
-      ],
       "properties": {
         "token": {
           "type": "string",
@@ -366,10 +365,16 @@
           "description": "可选角色"
         },
         "needRegister": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "兼容字段，始终 false"
+        },
+        "needBindPhone": {
+          "type": "boolean",
+          "description": "微信未绑定时需验证手机号关联后台已有账号"
         },
         "bindToken": {
-          "type": "string"
+          "type": "string",
+          "description": "微信手机号绑定凭证，在 sms-login 带回"
         }
       }
     },
@@ -772,7 +777,16 @@
         },
         "insuranceId": {
           "type": "string",
-          "description": "保险ID"
+          "description": "保险 ID，建档可传字符串（最多 32 字符）",
+          "maxLength": 32
+        },
+        "hospitalNo": {
+          "type": "string",
+          "description": "住院号/就诊号（HIS）"
+        },
+        "hospitalName": {
+          "type": "string",
+          "description": "医院名称（getById/患者档案返回，列表用 PatientView.hospitalName）"
         },
         "username": {
           "type": "string"
@@ -810,6 +824,21 @@
           "type": "string",
           "format": "date"
         },
+        "recheckTime": {
+          "type": "string",
+          "description": "PC 建档/编辑可填写复查时间文本，例如 2026-12-08 上午；暂无安排传无，编辑省略则保留",
+          "maxLength": 128
+        },
+        "precautions": {
+          "type": "string",
+          "description": "可选服务注意事项，编辑传空字符串清除",
+          "maxLength": 1024
+        },
+        "recheckReminded": {
+          "type": "boolean",
+          "description": "当前复查安排是否已提醒",
+          "readOnly": true
+        },
         "diseaseIntro": {
           "type": "string"
         },
@@ -836,9 +865,9 @@
         "healthStatus": {
           "type": "string",
           "enum": [
-            "良好",
-            "关注",
-            "警告"
+            "NORMAL",
+            "ATTENTION",
+            "ABNORMAL"
           ]
         },
         "communicateStatus": {
@@ -873,6 +902,10 @@
         "updateTime": {
           "type": "string",
           "format": "date-time"
+        },
+        "healthSnapshot": {
+          "$ref": "#/definitions/PatientHealthSnapshot",
+          "description": "列表/导出的计算快照；普通实体接口不保证返回"
         }
       }
     },
@@ -972,6 +1005,10 @@
         "bloodTransfusion": {
           "type": "integer"
         },
+        "surgeryHistoryDetail": {
+          "type": "string",
+          "description": "既往手术史（自由文本）"
+        },
         "poisoningHistory": {
           "type": "integer"
         },
@@ -1008,6 +1045,10 @@
         "allergyHistory": {
           "type": "string"
         },
+        "medicalHistory": {
+          "type": "string",
+          "description": "既往病史（自由文本）"
+        },
         "admissionDiagnosis": {
           "type": "string"
         },
@@ -1028,6 +1069,23 @@
         },
         "pathologyReport": {
           "type": "string"
+        },
+        "medicalRecordNo": {
+          "type": "string",
+          "description": "病案号"
+        },
+        "dischargeStatus": {
+          "type": "string",
+          "description": "出院情况"
+        },
+        "dischargeDate": {
+          "type": "string",
+          "format": "date",
+          "description": "出院时间"
+        },
+        "dischargeSummaryFile": {
+          "type": "string",
+          "description": "上传返回的出院小结文件 URL"
         },
         "dischargeMedication": {
           "type": "string"
@@ -1246,6 +1304,10 @@
           "$ref": "#/definitions/MeEscort",
           "description": "陪诊摘要"
         },
+        "dietSixMealsAvailable": {
+          "type": "boolean",
+          "description": "是否有启用的饮食六餐，用于首页入口"
+        },
         "consentPending": {
           "$ref": "#/definitions/InformedConsentItem",
           "description": "最新一条未确认告知书（无则 null）"
@@ -1291,12 +1353,16 @@
           "$ref": "#/definitions/WeightMonitor",
           "description": "最新体重（无有效记录为 null）"
         },
+        "nutrition": {
+          "$ref": "#/definitions/NutritionToday",
+          "description": "今日饮食累计（无记录时各值为 0）"
+        },
         "medicationToday": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/MedicationTodayItem"
           },
-          "description": "今日用药（仅 name/status）"
+          "description": "今日用药（含次数与推导的提醒时间）"
         }
       }
     },
@@ -1350,9 +1416,24 @@
     "MedicationTodayItem": {
       "type": "object",
       "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
         "name": {
           "type": "string",
           "description": "药名"
+        },
+        "timesPerDay": {
+          "type": "integer",
+          "description": "每日次数 1-3"
+        },
+        "remindTimes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "提醒时间 HH:mm（1次12:00；2次08:00/20:00；3次08:00/12:00/20:00）"
         },
         "status": {
           "type": "string",
@@ -1361,6 +1442,32 @@
             "PENDING",
             "TAKEN"
           ]
+        }
+      }
+    },
+    "NutritionToday": {
+      "type": "object",
+      "properties": {
+        "todayCalories": {
+          "type": "number",
+          "description": "今日 NUTRITION 记录累计热量 kcal"
+        },
+        "todayProtein": {
+          "type": "number",
+          "description": "今日累计蛋白质 g"
+        },
+        "todayFat": {
+          "type": "number",
+          "description": "今日累计脂肪 g"
+        },
+        "todayCarb": {
+          "type": "number",
+          "description": "今日累计碳水 g"
+        },
+        "recordCount": {
+          "type": "integer",
+          "format": "int64",
+          "description": "今日营养记录条数"
         }
       }
     },
@@ -1374,6 +1481,10 @@
         "activeBooking": {
           "$ref": "#/definitions/ActiveBooking",
           "description": "当前有效预约（WAIT_ACCEPT/CONFIRMED/IN_SERVICE，无则 null）"
+        },
+        "dedicatedCaregiverId": {
+          "type": "integer",
+          "format": "int64"
         }
       }
     },
@@ -1574,7 +1685,19 @@
         },
         "metricsJson": {
           "type": "string",
-          "description": "指标 JSON"
+          "description": "指标 JSON（字符串或对象均可；也可直接传顶层指标字段）"
+        },
+        "systolic": {
+          "type": "number",
+          "description": "BLOOD_PRESSURE 收缩压（与 metricsJson 二选一）"
+        },
+        "diastolic": {
+          "type": "number",
+          "description": "BLOOD_PRESSURE 舒张压（与 metricsJson 二选一）"
+        },
+        "mmolL": {
+          "type": "number",
+          "description": "BLOOD_GLUCOSE 血糖 mmol/L（与 metricsJson 二选一）"
         },
         "attachmentsJson": {
           "type": "string",
@@ -1837,6 +1960,36 @@
         }
       }
     },
+    "PsqiSuggestion": {
+      "type": "object",
+      "required": [
+        "icon",
+        "title",
+        "subtitle",
+        "content"
+      ],
+      "properties": {
+        "icon": {
+          "type": "string",
+          "description": "clock/wind/moon/alert-circle",
+          "enum": [
+            "clock",
+            "wind",
+            "moon",
+            "alert-circle"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "subtitle": {
+          "type": "string"
+        },
+        "content": {
+          "type": "string"
+        }
+      }
+    },
     "PsqiLatest": {
       "type": "object",
       "properties": {
@@ -1865,6 +2018,13 @@
             "$ref": "#/definitions/PsqiDimension"
           },
           "description": "最需关注维度：score>0 按得分降序取前 2（第 2 名并列一并返回；全 0 为空）"
+        },
+        "suggestions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PsqiSuggestion"
+          },
+          "description": "已保存的三条建议；未生成时为空数组"
         },
         "assessedAt": {
           "type": "string",
@@ -1985,6 +2145,13 @@
             "type": "string"
           },
           "description": "valid=true 时返回：关注维度名称"
+        },
+        "suggestions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PsqiSuggestion"
+          },
+          "description": "valid=true 时返回；生成成功为三条，未生成时为空数组"
         },
         "topConcernDimensions": {
           "type": "array",
@@ -2457,6 +2624,13 @@
           "type": "integer",
           "description": "每日次数 1-3"
         },
+        "remindTimes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "提醒时间 HH:mm（1次12:00；2次08:00/20:00；3次08:00/12:00/20:00）"
+        },
         "status": {
           "type": "string",
           "description": "PENDING/TAKEN",
@@ -2653,11 +2827,19 @@
         "name": {
           "type": "string"
         },
+        "label": {
+          "type": "string",
+          "description": "报告中文名（旧记录等于 name）"
+        },
         "value": {
           "type": "string"
         },
         "unit": {
           "type": "string"
+        },
+        "qualifier": {
+          "type": "string",
+          "description": "LT/GT/null"
         },
         "referenceRange": {
           "type": "string"
@@ -2984,11 +3166,35 @@
         },
         "extraJson": {
           "type": "string",
-          "description": "扩展 JSON"
+          "description": "扩展 JSON 对象，服务端写入校验后的 mentionDoctorIds"
+        },
+        "mentionDoctorIds": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "description": "艾特的同群启用医生库 dict_doctor.id（最多50，重复去重）"
         },
         "clientSeq": {
           "type": "string",
           "description": "幂等序号（≤64）"
+        }
+      }
+    },
+    "GroupDoctorsRequest": {
+      "type": "object",
+      "required": [
+        "doctorIds"
+      ],
+      "properties": {
+        "doctorIds": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "description": "完整医生库 dict_doctor.id 名单（最多50）；空数组移除全部"
         }
       }
     },
@@ -3339,6 +3545,36 @@
           "type": "integer",
           "format": "int64",
           "description": "未读数"
+        },
+        "patientId": {
+          "type": "integer",
+          "format": "int64",
+          "description": "会话对应患者ID"
+        },
+        "communicateStatus": {
+          "type": "string",
+          "description": "患者沟通状态 PENDING/FOLLOWED/FOLLOW_UP/PURCHASED"
+        },
+        "hospitalId": {
+          "type": "integer",
+          "format": "int64",
+          "description": "就诊医院ID"
+        },
+        "hospitalName": {
+          "type": "string",
+          "description": "就诊医院名称"
+        },
+        "hospitalNo": {
+          "type": "string",
+          "description": "住院号/就诊号"
+        },
+        "gender": {
+          "type": "string",
+          "description": "会话对应患者性别（患者自己的会话=本人）"
+        },
+        "age": {
+          "type": "integer",
+          "description": "会话对应患者年龄"
         }
       }
     },
@@ -3773,6 +4009,11 @@
           "type": "integer",
           "format": "int64"
         },
+        "conversationId": {
+          "type": "integer",
+          "format": "int64",
+          "description": "健康管理群会话ID（无群时为 null）"
+        },
         "name": {
           "type": "string"
         },
@@ -3871,6 +4112,11 @@
           "type": "integer",
           "format": "int64",
           "description": "待回复会话数：会话最后一条消息来自患者且当前客服未读"
+        },
+        "unreadMessages": {
+          "type": "integer",
+          "format": "int64",
+          "description": "未读消息条数：范围内会话中未被当前客服读取的消息数（与 unread-summary.userUnreadMessages 同口径）"
         }
       }
     },
@@ -4246,6 +4492,11 @@
         "mainDiagnosis": {
           "type": "string",
           "description": "入院诊断优先，缺失回退病症介绍"
+        },
+        "doctorNoteUnread": {
+          "type": "integer",
+          "format": "int64",
+          "description": "当前医生未读留言数"
         }
       }
     },
@@ -4301,6 +4552,10 @@
         "phone": {
           "type": "string"
         },
+        "hospitalNo": {
+          "type": "string",
+          "description": "住院号/就诊号"
+        },
         "region": {
           "type": "string"
         },
@@ -4353,6 +4608,14 @@
         },
         "mainDiagnosis": {
           "type": "string"
+        },
+        "medicalHistory": {
+          "type": "string",
+          "description": "既往病史（自由文本）"
+        },
+        "surgeryHistory": {
+          "type": "string",
+          "description": "既往手术史（自由文本）"
         },
         "medicalRecord": {
           "$ref": "#/definitions/PatientMedicalRecord",
@@ -4583,7 +4846,7 @@
           "items": {
             "$ref": "#/definitions/Message"
           },
-          "description": "消息（只读）"
+          "description": "消息（群成员医生可发言）"
         }
       }
     },
@@ -4704,12 +4967,14 @@
         },
         "source": {
           "type": "string",
-          "description": "PATIENT/ADMIN"
+          "enum": [
+            "PATIENT",
+            "ADMIN"
+          ]
         },
         "operatorId": {
           "type": "integer",
-          "format": "int64",
-          "description": "管理员协助操作人"
+          "format": "int64"
         },
         "cancelTime": {
           "type": "string",
@@ -4726,20 +4991,59 @@
         "updateTime": {
           "type": "string",
           "format": "date-time"
+        },
+        "serviceType": {
+          "type": "string",
+          "description": "院内陪诊 / 复诊陪诊 / 检查陪同 / 取药陪同 / 上门协助健康管理",
+          "enum": [
+            "HOSPITAL_ESCORT",
+            "FOLLOW_UP_ESCORT",
+            "EXAM_ESCORT",
+            "MEDICATION_PICKUP",
+            "HOME_ASSIST"
+          ]
+        },
+        "startTime": {
+          "type": "string",
+          "description": "开始时间，如 09:00。与 endTime 成对填写"
+        },
+        "endTime": {
+          "type": "string",
+          "description": "结束时间，如 10:30。须晚于 startTime"
+        },
+        "caregiverName": {
+          "type": "string",
+          "description": "预约列表回填的驻点人员姓名"
+        },
+        "hospitalName": {
+          "type": "string",
+          "description": "预约列表回填的就诊医院名称"
+        },
+        "departmentName": {
+          "type": "string",
+          "description": "预约列表回填的科室名称"
+        },
+        "serviceAreaId": {
+          "type": "string",
+          "description": "预约列表回填的驻点负责区域字符串 ID，与医院院区 ID 独立"
+        },
+        "serviceAreaName": {
+          "type": "string",
+          "description": "预约列表回填的驻点当前负责区域名称"
         }
       }
     },
     "EscortBookingRequest": {
       "type": "object",
       "required": [
-        "caregiverId",
         "serviceDate",
         "period"
       ],
       "properties": {
         "caregiverId": {
           "type": "integer",
-          "format": "int64"
+          "format": "int64",
+          "description": "可省略的历史兼容字段；自动使用专属陪诊师，传入须一致"
         },
         "serviceDate": {
           "type": "string",
@@ -4873,6 +5177,49 @@
         "age": {
           "type": "integer"
         },
+        "caregiverId": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "hospitalId": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "departmentId": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "operatorId": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "caregiverName": {
+          "type": "string",
+          "description": "驻点人员姓名"
+        },
+        "hospitalName": {
+          "type": "string",
+          "description": "就诊医院名称，上门协助为空"
+        },
+        "departmentName": {
+          "type": "string",
+          "description": "预约科室名称，上门协助为空"
+        },
+        "serviceAreaId": {
+          "type": "string",
+          "description": "驻点负责区域的稳定字符串 ID"
+        },
+        "serviceAreaName": {
+          "type": "string",
+          "description": "驻点当前负责区域的名称"
+        },
+        "source": {
+          "type": "string",
+          "description": "PATIENT/ADMIN"
+        },
+        "remark": {
+          "type": "string"
+        },
         "serviceDate": {
           "type": "string",
           "format": "date"
@@ -4890,18 +5237,46 @@
         },
         "status": {
           "type": "string",
-          "description": "WAIT_ACCEPT/CONFIRMED/IN_SERVICE/COMPLETED/CANCELLED",
+          "description": "WAIT_ACCEPT/CONFIRMED/IN_SERVICE/COMPLETED/INCOMPLETE/CANCELLED",
           "enum": [
             "WAIT_ACCEPT",
             "CONFIRMED",
             "IN_SERVICE",
             "COMPLETED",
+            "INCOMPLETE",
             "CANCELLED"
           ]
         },
-        "departmentId": {
-          "type": "integer",
-          "format": "int64"
+        "cancelTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "finishTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "serviceType": {
+          "type": "string",
+          "description": "院内陪诊 / 复诊陪诊 / 检查陪同 / 取药陪同 / 上门协助健康管理",
+          "enum": [
+            "HOSPITAL_ESCORT",
+            "FOLLOW_UP_ESCORT",
+            "EXAM_ESCORT",
+            "MEDICATION_PICKUP",
+            "HOME_ASSIST"
+          ]
+        },
+        "startTime": {
+          "type": "string",
+          "description": "开始时间，如 09:00。与 endTime 成对填写"
+        },
+        "endTime": {
+          "type": "string",
+          "description": "结束时间，如 10:30。须晚于 startTime"
         }
       }
     },
@@ -4945,14 +5320,19 @@
           "type": "integer",
           "format": "int64"
         },
+        "content": {
+          "type": "string",
+          "description": "实际服务内容，未填写时为 null",
+          "x-nullable": true
+        },
         "recoveryDescription": {
           "type": "string",
           "description": "身体恢复情况"
         },
         "otherSituation": {
           "type": "string",
-          "description": "EMPTY_NESTER/MOBILITY_IMPAIRED/OTHER",
           "enum": [
+            "NORMAL",
             "EMPTY_NESTER",
             "MOBILITY_IMPAIRED",
             "OTHER"
@@ -4973,6 +5353,11 @@
         "createTime": {
           "type": "string",
           "format": "date-time"
+        },
+        "checkoutAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "服务记录提交时间，与订单完成时间一致"
         }
       }
     },
@@ -4980,17 +5365,23 @@
       "type": "object",
       "required": [
         "recoveryDescription",
+        "otherSituation",
         "taskCompleted"
       ],
       "properties": {
+        "content": {
+          "type": "string",
+          "description": "实际服务内容，可选",
+          "maxLength": 1024
+        },
         "recoveryDescription": {
           "type": "string",
           "description": "身体恢复情况（≤1024）"
         },
         "otherSituation": {
           "type": "string",
-          "description": "EMPTY_NESTER/MOBILITY_IMPAIRED/OTHER",
           "enum": [
+            "NORMAL",
             "EMPTY_NESTER",
             "MOBILITY_IMPAIRED",
             "OTHER"
@@ -5039,11 +5430,16 @@
           "items": {
             "type": "string"
           },
-          "description": "照片 URL"
+          "description": "1..3 张非空照片 URL"
         },
         "createTime": {
           "type": "string",
           "format": "date-time"
+        },
+        "capturedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "实际拍摄时间，不晚于当前时间"
         }
       }
     },
@@ -5052,7 +5448,9 @@
       "required": [
         "latitude",
         "longitude",
-        "address"
+        "address",
+        "photos",
+        "capturedAt"
       ],
       "properties": {
         "latitude": {
@@ -5072,7 +5470,14 @@
           "items": {
             "type": "string"
           },
-          "description": "照片 URL（≤9）"
+          "description": "1..3 张非空照片 URL",
+          "minItems": 1,
+          "maxItems": 3
+        },
+        "capturedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "实际拍摄时间，不晚于当前时间"
         }
       }
     },
@@ -5126,23 +5531,22 @@
       "type": "object",
       "properties": {
         "booking": {
-          "$ref": "#/definitions/EscortBookingView",
-          "description": "订单"
+          "$ref": "#/definitions/EscortBooking"
         },
         "patient": {
           "$ref": "#/definitions/EscortPatientInfo",
-          "description": "待接单/待服务/服务中返回患者信息"
+          "description": "各状态均返回患者姓名、年龄、电话；待接单/待服务/服务中另含地址、术式、风险和注意事项"
         },
         "serviceRecord": {
           "$ref": "#/definitions/EscortServiceRecord",
-          "description": "已完成/已取消时的服务记录"
+          "description": "服务记录（若已提交）"
         },
         "checkins": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/EscortCheckin"
           },
-          "description": "打卡记录（已完成/已取消时）"
+          "description": "打卡证据，包含服务中的已保存记录"
         }
       }
     },
@@ -5173,6 +5577,51 @@
     "EscortProfileStats": {
       "type": "object",
       "properties": {
+        "caregiverId": {
+          "type": "integer",
+          "format": "int64",
+          "description": "陪诊师账号ID（sys_user.id）"
+        },
+        "name": {
+          "type": "string",
+          "description": "姓名"
+        },
+        "avatar": {
+          "type": "string",
+          "description": "头像URL（caregiver_profile 优先，回退账号头像）"
+        },
+        "phone": {
+          "type": "string",
+          "description": "联系电话（前端自行掩码展示）"
+        },
+        "gender": {
+          "type": "string"
+        },
+        "age": {
+          "type": "integer"
+        },
+        "expYears": {
+          "type": "integer",
+          "description": "从业年限"
+        },
+        "description": {
+          "type": "string",
+          "description": "个人简介"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "服务标签"
+        },
+        "hospitalExperience": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "常驻医院经历"
+        },
         "totalCount": {
           "type": "integer",
           "format": "int64",
@@ -5229,6 +5678,64 @@
         "patientId": {
           "type": "integer",
           "format": "int64"
+        },
+        "patientName": {
+          "type": "string",
+          "description": "患者姓名（列表查询回填，处理/上报入参忽略）"
+        },
+        "conversationId": {
+          "type": "integer",
+          "format": "int64",
+          "description": "健康管理群会话 ID（列表回填，无群时为 null）"
+        },
+        "hospitalName": {
+          "type": "string",
+          "description": "患者当前医院名称",
+          "readOnly": true
+        },
+        "departmentName": {
+          "type": "string",
+          "description": "患者当前科室名称",
+          "readOnly": true
+        },
+        "levelLabel": {
+          "type": "string",
+          "description": "卡片中文标签：HIGH 为异常，MEDIUM/LOW 为关注",
+          "readOnly": true
+        },
+        "weightKg": {
+          "type": "number",
+          "description": "最近有效体重，单位 kg",
+          "readOnly": true
+        },
+        "bloodPressure": {
+          "type": "object",
+          "properties": {
+            "systolic": {
+              "type": "number",
+              "description": "收缩压 mmHg"
+            },
+            "diastolic": {
+              "type": "number",
+              "description": "舒张压 mmHg"
+            }
+          },
+          "readOnly": true
+        },
+        "bloodGlucoseMmolL": {
+          "type": "number",
+          "description": "最近有效血糖，单位 mmol/L",
+          "readOnly": true
+        },
+        "medicationTodayStatus": {
+          "type": "string",
+          "description": "北京时间当日用药状态：TAKEN/PENDING/NO_DATA",
+          "readOnly": true
+        },
+        "medicationTodayStatusLabel": {
+          "type": "string",
+          "description": "今日已确认/今日未确认/今日无用药计划",
+          "readOnly": true
         },
         "source": {
           "type": "string",
@@ -5787,12 +6294,21 @@
         },
         "type": {
           "type": "string",
-          "description": "MANUAL_SERVICE人工服务提醒/SYSTEM系统信息/ARTICLE资料更新/RISK风险",
           "enum": [
             "MANUAL_SERVICE",
-            "SYSTEM",
             "ARTICLE",
-            "RISK"
+            "RISK",
+            "CHAT_MENTION",
+            "GROUP_MESSAGE",
+            "CS_REPLY",
+            "DOCTOR_NOTE",
+            "ESCORT_STATUS",
+            "HEALTH_ALERT",
+            "MEDICATION_REMINDER",
+            "EXERCISE_REMINDER",
+            "SLEEP_REMINDER",
+            "SYSTEM",
+            "FOLLOWUP_REMINDER"
           ]
         },
         "title": {
@@ -5819,6 +6335,58 @@
         "createTime": {
           "type": "string",
           "format": "date-time"
+        },
+        "templateId": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "scene": {
+          "type": "string",
+          "enum": [
+            "GROUP_MESSAGE",
+            "CS_REPLY",
+            "DOCTOR_NOTE",
+            "ESCORT_STATUS",
+            "HEALTH_ALERT",
+            "MEDICATION_REMINDER",
+            "EXERCISE_REMINDER",
+            "SLEEP_REMINDER",
+            "SYSTEM",
+            "FOLLOWUP_REMINDER"
+          ]
+        },
+        "channelsJson": {
+          "type": "string",
+          "description": "JSON 渠道数组"
+        },
+        "source": {
+          "type": "string"
+        },
+        "sendStatus": {
+          "type": "string",
+          "description": "历史 null 按成功展示",
+          "enum": [
+            "SUCCESS",
+            "FAILED",
+            "PENDING"
+          ]
+        },
+        "jump": {
+          "type": "string"
+        },
+        "deliveryKey": {
+          "type": "string"
+        },
+        "redDot": {
+          "type": "boolean"
+        },
+        "userName": {
+          "type": "string",
+          "description": "PC记录补充"
+        },
+        "templateName": {
+          "type": "string",
+          "description": "PC记录补充"
         }
       }
     },
@@ -6046,9 +6614,23 @@
     "OcrResult": {
       "type": "object",
       "properties": {
+        "docType": {
+          "type": "string",
+          "description": "MEDICAL_RECORD/LAB_REPORT/MIXED/UNKNOWN，后台出院小结为 DISCHARGE_SUMMARY",
+          "enum": [
+            "MEDICAL_RECORD",
+            "LAB_REPORT",
+            "MIXED",
+            "UNKNOWN"
+          ]
+        },
+        "classifyConfidence": {
+          "type": "number",
+          "description": "文档分类置信度 0-1"
+        },
         "fields": {
           "type": "object",
-          "description": "附件1样表字段（已归一化：疾病史 0/1、日期 yyyy-MM-dd）"
+          "description": "附件1样表字段；后台出院小结返回 medicalRecordNo、dischargeDate、dischargeStatus、dischargeDiagnosis、dischargeSummaryFile。"
         },
         "confidence": {
           "type": "object",
@@ -6060,6 +6642,148 @@
             "type": "string"
           },
           "description": "未识别字段名"
+        },
+        "labReports": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/OcrLabReport"
+          },
+          "description": "检验报告（普通病历为空数组）"
+        }
+      }
+    },
+    "OcrLabReport": {
+      "type": "object",
+      "properties": {
+        "labModule": {
+          "type": "string",
+          "description": "TUMOR_MARKER/BLOOD_ROUTINE/LIVER_FUNCTION/OTHER",
+          "enum": [
+            "TUMOR_MARKER",
+            "BLOOD_ROUTINE",
+            "LIVER_FUNCTION",
+            "OTHER"
+          ]
+        },
+        "recordDate": {
+          "type": "string",
+          "format": "date",
+          "description": "检验报告日期（识别不到按今天兜底）"
+        },
+        "dateInferred": {
+          "type": "boolean",
+          "description": "日期是否由服务端兜底"
+        },
+        "indicators": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/OcrLabIndicator"
+          },
+          "description": "检验指标"
+        },
+        "autoSaved": {
+          "type": "boolean",
+          "description": "是否已自动写入 health_record"
+        },
+        "action": {
+          "type": "string",
+          "description": "PENDING/INSERTED/UPDATED/FAILED",
+          "enum": [
+            "PENDING",
+            "INSERTED",
+            "UPDATED",
+            "FAILED"
+          ]
+        },
+        "recordId": {
+          "type": "integer",
+          "format": "int64",
+          "description": "写入的 health_record.id"
+        },
+        "applyError": {
+          "type": "string",
+          "description": "自动入库失败原因"
+        }
+      }
+    },
+    "OcrLabIndicator": {
+      "type": "object",
+      "required": [
+        "name",
+        "value"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "归一化指标名（常用英文缩写或中文名）"
+        },
+        "label": {
+          "type": "string",
+          "description": "报告原文指标名"
+        },
+        "value": {
+          "type": "string",
+          "description": "指标值（数字或字符串）"
+        },
+        "qualifier": {
+          "type": "string",
+          "description": "LT/GT/null（< / >）"
+        },
+        "unit": {
+          "type": "string",
+          "description": "单位"
+        },
+        "referenceRange": {
+          "type": "string",
+          "description": "参考范围"
+        },
+        "confidence": {
+          "type": "number",
+          "description": "指标置信度 0-1"
+        }
+      }
+    },
+    "OcrApplyOutcome": {
+      "type": "object",
+      "properties": {
+        "labModule": {
+          "type": "string",
+          "description": "TUMOR_MARKER/BLOOD_ROUTINE/LIVER_FUNCTION/OTHER"
+        },
+        "recordDate": {
+          "type": "string",
+          "format": "date"
+        },
+        "dateInferred": {
+          "type": "boolean",
+          "description": "报告日期是否由服务端兜底"
+        },
+        "action": {
+          "type": "string",
+          "description": "PENDING/INSERTED/UPDATED/FAILED"
+        },
+        "recordId": {
+          "type": "integer",
+          "format": "int64",
+          "description": "写入的 health_record.id"
+        },
+        "autoSaved": {
+          "type": "boolean"
+        },
+        "applyError": {
+          "type": "string"
+        }
+      }
+    },
+    "OcrApplyResponse": {
+      "type": "object",
+      "properties": {
+        "applied": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/OcrApplyOutcome"
+          },
+          "description": "逐报告入库结果"
         }
       }
     },
@@ -6109,6 +6833,11 @@
             "LIVER_FUNCTION"
           ]
         },
+        "recordDate": {
+          "type": "string",
+          "format": "date",
+          "description": "选填，检验报告日期；默认今天，未来日期 400"
+        },
         "indicators": {
           "type": "array",
           "items": {
@@ -6129,9 +6858,21 @@
           "type": "string",
           "description": "指标名（不能为保留字 date）"
         },
+        "label": {
+          "type": "string",
+          "description": "报告原文指标名"
+        },
         "value": {
           "type": "string",
           "description": "数字或字符串"
+        },
+        "qualifier": {
+          "type": "string",
+          "description": "LT/GT/null",
+          "enum": [
+            "LT",
+            "GT"
+          ]
         },
         "unit": {
           "type": "string"
@@ -6139,6 +6880,175 @@
         "referenceRange": {
           "type": "string",
           "description": "参考范围"
+        }
+      }
+    },
+    "DietSixMeal": {
+      "type": "object",
+      "required": [
+        "key",
+        "label",
+        "enabled"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "enum": [
+            "breakfast",
+            "morningSnack",
+            "lunch",
+            "afternoonSnack",
+            "dinner",
+            "bedtimeSnack"
+          ]
+        },
+        "label": {
+          "type": "string",
+          "description": "餐次名称",
+          "maxLength": 32
+        },
+        "time": {
+          "type": "string",
+          "description": "建议时间文本，例如 07:00–08:00",
+          "maxLength": 64
+        },
+        "title": {
+          "type": "string",
+          "description": "餐次标题，启用时必填",
+          "maxLength": 128
+        },
+        "content": {
+          "type": "string",
+          "description": "核心说明",
+          "maxLength": 4000
+        },
+        "tips": {
+          "type": "string",
+          "description": "每行一条建议",
+          "maxLength": 4000
+        },
+        "imageUrl": {
+          "type": "string",
+          "description": "HTTP(S) 链接或六餐媒体上传返回的稳定路径",
+          "maxLength": 2048
+        },
+        "videoUrl": {
+          "type": "string",
+          "description": "可选 MP4 地址，空字符串表示不显示视频",
+          "maxLength": 2048
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "DietSixMealsConfig": {
+      "type": "object",
+      "required": [
+        "meals"
+      ],
+      "properties": {
+        "meals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DietSixMeal"
+          },
+          "description": "固定餐次顺序；管理端返回六餐，患者端仅返回启用餐次"
+        }
+      }
+    },
+    "DietSixMealsMediaUpload": {
+      "type": "object",
+      "required": [
+        "url",
+        "mediaType",
+        "contentType"
+      ],
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "可保存的稳定路径，例如 /files/diet-guide/abc.mp4。播放时拼接 API 基地址"
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": [
+            "IMAGE",
+            "VIDEO"
+          ]
+        },
+        "contentType": {
+          "type": "string",
+          "description": "媒体 MIME 类型"
+        }
+      }
+    },
+    "OrganizationOption": {
+      "type": "object",
+      "required": [
+        "id",
+        "name"
+      ],
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64",
+          "description": "医院或院区 ID"
+        },
+        "name": {
+          "type": "string",
+          "description": "医院或院区名称"
+        }
+      }
+    },
+    "CaregiverChatHospitalOption": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "CaregiverChatDepartmentOption": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "name": {
+          "type": "string"
+        },
+        "hospitalId": {
+          "type": "integer",
+          "format": "int64"
+        }
+      }
+    },
+    "KbHitDay": {
+      "type": "object",
+      "properties": {
+        "date": {
+          "type": "string",
+          "format": "date",
+          "description": "统计日期（北京时间）"
+        },
+        "day": {
+          "type": "string",
+          "description": "图表日期标签，MM-dd"
+        },
+        "hit": {
+          "type": "integer",
+          "format": "int64",
+          "description": "知识库命中回复数"
+        },
+        "miss": {
+          "type": "integer",
+          "format": "int64",
+          "description": "知识库未命中回复数"
         }
       }
     },
@@ -6216,6 +7126,32 @@
         }
       }
     },
+    "RoleListItem": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/SysRole"
+        },
+        {
+          "type": "object",
+          "required": [
+            "permissionCount",
+            "accountCount"
+          ],
+          "properties": {
+            "permissionCount": {
+              "type": "integer",
+              "format": "int64",
+              "description": "有效权限码数量，无权限时为 0"
+            },
+            "accountCount": {
+              "type": "integer",
+              "format": "int64",
+              "description": "关联的未删除员工账号数量，包含停用账号"
+            }
+          }
+        }
+      ]
+    },
     "PageResultSysRole": {
       "type": "object",
       "required": [
@@ -6228,7 +7164,7 @@
         "list": {
           "type": "array",
           "items": {
-            "$ref": "#/definitions/SysRole"
+            "$ref": "#/definitions/RoleListItem"
           },
           "description": "数据列表"
         },
@@ -6480,7 +7416,13 @@
           "description": "CS/CAREGIVER/GENERAL/DOCTOR"
         },
         "levelOrArea": {
-          "type": "string"
+          "type": "string",
+          "description": "客服等级或陪诊师旧区域字段"
+        },
+        "responsibleArea": {
+          "type": "string",
+          "description": "陪诊师的单一负责区域，例如东城区",
+          "maxLength": 128
         },
         "email": {
           "type": "string"
@@ -6544,6 +7486,10 @@
         },
         "levelOrArea": {
           "type": "string"
+        },
+        "responsibleArea": {
+          "type": "string",
+          "description": "陪诊师负责区域"
         },
         "email": {
           "type": "string"
@@ -6869,11 +7815,16 @@
           "format": "int64"
         },
         "managerName": {
-          "type": "string"
+          "type": "string",
+          "description": "直属上级姓名，主诊显示主诊团队"
         },
         "teamSize": {
           "type": "integer",
           "description": "直接下级人数"
+        },
+        "teamStat": {
+          "type": "string",
+          "description": "医生列表和详情的团队描述，主诊统计全部后代，主治统计直属住院，住院统计上级链"
         },
         "patientCount": {
           "type": "integer",
@@ -7041,6 +7992,10 @@
         "name": {
           "type": "string"
         },
+        "hospitalNo": {
+          "type": "string",
+          "description": "住院号/就诊号"
+        },
         "gender": {
           "type": "string"
         },
@@ -7092,6 +8047,18 @@
           "type": "string",
           "format": "date"
         },
+        "recheckTime": {
+          "type": "string",
+          "description": "复查时间文本，无表示暂无安排"
+        },
+        "precautions": {
+          "type": "string",
+          "description": "服务注意事项"
+        },
+        "recheckReminded": {
+          "type": "boolean",
+          "description": "当前复查安排是否已提醒"
+        },
         "diseaseIntro": {
           "type": "string"
         },
@@ -7122,7 +8089,12 @@
           "type": "integer"
         },
         "healthStatus": {
-          "type": "string"
+          "type": "string",
+          "enum": [
+            "NORMAL",
+            "ATTENTION",
+            "ABNORMAL"
+          ]
         },
         "communicateStatus": {
           "type": "string"
@@ -7144,6 +8116,10 @@
         "createTime": {
           "type": "string",
           "format": "date-time"
+        },
+        "healthSnapshot": {
+          "$ref": "#/definitions/PatientHealthSnapshot",
+          "description": "列表/导出的计算快照；普通实体接口不保证返回"
         }
       }
     },
@@ -7177,6 +8153,99 @@
           "type": "integer",
           "format": "int64",
           "description": "每页条数"
+        }
+      }
+    },
+    "PatientRecheckReminder": {
+      "type": "object",
+      "required": [
+        "patientId",
+        "patientName",
+        "recheckTime"
+      ],
+      "properties": {
+        "patientId": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "patientName": {
+          "type": "string"
+        },
+        "hospitalId": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "hospitalName": {
+          "type": "string"
+        },
+        "departmentId": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "departmentName": {
+          "type": "string"
+        },
+        "recheckTime": {
+          "type": "string",
+          "description": "表单填写的复查时间，例如 2026-12-08 上午"
+        },
+        "precautions": {
+          "type": "string",
+          "description": "服务注意事项"
+        }
+      }
+    },
+    "PageResultPatientRecheckReminder": {
+      "type": "object",
+      "required": [
+        "list",
+        "total",
+        "page",
+        "pageSize"
+      ],
+      "properties": {
+        "list": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PatientRecheckReminder"
+          },
+          "description": "数据列表"
+        },
+        "total": {
+          "type": "integer",
+          "format": "int64",
+          "description": "总数"
+        },
+        "page": {
+          "type": "integer",
+          "format": "int64",
+          "description": "页码"
+        },
+        "pageSize": {
+          "type": "integer",
+          "format": "int64",
+          "description": "每页条数"
+        }
+      }
+    },
+    "PatientAreaOption": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64",
+          "description": "院区 ID，对应患者列表 areaId"
+        },
+        "name": {
+          "type": "string"
+        },
+        "hospitalId": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "status": {
+          "type": "integer",
+          "description": "1 启用，0 停用"
         }
       }
     },
@@ -7297,8 +8366,7 @@
           "description": "病历"
         },
         "serviceRelations": {
-          "type": "object",
-          "description": "当前医生/主管医生/客服/陪诊师"
+          "$ref": "#/definitions/PatientRelationCurrent"
         },
         "tags": {
           "type": "array",
@@ -7322,8 +8390,7 @@
       "type": "object",
       "properties": {
         "current": {
-          "type": "object",
-          "description": "当前服务关系"
+          "$ref": "#/definitions/PatientRelationCurrent"
         },
         "logs": {
           "type": "array",
@@ -7424,16 +8491,230 @@
     },
     "MedicalRecordOcrRequest": {
       "type": "object",
-      "required": [
-        "imageUrls"
-      ],
       "properties": {
         "imageUrls": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "description": "病历照片 URL（1-5 张）"
+          "description": "普通病历扫描使用的照片 URL（1–5 张）"
+        },
+        "documentType": {
+          "type": "string",
+          "description": "后台出院小结扫描传 DISCHARGE_SUMMARY",
+          "enum": [
+            "DISCHARGE_SUMMARY"
+          ]
+        },
+        "fileUrl": {
+          "type": "string",
+          "description": "出院小结扫描必填。先用 /files/upload?dir=medical 上传 PDF、JPG、PNG 或 DOCX。"
+        }
+      }
+    },
+    "PatientServiceCall": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "csId": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "csName": {
+          "type": "string"
+        },
+        "createTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "callStatus": {
+          "type": "string"
+        },
+        "failReason": {
+          "type": "string"
+        },
+        "durationSec": {
+          "type": "integer"
+        },
+        "recordRemark": {
+          "type": "string"
+        },
+        "followUpDemand": {
+          "type": "string"
+        },
+        "nextFollowDate": {
+          "type": "string",
+          "format": "date"
+        }
+      }
+    },
+    "PageResultPatientServiceCall": {
+      "type": "object",
+      "required": [
+        "list",
+        "total",
+        "page",
+        "pageSize"
+      ],
+      "properties": {
+        "list": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PatientServiceCall"
+          },
+          "description": "数据列表"
+        },
+        "total": {
+          "type": "integer",
+          "format": "int64",
+          "description": "总数"
+        },
+        "page": {
+          "type": "integer",
+          "format": "int64",
+          "description": "页码"
+        },
+        "pageSize": {
+          "type": "integer",
+          "format": "int64",
+          "description": "每页条数"
+        }
+      }
+    },
+    "PatientServiceRecordsView": {
+      "type": "object",
+      "properties": {
+        "callRecords": {
+          "$ref": "#/definitions/PageResultPatientServiceCall"
+        },
+        "visitRecords": {
+          "$ref": "#/definitions/PageResultEscortServiceRecordDetail"
+        }
+      }
+    },
+    "HealthGroupRequest": {
+      "type": "object",
+      "required": [
+        "doctorIds",
+        "collaboratorCsIds",
+        "collaboratorStationIds"
+      ],
+      "properties": {
+        "doctorIds": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "description": "群医生 dict_doctor.id，最多 50 个"
+        },
+        "collaboratorCsIds": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "description": "协作客服 sys_user.id，最多 50 个"
+        },
+        "collaboratorStationIds": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "description": "协作驻点 sys_user.id，最多 50 个"
+        }
+      }
+    },
+    "HealthGroupView": {
+      "type": "object",
+      "properties": {
+        "conversationId": {
+          "type": "integer",
+          "format": "int64",
+          "description": "群尚未创建时为空"
+        },
+        "primaryCsId": {
+          "type": "integer",
+          "format": "int64",
+          "description": "主客服 sys_user.id"
+        },
+        "primaryStationId": {
+          "type": "integer",
+          "format": "int64",
+          "description": "主驻点 sys_user.id"
+        },
+        "doctorIds": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "description": "群医生 dict_doctor.id"
+        },
+        "collaboratorCsIds": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "description": "协作客服 sys_user.id"
+        },
+        "collaboratorStationIds": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "description": "协作驻点 sys_user.id"
+        }
+      }
+    },
+    "HealthGroupStaffOption": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "PageResultHealthGroupStaffOption": {
+      "type": "object",
+      "required": [
+        "list",
+        "total",
+        "page",
+        "pageSize"
+      ],
+      "properties": {
+        "list": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/HealthGroupStaffOption"
+          },
+          "description": "数据列表"
+        },
+        "total": {
+          "type": "integer",
+          "format": "int64",
+          "description": "总数"
+        },
+        "page": {
+          "type": "integer",
+          "format": "int64",
+          "description": "页码"
+        },
+        "pageSize": {
+          "type": "integer",
+          "format": "int64",
+          "description": "每页条数"
         }
       }
     },
@@ -8756,7 +10037,8 @@
           "format": "int64"
         },
         "fileType": {
-          "type": "string"
+          "type": "string",
+          "description": "上传文件的完整 MIME 类型"
         },
         "parseStatus": {
           "type": "string",
@@ -9038,6 +10320,9 @@
     },
     "KbBatchStatusRequest": {
       "type": "object",
+      "required": [
+        "status"
+      ],
       "properties": {
         "ids": {
           "type": "array",
@@ -9048,7 +10333,12 @@
           "description": "问答 ID"
         },
         "status": {
-          "type": "integer"
+          "type": "string",
+          "description": "DRAFT 转草稿 / PUBLISHED 发布",
+          "enum": [
+            "DRAFT",
+            "PUBLISHED"
+          ]
         }
       }
     },
@@ -9121,12 +10411,23 @@
               "type": "integer",
               "format": "int64"
             },
+            "todayReach": {
+              "type": "integer",
+              "format": "int64",
+              "description": "北京时间当日服务触达的去重患者数"
+            },
+            "serviceCompletionRate": {
+              "type": "integer",
+              "description": "周期内已完成服务项占应完成项的整数百分比"
+            },
             "warningRate": {
-              "type": "integer"
+              "type": "integer",
+              "description": "有待处理预警的去重患者数占在管患者的整数百分比"
             },
             "riskUsers": {
               "type": "integer",
-              "format": "int64"
+              "format": "int64",
+              "description": "有待处理预警的去重患者数"
             }
           }
         },
@@ -9166,7 +10467,21 @@
         "items": {
           "type": "array",
           "items": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "itemId": {
+                "type": "string",
+                "description": "稳定的英文项目编码"
+              },
+              "name": {
+                "type": "string",
+                "description": "中文项目展示名"
+              },
+              "completionRate": {
+                "type": "integer",
+                "description": "完成率（0–100）"
+              }
+            }
           },
           "description": "服务项目完成率"
         },
@@ -9320,9 +10635,19 @@
           "type": "integer",
           "format": "int64"
         },
+        "department": {
+          "type": "string",
+          "description": "科室名称"
+        },
         "users": {
           "type": "integer",
-          "format": "int64"
+          "format": "int64",
+          "description": "科室未删除患者数（去重）"
+        },
+        "count": {
+          "type": "integer",
+          "format": "int64",
+          "description": "科室累计未删除咨询会话数，非消息数/专业咨询单数"
         }
       }
     },
@@ -9582,16 +10907,24 @@
         },
         "lastLoginAt": {
           "type": "string",
-          "format": "date-time"
+          "format": "date-time",
+          "description": "最近成功登录时间，无日志时使用员工档案时间"
         },
         "lastLoginIp": {
-          "type": "string"
+          "type": "string",
+          "description": "同一次成功登录的 IP，无记录时为空"
         },
         "status": {
-          "type": "integer"
+          "type": "integer",
+          "description": "1 启用，0 停用"
         },
         "roleCode": {
-          "type": "string"
+          "type": "string",
+          "description": "当前登录角色编码"
+        },
+        "roleName": {
+          "type": "string",
+          "description": "当前登录角色名称"
         }
       }
     },
@@ -9617,6 +10950,20 @@
         }
       }
     },
+    "StaffPasswordStatus": {
+      "type": "object",
+      "required": [
+        "lastPasswordChangedAt"
+      ],
+      "properties": {
+        "lastPasswordChangedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "最近一次成功修改或重置密码的时间，无记录时为 null",
+          "x-nullable": true
+        }
+      }
+    },
     "StaffProfileUpdateRequest": {
       "type": "object",
       "properties": {
@@ -9639,8 +10986,7 @@
       "required": [
         "patientId",
         "caregiverId",
-        "serviceDate",
-        "period"
+        "serviceDate"
       ],
       "properties": {
         "patientId": {
@@ -9653,18 +10999,58 @@
         },
         "serviceDate": {
           "type": "string",
-          "format": "date"
+          "format": "date",
+          "description": "明天起 10 天内"
         },
         "period": {
           "type": "string",
-          "description": "MORNING/AFTERNOON/FULLDAY"
+          "description": "无起止时间时必填，有起止时间时由服务端推导",
+          "enum": [
+            "MORNING",
+            "AFTERNOON",
+            "FULLDAY"
+          ]
+        },
+        "serviceType": {
+          "type": "string",
+          "description": "院内陪诊 / 复诊陪诊 / 检查陪同 / 取药陪同 / 上门协助健康管理",
+          "enum": [
+            "HOSPITAL_ESCORT",
+            "FOLLOW_UP_ESCORT",
+            "EXAM_ESCORT",
+            "MEDICATION_PICKUP",
+            "HOME_ASSIST"
+          ]
+        },
+        "startTime": {
+          "type": "string",
+          "description": "开始时间，如 09:00。与 endTime 成对填写"
+        },
+        "endTime": {
+          "type": "string",
+          "description": "结束时间，如 10:30。须晚于 startTime"
+        },
+        "status": {
+          "type": "string",
+          "description": "待确认（默认）或已确认",
+          "enum": [
+            "WAIT_ACCEPT",
+            "CONFIRMED"
+          ]
+        },
+        "hospitalId": {
+          "type": "integer",
+          "format": "int64",
+          "description": "就诊医院，省略时使用用户档案中的医院。上门协助为空"
         },
         "departmentId": {
           "type": "integer",
-          "format": "int64"
+          "format": "int64",
+          "description": "就诊类新版表单必填，上门协助为空"
         },
         "remark": {
-          "type": "string"
+          "type": "string",
+          "description": "备注或上门说明，最多 512 字符"
         }
       }
     },
@@ -9701,6 +11087,31 @@
         }
       }
     },
+    "HospitalStats": {
+      "type": "object",
+      "properties": {
+        "hospitalCount": {
+          "type": "integer",
+          "format": "int64",
+          "description": "医院总数"
+        },
+        "tertiaryACount": {
+          "type": "integer",
+          "format": "int64",
+          "description": "三甲医院数"
+        },
+        "specialtyHospitalCount": {
+          "type": "integer",
+          "format": "int64",
+          "description": "专科医院数"
+        },
+        "provinceCount": {
+          "type": "integer",
+          "format": "int64",
+          "description": "非空省份去重数"
+        }
+      }
+    },
     "PageResultDictDepartment": {
       "type": "object",
       "required": [
@@ -9731,6 +11142,130 @@
           "type": "integer",
           "format": "int64",
           "description": "每页条数"
+        }
+      }
+    },
+    "DictDisease": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "name": {
+          "type": "string",
+          "description": "疾病名称"
+        },
+        "status": {
+          "type": "integer",
+          "description": "1 启用，0 停用",
+          "enum": [
+            0,
+            1
+          ]
+        },
+        "createTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updateTime": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "PageResultDictDisease": {
+      "type": "object",
+      "required": [
+        "list",
+        "total",
+        "page",
+        "pageSize"
+      ],
+      "properties": {
+        "list": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DictDisease"
+          },
+          "description": "数据列表"
+        },
+        "total": {
+          "type": "integer",
+          "format": "int64",
+          "description": "总数"
+        },
+        "page": {
+          "type": "integer",
+          "format": "int64",
+          "description": "页码"
+        },
+        "pageSize": {
+          "type": "integer",
+          "format": "int64",
+          "description": "每页条数"
+        }
+      }
+    },
+    "DiseaseRequest": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "疾病名称，去除首尾空白后在未删除记录中唯一",
+          "maxLength": 128
+        },
+        "status": {
+          "type": "integer",
+          "description": "1 启用，0 停用；新增默认启用，编辑省略时保留原值",
+          "enum": [
+            0,
+            1
+          ]
+        }
+      }
+    },
+    "DiseaseDepartmentsRequest": {
+      "type": "object",
+      "required": [
+        "departmentIds"
+      ],
+      "properties": {
+        "departmentIds": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "description": "科室 ID 全量列表，空数组清空"
+        }
+      }
+    },
+    "DepartmentStats": {
+      "type": "object",
+      "properties": {
+        "departmentCount": {
+          "type": "integer",
+          "format": "int64",
+          "description": "科室总数"
+        },
+        "doctorCount": {
+          "type": "integer",
+          "format": "int64",
+          "description": "各科室登记医生数之和"
+        },
+        "bedCount": {
+          "type": "integer",
+          "format": "int64",
+          "description": "各科室登记床位数之和"
+        },
+        "averageDoctorsPerDepartment": {
+          "type": "integer",
+          "format": "int64",
+          "description": "平均每科室医生数，四舍五入"
         }
       }
     },
@@ -9785,6 +11320,1037 @@
         "provinceCount": {
           "type": "integer",
           "format": "int64"
+        }
+      }
+    },
+    "ReplyTemplateCreatorOption": {
+      "type": "object",
+      "required": [
+        "id",
+        "name"
+      ],
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64",
+          "description": "模板创建人 ID"
+        },
+        "name": {
+          "type": "string",
+          "description": "创建人姓名，无法关联账号时显示未知账号和 ID"
+        }
+      }
+    },
+    "PatientHealthMetric": {
+      "type": "object",
+      "properties": {
+        "recordId": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "recordDate": {
+          "type": "string",
+          "format": "date"
+        },
+        "values": {
+          "type": "object",
+          "description": "原始测量值，不推断数值阈值"
+        }
+      }
+    },
+    "PatientHealthSnapshot": {
+      "type": "object",
+      "properties": {
+        "patientId": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "healthStatus": {
+          "type": "string",
+          "enum": [
+            "NORMAL",
+            "ATTENTION",
+            "ABNORMAL"
+          ]
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "latestMetrics": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/PatientHealthMetric"
+          }
+        },
+        "weight7dChange": {
+          "type": "number",
+          "description": "七日前精确日期基线与最近体重差；无基线为 null"
+        },
+        "medicationTodayStatus": {
+          "type": "string",
+          "enum": [
+            "NO_DATA",
+            "PENDING",
+            "TAKEN"
+          ]
+        },
+        "medicationTodayTotal": {
+          "type": "integer"
+        },
+        "medicationTodayTaken": {
+          "type": "integer"
+        },
+        "psqiStatus": {
+          "type": "string",
+          "enum": [
+            "NO_DATA",
+            "EXPIRED",
+            "VALID"
+          ]
+        },
+        "psqiScore": {
+          "type": "integer",
+          "description": "仅有效结果返回"
+        },
+        "psqiTier": {
+          "type": "string"
+        },
+        "psqiSubmittedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "exercisePlanConfigured": {
+          "type": "boolean"
+        },
+        "exerciseTodayStatus": {
+          "type": "string",
+          "enum": [
+            "NO_DATA",
+            "PENDING",
+            "COMPLETED",
+            "PAUSED"
+          ]
+        },
+        "exerciseTodayTotal": {
+          "type": "integer"
+        },
+        "exerciseTodayCompleted": {
+          "type": "integer"
+        },
+        "pendingAlerts": {
+          "type": "integer",
+          "format": "int64"
+        }
+      }
+    },
+    "PatientHealthOverview": {
+      "type": "object",
+      "properties": {
+        "total": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "normal": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "attention": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "abnormal": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "noData": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "pendingAlerts": {
+          "type": "integer",
+          "format": "int64"
+        }
+      }
+    },
+    "NotificationUnreadSummary": {
+      "type": "object",
+      "properties": {
+        "userUnreadMessages": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "userHealthAlertCount": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "systemUnreadCount": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "doctorMentionCount": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "doctorNoteCount": {
+          "type": "integer",
+          "format": "int64"
+        }
+      }
+    },
+    "NotificationReadCategory": {
+      "type": "object",
+      "required": [
+        "category"
+      ],
+      "properties": {
+        "category": {
+          "type": "string",
+          "enum": [
+            "HEALTH",
+            "SYSTEM",
+            "DOCTOR_MENTION",
+            "DOCTOR_NOTE",
+            "ALL"
+          ]
+        }
+      }
+    },
+    "MessageTemplate": {
+      "type": "object",
+      "required": [
+        "name",
+        "scene",
+        "channelsJson",
+        "title",
+        "content",
+        "variablesJson",
+        "status"
+      ],
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "name": {
+          "type": "string"
+        },
+        "scene": {
+          "type": "string",
+          "enum": [
+            "GROUP_MESSAGE",
+            "CS_REPLY",
+            "DOCTOR_NOTE",
+            "ESCORT_STATUS",
+            "HEALTH_ALERT",
+            "MEDICATION_REMINDER",
+            "EXERCISE_REMINDER",
+            "SLEEP_REMINDER",
+            "SYSTEM",
+            "FOLLOWUP_REMINDER"
+          ]
+        },
+        "channelsJson": {
+          "type": "string",
+          "description": "JSON 字符串数组：IN_APP/BADGE/HOME_CARD"
+        },
+        "title": {
+          "type": "string"
+        },
+        "content": {
+          "type": "string"
+        },
+        "variablesJson": {
+          "type": "string",
+          "description": "JSON 字符串数组，裸占位符名称"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ENABLED",
+            "DISABLED"
+          ]
+        },
+        "createTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updateTime": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "MessageTemplateStatus": {
+      "type": "object",
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "ENABLED",
+            "DISABLED"
+          ]
+        }
+      }
+    },
+    "MessageTriggerRule": {
+      "type": "object",
+      "required": [
+        "name",
+        "rolesJson",
+        "redDot",
+        "jump",
+        "enabled"
+      ],
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "name": {
+          "type": "string"
+        },
+        "scene": {
+          "type": "string",
+          "enum": [
+            "GROUP_MESSAGE",
+            "CS_REPLY",
+            "DOCTOR_NOTE",
+            "ESCORT_STATUS",
+            "HEALTH_ALERT",
+            "MEDICATION_REMINDER",
+            "EXERCISE_REMINDER",
+            "SLEEP_REMINDER",
+            "SYSTEM",
+            "FOLLOWUP_REMINDER"
+          ]
+        },
+        "code": {
+          "type": "string",
+          "description": "与 scene 一样不可修改"
+        },
+        "target": {
+          "type": "string",
+          "description": "规则副标题；更新时省略保留原值，空字符串清空",
+          "maxLength": 255,
+          "x-nullable": true
+        },
+        "rolesJson": {
+          "type": "string",
+          "description": "JSON 角色字符串数组"
+        },
+        "redDot": {
+          "type": "boolean"
+        },
+        "jump": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "createTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updateTime": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "MessageSceneStatistics": {
+      "type": "object",
+      "properties": {
+        "total": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "unread": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "success": {
+          "type": "integer",
+          "format": "int64"
+        }
+      }
+    },
+    "MessageStatistics": {
+      "type": "object",
+      "properties": {
+        "total": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "success": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "failed": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "pending": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "unread": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "successRate": {
+          "type": "number",
+          "description": "百分比 0..100；无记录为 0"
+        },
+        "readRate": {
+          "type": "number",
+          "description": "百分比 0..100；无记录为 0"
+        },
+        "scenes": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/MessageSceneStatistics"
+          }
+        }
+      }
+    },
+    "DoctorNoteRequest": {
+      "type": "object",
+      "required": [
+        "question",
+        "doctorIds"
+      ],
+      "properties": {
+        "question": {
+          "type": "string",
+          "description": "1..4000 字"
+        },
+        "priority": {
+          "type": "string",
+          "enum": [
+            "NORMAL",
+            "IMPORTANT"
+          ]
+        },
+        "doctorIds": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "description": "1..50 个医生库 ID；患者主治/主管或当前群医生"
+        },
+        "clientSeq": {
+          "type": "string",
+          "description": "可选幂等序号，最多64字"
+        }
+      }
+    },
+    "DoctorNoteReceipt": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "noteId": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "patientId": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "doctorId": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "doctorUserId": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "readAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "repliedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updateTime": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "DoctorNoteView": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "patientId": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "question": {
+          "type": "string"
+        },
+        "priority": {
+          "type": "string",
+          "enum": [
+            "NORMAL",
+            "IMPORTANT"
+          ]
+        },
+        "noteBy": {
+          "type": "string"
+        },
+        "noteTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "unread": {
+          "type": "boolean",
+          "description": "医生视角"
+        },
+        "replied": {
+          "type": "boolean",
+          "description": "医生视角"
+        },
+        "readAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "repliedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "recipients": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DoctorNoteReceipt"
+          },
+          "description": "员工视角接收回执"
+        }
+      }
+    },
+    "PageResultDoctorNoteView": {
+      "type": "object",
+      "required": [
+        "list",
+        "total",
+        "page",
+        "pageSize"
+      ],
+      "properties": {
+        "list": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DoctorNoteView"
+          },
+          "description": "数据列表"
+        },
+        "total": {
+          "type": "integer",
+          "format": "int64",
+          "description": "总数"
+        },
+        "page": {
+          "type": "integer",
+          "format": "int64",
+          "description": "页码"
+        },
+        "pageSize": {
+          "type": "integer",
+          "format": "int64",
+          "description": "每页条数"
+        }
+      }
+    },
+    "EscortServiceRecordStats": {
+      "type": "object",
+      "properties": {
+        "total": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "withLocation": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "withPhotos": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "traceComplete": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "completeRate": {
+          "type": "number",
+          "description": "完整证据比例百分数 0..100；无记录为0"
+        }
+      }
+    },
+    "PatientRelationPerson": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "PatientRelationCurrent": {
+      "type": "object",
+      "properties": {
+        "doctor": {
+          "$ref": "#/definitions/PatientRelationPerson"
+        },
+        "attendingDoctor": {
+          "$ref": "#/definitions/PatientRelationPerson"
+        },
+        "customerService": {
+          "$ref": "#/definitions/PatientRelationPerson"
+        },
+        "caregiver": {
+          "$ref": "#/definitions/PatientRelationPerson"
+        },
+        "conversationId": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "healthManagementDoctorIds": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "description": "后台明确加入的群医生库 ID"
+        }
+      }
+    },
+    "PatientUpdateRequest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "name": {
+          "type": "string"
+        },
+        "gender": {
+          "type": "string",
+          "enum": [
+            "男",
+            "女"
+          ]
+        },
+        "age": {
+          "type": "integer"
+        },
+        "idCard": {
+          "type": "string",
+          "description": "身份证号（明文存储）"
+        },
+        "phone": {
+          "type": "string"
+        },
+        "insuranceId": {
+          "type": "string",
+          "description": "保险 ID，建档可传字符串（最多 32 字符）",
+          "maxLength": 32
+        },
+        "hospitalNo": {
+          "type": "string",
+          "description": "住院号/就诊号（HIS）"
+        },
+        "hospitalName": {
+          "type": "string",
+          "description": "医院名称（getById/患者档案返回，列表用 PatientView.hospitalName）"
+        },
+        "username": {
+          "type": "string"
+        },
+        "region": {
+          "type": "string"
+        },
+        "surgeryRegion": {
+          "type": "string"
+        },
+        "hospitalId": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "areaId": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "departmentId": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "doctorId": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "attendingDoctorId": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "surgeryType": {
+          "type": "string"
+        },
+        "surgeryDate": {
+          "type": "string",
+          "format": "date"
+        },
+        "recheckTime": {
+          "type": "string",
+          "description": "PC 建档/编辑可填写复查时间文本，例如 2026-12-08 上午；暂无安排传无，编辑省略则保留",
+          "maxLength": 128
+        },
+        "precautions": {
+          "type": "string",
+          "description": "可选服务注意事项，编辑传空字符串清除",
+          "maxLength": 1024
+        },
+        "diseaseIntro": {
+          "type": "string"
+        },
+        "heightCm": {
+          "type": "number"
+        },
+        "weightKg": {
+          "type": "number"
+        },
+        "tagsJson": {
+          "type": "string"
+        },
+        "matchedCsId": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "matchedStationId": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "escortQuota": {
+          "type": "integer"
+        },
+        "healthStatus": {
+          "type": "string",
+          "enum": [
+            "NORMAL",
+            "ATTENTION",
+            "ABNORMAL"
+          ]
+        },
+        "communicateStatus": {
+          "type": "string",
+          "enum": [
+            "PENDING",
+            "FOLLOWED",
+            "FOLLOW_UP",
+            "PURCHASED"
+          ]
+        },
+        "servicePackage": {
+          "type": "string"
+        },
+        "purchaseIntent": {
+          "type": "string",
+          "enum": [
+            "HIGH",
+            "MEDIUM",
+            "LOW",
+            "PURCHASED"
+          ]
+        },
+        "registerDate": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updateTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "healthSnapshot": {
+          "$ref": "#/definitions/PatientHealthSnapshot",
+          "description": "列表/导出的计算快照；普通实体接口不保证返回"
+        },
+        "markRecheckReminded": {
+          "type": "boolean",
+          "description": "传 true 时必须提供现有复查时间；成功后从待提醒列表移除"
+        }
+      }
+    },
+    "EscortServiceRecordDetail": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "content": {
+          "type": "string",
+          "description": "实际服务内容，未填写时为 null",
+          "x-nullable": true
+        },
+        "recoveryDescription": {
+          "type": "string",
+          "description": "身体恢复情况"
+        },
+        "otherSituation": {
+          "type": "string",
+          "enum": [
+            "NORMAL",
+            "EMPTY_NESTER",
+            "MOBILITY_IMPAIRED",
+            "OTHER"
+          ]
+        },
+        "specialFeedback": {
+          "type": "string",
+          "description": "特殊情况反馈"
+        },
+        "taskCompleted": {
+          "type": "string",
+          "description": "COMPLETED/INCOMPLETE",
+          "enum": [
+            "COMPLETED",
+            "INCOMPLETE"
+          ]
+        },
+        "createTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "checkoutAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "服务记录提交时间，与订单完成时间一致"
+        },
+        "bookingId": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "patientId": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "patientName": {
+          "type": "string"
+        },
+        "patientPhone": {
+          "type": "string"
+        },
+        "caregiverId": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "caregiverName": {
+          "type": "string"
+        },
+        "operatorName": {
+          "type": "string"
+        },
+        "booking": {
+          "$ref": "#/definitions/EscortBooking"
+        },
+        "checkins": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/EscortCheckin"
+          },
+          "description": "列表"
+        },
+        "locationCheck": {
+          "type": "object",
+          "required": [
+            "checked"
+          ],
+          "properties": {
+            "checked": {
+              "type": "boolean",
+              "description": "是否存在包含经纬度的到达打卡"
+            },
+            "checkedAt": {
+              "type": "string",
+              "format": "date-time",
+              "description": "开始打卡时间，取签到创建时间"
+            },
+            "checkOutAt": {
+              "type": "string",
+              "format": "date-time",
+              "description": "服务结束时间，无记录时为 null"
+            },
+            "address": {
+              "type": "string",
+              "description": "定位地址"
+            },
+            "latitude": {
+              "type": "number"
+            },
+            "longitude": {
+              "type": "number"
+            }
+          }
+        },
+        "photoCheck": {
+          "type": "object",
+          "required": [
+            "checked",
+            "photos",
+            "originalPhotos"
+          ],
+          "properties": {
+            "checked": {
+              "type": "boolean",
+              "description": "到达打卡是否有照片"
+            },
+            "capturedAt": {
+              "type": "string",
+              "format": "date-time",
+              "description": "现场照片记录的拍摄时间，无记录时为 null"
+            },
+            "photos": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "现场照片展示地址，COS 图片使用缩略图，无照片时为空数组"
+            },
+            "originalPhotos": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "对应原图地址，顺序与 photos 一致"
+            }
+          }
+        },
+        "traceComplete": {
+          "type": "boolean"
+        }
+      }
+    },
+    "PageResultEscortServiceRecordDetail": {
+      "type": "object",
+      "required": [
+        "list",
+        "total",
+        "page",
+        "pageSize"
+      ],
+      "properties": {
+        "list": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/EscortServiceRecordDetail"
+          },
+          "description": "数据列表"
+        },
+        "total": {
+          "type": "integer",
+          "format": "int64",
+          "description": "总数"
+        },
+        "page": {
+          "type": "integer",
+          "format": "int64",
+          "description": "页码"
+        },
+        "pageSize": {
+          "type": "integer",
+          "format": "int64",
+          "description": "每页条数"
+        }
+      }
+    },
+    "MessageTemplateListItem": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "name": {
+          "type": "string"
+        },
+        "scene": {
+          "type": "string",
+          "enum": [
+            "GROUP_MESSAGE",
+            "CS_REPLY",
+            "DOCTOR_NOTE",
+            "ESCORT_STATUS",
+            "HEALTH_ALERT",
+            "MEDICATION_REMINDER",
+            "EXERCISE_REMINDER",
+            "SLEEP_REMINDER",
+            "SYSTEM",
+            "FOLLOWUP_REMINDER"
+          ]
+        },
+        "channelsJson": {
+          "type": "string",
+          "description": "JSON 字符串数组：IN_APP/BADGE/HOME_CARD"
+        },
+        "title": {
+          "type": "string"
+        },
+        "content": {
+          "type": "string"
+        },
+        "variablesJson": {
+          "type": "string",
+          "description": "JSON 字符串数组，裸占位符名称"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ENABLED",
+            "DISABLED"
+          ]
+        },
+        "createTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updateTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "sceneName": {
+          "type": "string",
+          "description": "场景中文名"
+        },
+        "channelNames": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "渠道中文名，顺序与 channelsJson 一致"
         }
       }
     }
@@ -9866,7 +12432,7 @@
           "auth"
         ],
         "summary": "PC 已登录切换角色",
-        "description": "PC 已登录切换角色",
+        "description": "当前员工 token 及目标角色均需适用 PC 或 ALL。",
         "operationId": "post_auth_pc_switch-role",
         "produces": [
           "application/json"
@@ -9905,8 +12471,8 @@
         "tags": [
           "auth"
         ],
-        "summary": "医生手机号验证码登录（首次自动建号）",
-        "description": "医生手机号验证码登录（首次自动建号）",
+        "summary": "医生手机号验证码登录（兼容入口，推荐统一 sms-login）",
+        "description": "医生手机号验证码登录（兼容入口，推荐统一 sms-login）",
         "operationId": "post_auth_doctor_sms-login",
         "produces": [
           "application/json"
@@ -11205,21 +13771,74 @@
         ]
       }
     },
-    "/patients/export": {
+    "/patients/area-options": {
       "get": {
         "tags": [
           "patient"
         ],
-        "summary": "导出患者 CSV",
-        "description": "导出患者 CSV",
-        "operationId": "get_patients_export",
+        "summary": "当前账号可查看的院区筛选选项",
+        "description": "复用用户管理查看权限。返回的 id 可直接作为 GET /patients 的 areaId。",
+        "operationId": "get_patients_area-options",
         "produces": [
-          "text/csv"
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "hospitalId",
+            "required": false,
+            "description": "可选医院 ID",
+            "type": "integer"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/PatientAreaOption"
+              },
+              "description": "列表"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/patients/recheck-reminders": {
+      "get": {
+        "tags": [
+          "patient"
+        ],
+        "summary": "用户管理仓待复查提醒列表",
+        "description": "PC 端公司管理、医院/科室管理、客服、驻点需 patient:view。沿用患者列表数据范围和筛选，仅返回填写复查时间且未标记已提醒的用户，按用户创建时间倒序。",
+        "operationId": "get_patients_recheck-reminders",
+        "produces": [
+          "application/json"
         ],
         "parameters": [
           {
             "in": "query",
             "name": "keyword",
+            "required": false,
+            "description": "与患者列表相同的关键词搜索",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "patientId",
+            "required": false,
+            "description": "",
+            "type": "integer"
+          },
+          {
+            "in": "query",
+            "name": "insuranceId",
             "required": false,
             "description": "",
             "type": "string"
@@ -11263,7 +13882,119 @@
             "in": "query",
             "name": "healthStatus",
             "required": false,
+            "description": "NORMAL/ATTENTION/ABNORMAL，按实时计算结果筛选",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "tag",
+            "required": false,
             "description": "",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "description": "页码，默认 1",
+            "type": "integer"
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "description": "每页条数，默认 20，最多 100",
+            "type": "integer"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/PageResultPatientRecheckReminder"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/patients/export": {
+      "get": {
+        "tags": [
+          "patient"
+        ],
+        "summary": "导出患者 CSV",
+        "description": "导出患者 CSV",
+        "operationId": "get_patients_export",
+        "produces": [
+          "text/csv"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "description": "姓名/手机号/保险 ID，纯数字也匹配用户 ID",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "patientId",
+            "required": false,
+            "description": "用户 ID，精确匹配",
+            "type": "integer"
+          },
+          {
+            "in": "query",
+            "name": "insuranceId",
+            "required": false,
+            "description": "保险 ID，精确匹配",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "areaId",
+            "required": false,
+            "description": "",
+            "type": "integer"
+          },
+          {
+            "in": "query",
+            "name": "hospitalId",
+            "required": false,
+            "description": "",
+            "type": "integer"
+          },
+          {
+            "in": "query",
+            "name": "departmentId",
+            "required": false,
+            "description": "",
+            "type": "integer"
+          },
+          {
+            "in": "query",
+            "name": "doctorId",
+            "required": false,
+            "description": "",
+            "type": "integer"
+          },
+          {
+            "in": "query",
+            "name": "disease",
+            "required": false,
+            "description": "",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "healthStatus",
+            "required": false,
+            "description": "NORMAL/ATTENTION/ABNORMAL，按实时计算结果筛选",
             "type": "string"
           },
           {
@@ -11476,6 +14207,254 @@
             "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
             "schema": {
               "$ref": "#/definitions/PageResultCommunicationItem"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/patients/{id}/service-records": {
+      "get": {
+        "tags": [
+          "patient"
+        ],
+        "summary": "患者的电话回访与驻点上门服务记录",
+        "description": "PC 的 ADMIN/CS/CAREGIVER 需 patient:communication，校验当前患者归属。两类记录各自分页。",
+        "operationId": "get_patients_byid_service-records",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "id",
+            "type": "integer"
+          },
+          {
+            "in": "query",
+            "name": "type",
+            "required": false,
+            "description": "ALL（默认）/CALL/VISIT",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "description": "",
+            "type": "integer"
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "description": "",
+            "type": "integer"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/PatientServiceRecordsView"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/patients/{id}/match/{relationType}": {
+      "delete": {
+        "tags": [
+          "patient"
+        ],
+        "summary": "解绑患者的主客服或主驻点",
+        "description": "需要患者范围和分配权限。仍有权限且已无匹配关系时重复请求成功，历史服务与审计留存。",
+        "operationId": "delete_patients_byid_match_byrelationType",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "id",
+            "type": "integer"
+          },
+          {
+            "in": "path",
+            "name": "relationType",
+            "required": true,
+            "description": "CS/CAREGIVER",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "reason",
+            "required": false,
+            "description": "变更原因",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/ApiResponse"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/patients/{id}/health-group": {
+      "get": {
+        "tags": [
+          "patient"
+        ],
+        "summary": "查看患者健康管理群名单",
+        "description": "需 patient:view 及患者数据范围。",
+        "operationId": "get_patients_byid_health-group",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "id",
+            "type": "integer"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/HealthGroupView"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "patient"
+        ],
+        "summary": "保存健康管理群协作名单",
+        "description": "ADMIN/CS 需 patient:assign、chat:assign 及患者数据范围。整组替换，空数组移除对应协作成员。主负责人来源于服务匹配。",
+        "operationId": "put_patients_byid_health-group",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "id",
+            "type": "integer"
+          },
+          {
+            "in": "body",
+            "name": "body",
+            "required": true,
+            "description": "医生、协作客服与协作驻点名单",
+            "schema": {
+              "$ref": "#/definitions/HealthGroupRequest"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/HealthGroupView"
+            }
+          }
+        },
+        "consumes": [
+          "application/json"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/patients/{id}/health-group/staff-options": {
+      "get": {
+        "tags": [
+          "patient"
+        ],
+        "summary": "患者服务匹配与群协作人员选项",
+        "description": "ADMIN/CS 需 patient:assign 及患者数据范围。只返回启用账号的 ID 与姓名。",
+        "operationId": "get_patients_byid_health-group_staff-options",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "id",
+            "type": "integer"
+          },
+          {
+            "in": "query",
+            "name": "role",
+            "required": true,
+            "description": "CS/CAREGIVER",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "description": "姓名",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "description": "",
+            "type": "integer"
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "description": "",
+            "type": "integer"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/PageResultHealthGroupStaffOption"
             }
           }
         },
@@ -11730,8 +14709,8 @@
         "tags": [
           "patient"
         ],
-        "summary": "员工侧病历 OCR 任务",
-        "description": "员工侧病历 OCR 任务",
+        "summary": "员工侧病历或出院小结 OCR 任务",
+        "description": "出院小结任务需要 PC/ALL 员工令牌、patient:update 及患者范围。识别后由后台人员核对并 PUT 保存病历。",
         "operationId": "post_patients_byid_medical-record_ocr",
         "produces": [
           "application/json"
@@ -11748,7 +14727,7 @@
             "in": "body",
             "name": "body",
             "required": true,
-            "description": "照片 URL",
+            "description": "普通病历照片，或后台出院小结文件",
             "schema": {
               "$ref": "#/definitions/MedicalRecordOcrRequest"
             }
@@ -11777,8 +14756,8 @@
         "tags": [
           "patient"
         ],
-        "summary": "员工侧病历 OCR 结果",
-        "description": "员工侧病历 OCR 结果",
+        "summary": "员工侧病历或出院小结 OCR 结果",
+        "description": "出院小结返回 result.docType=DISCHARGE_SUMMARY 和 fields 中的病案号、日期、情况、诊断及文件 URL。",
         "operationId": "get_patients_byid_medical-record_ocr_bytaskId",
         "produces": [
           "application/json"
@@ -13638,6 +16617,13 @@
           },
           {
             "in": "query",
+            "name": "creatorId",
+            "required": false,
+            "description": "模板创建人 ID",
+            "type": "integer"
+          },
+          {
+            "in": "query",
             "name": "page",
             "required": false,
             "description": "",
@@ -13656,6 +16642,37 @@
             "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
             "schema": {
               "$ref": "#/definitions/PageResultReplyTemplate"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/reply-templates/creator-options": {
+      "get": {
+        "tags": [
+          "conversation"
+        ],
+        "summary": "快捷回复模板创建人选项（去重，不分页）",
+        "description": "快捷回复模板创建人选项（去重，不分页）",
+        "operationId": "get_reply-templates_creator-options",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/ReplyTemplateCreatorOption"
+              },
+              "description": "列表"
             }
           }
         },
@@ -14762,6 +17779,76 @@
         ]
       }
     },
+    "/caregiver/conversations/hospitals": {
+      "get": {
+        "tags": [
+          "caregiver"
+        ],
+        "summary": "驻点聊天医院筛选项（不分页）",
+        "description": "驻点聊天医院筛选项（不分页）",
+        "operationId": "get_caregiver_conversations_hospitals",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/CaregiverChatHospitalOption"
+              },
+              "description": "列表"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/caregiver/conversations/departments": {
+      "get": {
+        "tags": [
+          "caregiver"
+        ],
+        "summary": "驻点聊天科室筛选项（不分页）",
+        "description": "驻点聊天科室筛选项（不分页）",
+        "operationId": "get_caregiver_conversations_departments",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "hospitalId",
+            "required": false,
+            "description": "医院 ID",
+            "type": "integer"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/CaregiverChatDepartmentOption"
+              },
+              "description": "列表"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/caregiver/conversations/stats": {
       "get": {
         "tags": [
@@ -14846,6 +17933,163 @@
                 "$ref": "#/definitions/Message"
               },
               "description": "列表"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/app/diet-six-meals": {
+      "get": {
+        "tags": [
+          "app"
+        ],
+        "summary": "读取饮食六餐后台配置",
+        "description": "PC 端需 miniapp:diet-six-meals:view，返回全部六餐。",
+        "operationId": "get_app_diet-six-meals",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/DietSixMealsConfig"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "app"
+        ],
+        "summary": "保存并发布饮食六餐配置",
+        "description": "PC 端需 miniapp:diet-six-meals:update。整份配置原子保存，患者端下次读取生效。",
+        "operationId": "put_app_diet-six-meals",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "body",
+            "name": "body",
+            "required": true,
+            "description": "一次提交全部六餐，每个固定 key 恰好出现一次",
+            "schema": {
+              "$ref": "#/definitions/DietSixMealsConfig"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/DietSixMealsConfig"
+            }
+          }
+        },
+        "consumes": [
+          "application/json"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/app/diet-six-meals/reset": {
+      "post": {
+        "tags": [
+          "app"
+        ],
+        "summary": "恢复默认饮食六餐配置",
+        "description": "PC 端需 miniapp:diet-six-meals:update，无请求体。",
+        "operationId": "post_app_diet-six-meals_reset",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/DietSixMealsConfig"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/app/diet-six-meals/media": {
+      "post": {
+        "tags": [
+          "app"
+        ],
+        "summary": "上传饮食六餐图片或视频到 COS",
+        "description": "PC 端需 miniapp:diet-six-meals:update。仅写腾讯云 COS 私有桶，未配置 COS 返回业务码 503。上传后将 data.url 保存到相应餐次的 imageUrl 或 videoUrl。",
+        "operationId": "post_app_diet-six-meals_media",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "formData",
+            "name": "file",
+            "required": true,
+            "description": "JPEG/PNG/GIF/WebP/MP4，单个文件最多 20MB",
+            "type": "file"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/DietSixMealsMediaUpload"
+            }
+          }
+        },
+        "consumes": [
+          "multipart/form-data"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/me/diet-six-meals": {
+      "get": {
+        "tags": [
+          "user"
+        ],
+        "summary": "患者获取启用的饮食六餐指南",
+        "description": "患者 JWT。仅返回已启用餐次，停用全部时返回 data.meals=[]。首页用 /me/home 的 dietSixMealsAvailable 控制入口。",
+        "operationId": "get_me_diet-six-meals",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/DietSixMealsConfig"
             }
           }
         },
@@ -15553,6 +18797,37 @@
         ]
       }
     },
+    "/kb/hit-trend": {
+      "get": {
+        "tags": [
+          "kb"
+        ],
+        "summary": "知识库近七天命中趋势",
+        "description": "知识库近七天命中趋势",
+        "operationId": "get_kb_hit-trend",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/KbHitDay"
+              },
+              "description": "北京时间含今天共七天，按日期升序，空日补零"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/kb/search-test": {
       "post": {
         "tags": [
@@ -15642,8 +18917,8 @@
         "tags": [
           "kb"
         ],
-        "summary": "批量删除问答",
-        "description": "批量删除问答",
+        "summary": "批量删除问答（公司管理员或有 kb:delete 权限）",
+        "description": "批量删除问答（公司管理员或有 kb:delete 权限）",
         "operationId": "delete_kb_entries_batch",
         "produces": [
           "application/json"
@@ -15715,6 +18990,74 @@
         },
         "consumes": [
           "application/json"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/kb/entries/import-template": {
+      "get": {
+        "tags": [
+          "kb"
+        ],
+        "summary": "下载知识库 CSV 导入模板",
+        "description": "需 kb:import。成功返回 UTF-8 CSV 附件，列为问题、标准答案、科室、标签、状态。",
+        "operationId": "get_kb_entries_import-template",
+        "produces": [
+          "text/csv"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "文件下载成功，响应体为文件，文件名见 Content-Disposition。",
+            "schema": {
+              "type": "file",
+              "description": "含 BOM 的 UTF-8 CSV 文件"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/kb/entries/import-csv": {
+      "post": {
+        "tags": [
+          "kb"
+        ],
+        "summary": "批量导入知识库 CSV 问答",
+        "description": "需 kb:import。空白状态按草稿处理，填写已发布还需 kb:publish。",
+        "operationId": "post_kb_entries_import-csv",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "formData",
+            "name": "file",
+            "required": true,
+            "description": "UTF-8 CSV，最多 2 MiB、1000 行数据",
+            "type": "file"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "description": "导入条数"
+            }
+          }
+        },
+        "consumes": [
+          "multipart/form-data"
         ],
         "security": [
           {
@@ -16317,7 +19660,7 @@
             "in": "query",
             "name": "range",
             "required": false,
-            "description": "",
+            "description": "服务完成率周期，含今日；1d 到 90d，默认 30d",
             "type": "string"
           }
         ],
@@ -16729,8 +20072,8 @@
         "tags": [
           "dashboard"
         ],
-        "summary": "医院科室分布",
-        "description": "医院科室分布",
+        "summary": "医院各科室咨询量对比及患者分布",
+        "description": "需 dashboard:view。医院管理限定本院，科室管理限定本院本科室，ADMIN/DASHBOARD 可按 hospitalId 筛选。department/count 直接供咨询量柱状图使用；users 保留患者数。累计未删除会话数，不按消息数或专业咨询单数计；删除患者及医院科室错配不计。未删除科室包含停用及零数据科室，按 count 降序、departmentId 升序；不分页。",
         "operationId": "get_hospital_dashboard_departments",
         "produces": [
           "application/json"
@@ -17224,6 +20567,31 @@
       }
     },
     "/me/account/profile": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "当前登录员工账户概览",
+        "description": "当前登录员工账户概览",
+        "operationId": "get_me_account_profile",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/StaffProfile"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
       "put": {
         "tags": [
           "account"
@@ -17256,6 +20624,33 @@
         "consumes": [
           "application/json"
         ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/me/account/password-status": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "当前登录员工最近密码修改时间",
+        "description": "当前登录员工最近密码修改时间",
+        "operationId": "get_me_account_password-status",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/StaffPasswordStatus"
+            }
+          }
+        },
         "security": [
           {
             "bearerAuth": []
@@ -17306,8 +20701,8 @@
         "tags": [
           "escort"
         ],
-        "summary": "预约管理（公司管理全量列表）",
-        "description": "预约管理（公司管理全量列表）",
+        "summary": "权限范围内预约管理（service:escort:manage）",
+        "description": "权限范围内预约管理（service:escort:manage）",
         "operationId": "get_escort_bookings",
         "produces": [
           "application/json"
@@ -17317,14 +20712,35 @@
             "in": "query",
             "name": "patientId",
             "required": false,
-            "description": "患者ID",
+            "description": "",
+            "type": "integer"
+          },
+          {
+            "in": "query",
+            "name": "caregiverId",
+            "required": false,
+            "description": "",
+            "type": "integer"
+          },
+          {
+            "in": "query",
+            "name": "hospitalId",
+            "required": false,
+            "description": "",
             "type": "integer"
           },
           {
             "in": "query",
             "name": "status",
             "required": false,
-            "description": "WAIT_ACCEPT/CONFIRMED/IN_SERVICE/COMPLETED/CANCELLED",
+            "description": "",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "description": "患者姓名/手机号",
             "type": "string"
           }
         ],
@@ -17498,6 +20914,103 @@
         ]
       }
     },
+    "/dict/hospital-options": {
+      "get": {
+        "tags": [
+          "dict"
+        ],
+        "summary": "当前 PC 角色有权限的医院选项（不分页）",
+        "description": "仅 PC/ALL 端 ADMIN/HOSPITAL_ADMIN/CS/CAREGIVER。ADMIN 全部启用医院；医院/科室管理仅本院；驻点按当前角色 scopeJson.hospitalIds；客服按匹配患者所属医院。仅返回未删除、启用记录，按名称和 ID 排序；空范围返回 []。",
+        "operationId": "get_dict_hospital-options",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/OrganizationOption"
+              },
+              "description": "列表"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/dict/area-options": {
+      "get": {
+        "tags": [
+          "dict"
+        ],
+        "summary": "指定授权医院的院区选项（不分页）",
+        "description": "与 hospital-options 相同的 PC 员工角色。先校验医院授权（越权 code=403），不存在或停用 code=400，再返回该医院启用且未删除的院区；仅 id/name，按名称和 ID 排序；无院区返回 []。",
+        "operationId": "get_dict_area-options",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "hospitalId",
+            "required": true,
+            "description": "医院 ID（必填正整数）",
+            "type": "integer"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/OrganizationOption"
+              },
+              "description": "列表"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/dict/hospitals/stats": {
+      "get": {
+        "tags": [
+          "dict"
+        ],
+        "summary": "医院管理指标统计",
+        "description": "需 org:hospital:view。统计全量未删除医院，包含启用及停用记录。",
+        "operationId": "get_dict_hospitals_stats",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/HospitalStats"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/dict/hospitals/{id}": {
       "get": {
         "tags": [
@@ -17601,6 +21114,33 @@
             "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
             "schema": {
               "$ref": "#/definitions/ApiResponse"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/dict/departments/stats": {
+      "get": {
+        "tags": [
+          "dict"
+        ],
+        "summary": "科室管理指标统计",
+        "description": "需 org:department:view。统计全量未删除科室，包含启用及停用记录。",
+        "operationId": "get_dict_departments_stats",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/DepartmentStats"
             }
           }
         },
@@ -17794,6 +21334,306 @@
             }
           }
         },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/dict/diseases": {
+      "get": {
+        "tags": [
+          "dict"
+        ],
+        "summary": "疾病字典分页",
+        "description": "疾病字典分页",
+        "operationId": "get_dict_diseases",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "description": "疾病名称",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "description": "",
+            "type": "integer"
+          },
+          {
+            "in": "query",
+            "name": "departmentId",
+            "required": false,
+            "description": "",
+            "type": "integer"
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "description": "",
+            "type": "integer"
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "description": "",
+            "type": "integer"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/PageResultDictDisease"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "dict"
+        ],
+        "summary": "新增疾病（公司管理）",
+        "description": "新增疾病（公司管理）",
+        "operationId": "post_dict_diseases",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "body",
+            "name": "body",
+            "required": true,
+            "description": "疾病",
+            "schema": {
+              "$ref": "#/definitions/DiseaseRequest"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "description": "新疾病 ID"
+            }
+          }
+        },
+        "consumes": [
+          "application/json"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/dict/diseases/{id}": {
+      "get": {
+        "tags": [
+          "dict"
+        ],
+        "summary": "疾病详情",
+        "description": "疾病详情",
+        "operationId": "get_dict_diseases_byid",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "id",
+            "type": "integer"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/DictDisease"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "dict"
+        ],
+        "summary": "修改疾病（公司管理）",
+        "description": "修改疾病（公司管理）",
+        "operationId": "put_dict_diseases_byid",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "id",
+            "type": "integer"
+          },
+          {
+            "in": "body",
+            "name": "body",
+            "required": true,
+            "description": "疾病",
+            "schema": {
+              "$ref": "#/definitions/DiseaseRequest"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/ApiResponse"
+            }
+          }
+        },
+        "consumes": [
+          "application/json"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "dict"
+        ],
+        "summary": "删除疾病并解除科室关联（公司管理）",
+        "description": "删除疾病并解除科室关联（公司管理）",
+        "operationId": "delete_dict_diseases_byid",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "id",
+            "type": "integer"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/ApiResponse"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/dict/diseases/{id}/departments": {
+      "get": {
+        "tags": [
+          "dict"
+        ],
+        "summary": "疾病关联科室",
+        "description": "疾病关联科室",
+        "operationId": "get_dict_diseases_byid_departments",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "id",
+            "type": "integer"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/DictDepartment"
+              },
+              "description": "列表"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "dict"
+        ],
+        "summary": "全量保存疾病关联科室（公司管理）",
+        "description": "全量保存疾病关联科室（公司管理）",
+        "operationId": "put_dict_diseases_byid_departments",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "id",
+            "type": "integer"
+          },
+          {
+            "in": "body",
+            "name": "body",
+            "required": true,
+            "description": "关联科室",
+            "schema": {
+              "$ref": "#/definitions/DiseaseDepartmentsRequest"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/ApiResponse"
+            }
+          }
+        },
+        "consumes": [
+          "application/json"
+        ],
         "security": [
           {
             "bearerAuth": []
@@ -18017,8 +21857,8 @@
         "tags": [
           "auth"
         ],
-        "summary": "患者注册（手机号验证码，仅患者可自助注册）",
-        "description": "手术名称/主治医生为服务层必填校验；身份证选填。",
+        "summary": "自助注册已关闭（旧路由兼容，固定业务错误）",
+        "description": "所有账号包含患者统一后台建档，返回 code=400；小程序不得调用此接口创建账号。",
         "operationId": "post_auth_register",
         "produces": [
           "application/json"
@@ -18087,8 +21927,8 @@
         "tags": [
           "auth"
         ],
-        "summary": "患者手机号验证码登录",
-        "description": "患者手机号验证码登录",
+        "summary": "小程序统一手机号验证码登录（后台角色，无角色选择）",
+        "description": "小程序统一手机号验证码登录（后台角色，无角色选择）",
         "operationId": "post_auth_sms-login",
         "produces": [
           "application/json"
@@ -18122,8 +21962,8 @@
         "tags": [
           "auth"
         ],
-        "summary": "微信一键登录（患者）",
-        "description": "服务端 code2session 换 openid：已绑定患者直接返回 token；新用户返回 needRegister=true + bindToken，注册时把 bindToken 带回 /auth/register 完成 openid 绑定（30 分钟有效，一次性）。",
+        "summary": "微信登录（未绑定时验证手机号关联后台账号）",
+        "description": "已绑定微信返回 token；未绑定返回 needBindPhone=true、needRegister=false 和 bindToken。通过 /auth/sms-login 提交 phone/code/bindToken 关联后台已有账号（30 分钟有效）；未知或歧义手机号拒绝登录。",
         "operationId": "post_auth_wx-login",
         "produces": [
           "application/json"
@@ -19173,8 +23013,8 @@
         "tags": [
           "patient"
         ],
-        "summary": "患者列表（时间倒序+姓名/手机号搜索；按数据范围过滤）",
-        "description": "医院管理=医院/科室权限；客服/陪诊师=数据范围患者；医生=本人主治/主管患者。",
+        "summary": "患者列表（按权限范围筛选，创建时间倒序）",
+        "description": "权限范围与全部精确筛选取交集，返回 insuranceId 及 exercisePlanConfigured。",
         "operationId": "get_patients",
         "produces": [
           "application/json"
@@ -19184,8 +23024,29 @@
             "in": "query",
             "name": "keyword",
             "required": false,
-            "description": "姓名/手机号",
+            "description": "姓名、手机号或保险 ID 模糊搜索；纯数字也精确匹配用户 ID",
             "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "patientId",
+            "required": false,
+            "description": "用户 ID，精确匹配",
+            "type": "integer"
+          },
+          {
+            "in": "query",
+            "name": "insuranceId",
+            "required": false,
+            "description": "保险 ID，精确匹配",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "areaId",
+            "required": false,
+            "description": "院区 ID，可从 /patients/area-options 获取",
+            "type": "integer"
           },
           {
             "in": "query",
@@ -19203,9 +23064,23 @@
           },
           {
             "in": "query",
+            "name": "doctorId",
+            "required": false,
+            "description": "医生库 ID",
+            "type": "integer"
+          },
+          {
+            "in": "query",
+            "name": "disease",
+            "required": false,
+            "description": "疾病关键词",
+            "type": "string"
+          },
+          {
+            "in": "query",
             "name": "healthStatus",
             "required": false,
-            "description": "良好/关注/警告",
+            "description": "NORMAL/ATTENTION/ABNORMAL，按实时计算结果筛选",
             "type": "string"
           },
           {
@@ -19234,7 +23109,7 @@
           "200": {
             "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
             "schema": {
-              "$ref": "#/definitions/PageResultPatient"
+              "$ref": "#/definitions/PageResultPatientView"
             }
           }
         },
@@ -19249,7 +23124,7 @@
           "patient"
         ],
         "summary": "新增患者（公司管理）",
-        "description": "新增患者（公司管理）",
+        "description": "新建时可传最长 32 字符的保险 ID。字段为字符串，可保留前导零。PC 表单传 recheckTime（复查时间自由文本；无安排时传无）及可选 precautions，已有客户端省略时兼容。",
         "operationId": "post_patients",
         "produces": [
           "application/json"
@@ -19259,7 +23134,7 @@
             "in": "body",
             "name": "body",
             "required": true,
-            "description": "患者",
+            "description": "患者档案，insuranceId 为可选保险 ID",
             "schema": {
               "$ref": "#/definitions/Patient"
             }
@@ -19321,8 +23196,8 @@
         "tags": [
           "patient"
         ],
-        "summary": "修改患者（公司管理）",
-        "description": "修改患者（公司管理）",
+        "summary": "修改患者及标记复查已提醒",
+        "description": "沿用患者编辑权限。复查时间变更后重新待提醒，传无清除安排。联系用户后，传 markRecheckReminded=true 和当前 recheckTime 标记，时间已变更返回业务码 409。只记录处理状态，接口不发送消息。",
         "operationId": "put_patients_byid",
         "produces": [
           "application/json"
@@ -19339,9 +23214,9 @@
             "in": "body",
             "name": "body",
             "required": true,
-            "description": "患者",
+            "description": "要更新的字段",
             "schema": {
-              "$ref": "#/definitions/Patient"
+              "$ref": "#/definitions/PatientUpdateRequest"
             }
           }
         ],
@@ -19620,8 +23495,8 @@
         "tags": [
           "user"
         ],
-        "summary": "患者首页聚合（术后天数/顾问名片/健康监测/陪诊/待确认告知书）",
-        "description": "患者首页聚合（术后天数/顾问名片/健康监测/陪诊/待确认告知书）",
+        "summary": "患者首页聚合（术后信息/健康监测/陪诊/告知书/六餐入口）",
+        "description": "患者首页聚合（术后信息/健康监测/陪诊/告知书/六餐入口）",
         "operationId": "get_me_home",
         "produces": [
           "application/json"
@@ -19833,8 +23708,8 @@
         "tags": [
           "user"
         ],
-        "summary": "扫一扫添加：创建异步 OCR 任务（附件1样表结构化）",
-        "description": "创建 PENDING 任务并立即返回；后台 TokenHub 视觉模型识别，前端轮询 GET。AI 未启用/未配置 key 时返回业务错误，不创建任务；不允许 mock。",
+        "summary": "扫一扫添加：LLM 自动分类病历/检验报告",
+        "description": "只传 imageUrls（scanType 已忽略）；后台 TokenHub 视觉模型自动分类并抽取病历字段/检验指标。AI 未启用/未配置 key 时返回业务错误，不创建任务；不允许 mock。",
         "operationId": "post_me_medical-record_scan",
         "produces": [
           "application/json"
@@ -19844,7 +23719,7 @@
             "in": "body",
             "name": "body",
             "required": true,
-            "description": "病历图片",
+            "description": "病历/检验图片",
             "schema": {
               "$ref": "#/definitions/OcrScanRequest"
             }
@@ -19873,8 +23748,8 @@
         "tags": [
           "user"
         ],
-        "summary": "OCR 识别结果（fields+confidence+missing）",
-        "description": "PENDING 无结果；SUCCESS 返回结构化结果；FAILED 返回 failReason，前端引导人工录入。",
+        "summary": "OCR 识别结果（docType+fields+labReports）",
+        "description": "PENDING 无结果；SUCCESS 返回分类、病历字段与检验报告（含自动入库结果）；FAILED 返回 failReason，前端引导人工录入。",
         "operationId": "get_me_medical-record_scan_bytaskId",
         "produces": [
           "application/json"
@@ -19903,13 +23778,48 @@
         ]
       }
     },
+    "/me/medical-record/scan/{taskId}/apply": {
+      "post": {
+        "tags": [
+          "user"
+        ],
+        "summary": "重试 OCR 检验自动入库（幂等）",
+        "description": "从 task.result_json 重新 upsert 检验记录；任务没有可入库的检验报告时返回 400。",
+        "operationId": "post_me_medical-record_scan_bytaskId_apply",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "taskId",
+            "required": true,
+            "description": "任务ID",
+            "type": "integer"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/OcrApplyResponse"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/me/medical-record/confirm": {
       "post": {
         "tags": [
           "user"
         ],
         "summary": "确认 OCR 结果回填 patient + 病历/检验指标（部分更新）",
-        "description": "basicInfoPatch 同一事务写 patient（姓名/性别/年龄/身份证/手机号/身高体重）+ patient_medical_record（source=OCR）；labModule+indicators 另写一条检验 health_record（同 taskId+module 10 分钟幂等）；都不传时兼容旧客户端，整个 body 视为补丁字段。",
+        "description": "basicInfoPatch 同一事务写 patient + patient_medical_record（source=OCR）；labModule+indicators 按 patient+module+recordDate upsert（不覆盖 STAFF 记录）；都不传时兼容旧客户端，整个 body 视为补丁字段。",
         "operationId": "post_me_medical-record_confirm",
         "produces": [
           "application/json"
@@ -20287,12 +24197,20 @@
           "health"
         ],
         "summary": "我的健康档案（基本信息+肿瘤标志物/血常规/肝功能 records+historyTrend）",
-        "description": "我的健康档案（基本信息+肿瘤标志物/血常规/肝功能 records+historyTrend）",
+        "description": "range 只过滤三个检验模块的 records/historyTrend（含今天；窗口内无记录时返回空，不回退窗口外历史）；basicInfo 不受影响。",
         "operationId": "get_me_health-archive",
         "produces": [
           "application/json"
         ],
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "range",
+            "required": false,
+            "description": "all 全部（默认）/30d 近30天/7d 近7天",
+            "type": "string"
+          }
+        ],
         "responses": {
           "200": {
             "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
@@ -20408,7 +24326,7 @@
           "health"
         ],
         "summary": "提交 PSQI 作答→服务端计分（0-21+7维度）",
-        "description": "漏答无效不生成结果；计分规则见 measurement.docx。",
+        "description": "漏答无效不生成结果；有效提交同步生成睡眠建议并保存，模型失败仍返回评分。计分规则见 measurement.docx。",
         "operationId": "post_me_scales_psqi_submissions",
         "produces": [
           "application/json"
@@ -21302,6 +25220,91 @@
         ]
       }
     },
+    "/conversations/{id}/doctors": {
+      "get": {
+        "tags": [
+          "conversation"
+        ],
+        "summary": "当前群医生名单（具体医生库ID）",
+        "description": "有当前群访问权的角色可读。主治/主管身份不自动获得群权限。",
+        "operationId": "get_conversations_byid_doctors",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "会话ID",
+            "type": "integer"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "description": "doctorIds（dict_doctor.id）"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "conversation"
+        ],
+        "summary": "后台维护群医生名单（全量替换）",
+        "description": "需 chat:assign 权限且 ADMIN/CS，CS 受患者范围限制。空数组清空；后台已有启用医生方可加入。入群不扩展临床档案权限。",
+        "operationId": "put_conversations_byid_doctors",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "会话ID",
+            "type": "integer"
+          },
+          {
+            "in": "body",
+            "name": "body",
+            "required": true,
+            "description": "完整医生名单",
+            "schema": {
+              "$ref": "#/definitions/GroupDoctorsRequest"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/ApiResponse"
+            }
+          }
+        },
+        "consumes": [
+          "application/json"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/conversations/{id}/status": {
       "put": {
         "tags": [
@@ -21454,7 +25457,7 @@
         "tags": [
           "conversation"
         ],
-        "summary": "发送消息（患者/客服/陪诊师；文本/图片/健康卡片）",
+        "summary": "发送消息（患者/客服/陪诊师/群医生；支持艾特同群医生）",
         "description": "content 不全局必填：TEXT 需 content、IMAGE 需 imageUrl、HEALTH_CARD 需 healthType 或 content。实时推送 WebSocket：/api/v1/ws?token=xxx，事件 message.new",
         "operationId": "post_conversations_byid_messages",
         "produces": [
@@ -21665,7 +25668,7 @@
           "conversation"
         ],
         "summary": "我的会话（两段式：会话入口+站内通知）",
-        "description": "患者=私人健康顾问单会话；客服/陪诊师=数据范围内患者会话；医生不授权本路由。",
+        "description": "患者=私人健康顾问单会话；客服/陪诊师=数据范围内患者会话；医生仅返回后台明确加入的群。",
         "operationId": "get_me_conversations",
         "produces": [
           "application/json"
@@ -22005,6 +26008,20 @@
           },
           {
             "in": "query",
+            "name": "department",
+            "required": false,
+            "description": "按科室名称筛选",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "publishStatus",
+            "required": false,
+            "description": "发布状态：DRAFT 草稿 / PUBLISHED 已发布",
+            "type": "string"
+          },
+          {
+            "in": "query",
             "name": "page",
             "required": false,
             "description": "页码（默认 1）",
@@ -22036,8 +26053,8 @@
         "tags": [
           "kb"
         ],
-        "summary": "新增知识条目（人工客服）",
-        "description": "新增知识条目（人工客服）",
+        "summary": "新增知识条目（管理员或客服）",
+        "description": "新增知识条目（管理员或客服）",
         "operationId": "post_kb_entries",
         "produces": [
           "application/json"
@@ -22076,8 +26093,8 @@
         "tags": [
           "kb"
         ],
-        "summary": "修改知识条目（人工客服）",
-        "description": "修改知识条目（人工客服）",
+        "summary": "修改知识条目（管理员或客服）",
+        "description": "修改知识条目（管理员或客服）",
         "operationId": "put_kb_entries_byid",
         "produces": [
           "application/json"
@@ -22121,8 +26138,8 @@
         "tags": [
           "kb"
         ],
-        "summary": "删除知识条目（人工客服）",
-        "description": "删除知识条目（人工客服）",
+        "summary": "删除知识条目（公司管理员或客服）",
+        "description": "删除知识条目（公司管理员或客服）",
         "operationId": "delete_kb_entries_byid",
         "produces": [
           "application/json"
@@ -22570,8 +26587,8 @@
         "tags": [
           "cs"
         ],
-        "summary": "客服工作台统计（高意向/待沟通/待回复）",
-        "description": "pendingReply：只看每个会话最后一条消息，来自患者且 read_json 不含当前客服 userId（解析失败按未读）。",
+        "summary": "客服工作台统计（高意向/待沟通/待回复/未读消息）",
+        "description": "pendingReply：只看每个会话最后一条消息，来自患者且 read_json 不含当前客服 userId（解析失败按未读）。unreadMessages：范围内会话未读消息总条数，供工作台“x 条未读”角标。",
         "operationId": "get_cs_stats",
         "produces": [
           "application/json"
@@ -23131,8 +27148,8 @@
         "tags": [
           "doctor"
         ],
-        "summary": "只读群聊（会话+成员槽位+消息；进入自动审计）",
-        "description": "医生无发送/编辑/状态等写权限（路由不授权）。",
+        "summary": "医生群聊（仅后台群成员；进入自动审计）",
+        "description": "医生可通过 /conversations/{id}/messages 发送和编辑本人消息、标记已读；必须后台加入该群，不扩大患者档案范围。",
         "operationId": "get_doctor_patients_byid_conversation",
         "produces": [
           "application/json"
@@ -23355,8 +27372,8 @@
         "tags": [
           "escort"
         ],
-        "summary": "陪诊师订单列表（分页）",
-        "description": "陪诊师订单列表（分页）",
+        "summary": "管理端和陪诊师统一订单列表（分页）",
+        "description": "陪诊师只查本人订单。持 service:escort:manage 的公司管理、医院/科室管理和客服按患者范围访问。",
         "operationId": "get_escort_orders",
         "produces": [
           "application/json"
@@ -23366,7 +27383,35 @@
             "in": "query",
             "name": "status",
             "required": false,
-            "description": "WAIT_ACCEPT/CONFIRMED/IN_SERVICE/COMPLETED/CANCELLED",
+            "description": "订单状态，默认排除 CANCELLED；传 ALL 包含取消单",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "patientId",
+            "required": false,
+            "description": "患者 ID",
+            "type": "integer"
+          },
+          {
+            "in": "query",
+            "name": "caregiverId",
+            "required": false,
+            "description": "陪诊师 ID，不扩大权限范围",
+            "type": "integer"
+          },
+          {
+            "in": "query",
+            "name": "hospitalId",
+            "required": false,
+            "description": "预约医院 ID",
+            "type": "integer"
+          },
+          {
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "description": "用户姓名、驻点人员、医院或科室；管理角色也可搜患者手机号",
             "type": "string"
           },
           {
@@ -23404,8 +27449,8 @@
         "tags": [
           "escort"
         ],
-        "summary": "订单详情（待服务=患者+风险提示；完成/取消=服务记录+打卡）",
-        "description": "订单详情（待服务=患者+风险提示；完成/取消=服务记录+打卡）",
+        "summary": "驻点和陪诊师本人订单详情（含患者基本信息、服务记录与打卡）",
+        "description": "PC 驻点和小程序陪诊师可查看本人负责的订单，要求基础角色 CAREGIVER。其他驻点的订单返回 403。",
         "operationId": "get_escort_orders_byid",
         "produces": [
           "application/json"
@@ -23645,8 +27690,8 @@
         "tags": [
           "escort"
         ],
-        "summary": "陪诊师个人统计（累计服务/本月/评分）",
-        "description": "陪诊师个人统计（累计服务/本月/评分）",
+        "summary": "陪诊师个人资料+统计（姓名/头像/电话/简介/年限/评分/累计/本月）",
+        "description": "陪诊师个人资料+统计（姓名/头像/电话/简介/年限/评分/累计/本月）",
         "operationId": "get_escort_profile-stats",
         "produces": [
           "application/json"
@@ -23745,7 +27790,7 @@
           "risk"
         ],
         "summary": "风险提示列表（PC客服核心模块）",
-        "description": "风险提示列表（PC客服核心模块）",
+        "description": "按登录角色限制患者范围；列表回填医院、科室、中文等级、最近有效测量及今日用药状态。",
         "operationId": "get_risk-alerts",
         "produces": [
           "application/json"
@@ -23846,7 +27891,7 @@
           "risk"
         ],
         "summary": "风险统计（未处理/高中低）",
-        "description": "风险统计（未处理/高中低）",
+        "description": "公司管理、客服、医院管理、科室管理和驻点可读，统计范围与同角色的预警列表一致。",
         "operationId": "get_risk-alerts_summary",
         "produces": [
           "application/json"
@@ -23996,7 +28041,7 @@
           "staff"
         ],
         "summary": "新增员工（多角色）",
-        "description": "新增员工（多角色）",
+        "description": "陪诊师可传 responsibleArea 设置一个负责区域，兼容原 levelOrArea。",
         "operationId": "post_staff",
         "produces": [
           "application/json"
@@ -24025,6 +28070,37 @@
         "consumes": [
           "application/json"
         ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/staff/caregiver-areas": {
+      "get": {
+        "tags": [
+          "staff"
+        ],
+        "summary": "后台可见的陪诊师负责区域列表",
+        "description": "PC/ALL 的公司管理、医院管理、科室管理、客服及驻点按各自可见范围查询。",
+        "operationId": "get_staff_caregiver-areas",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "去重后的负责区域名称"
+            }
+          }
+        },
         "security": [
           {
             "bearerAuth": []
@@ -24430,7 +28506,7 @@
             "in": "query",
             "name": "healthStatus",
             "required": false,
-            "description": "良好/关注/警告",
+            "description": "NORMAL/ATTENTION/ABNORMAL，按实时计算结果筛选",
             "type": "string"
           },
           {
@@ -25352,7 +29428,7 @@
             "in": "query",
             "name": "type",
             "required": false,
-            "description": "MANUAL_SERVICE/SYSTEM/ARTICLE/RISK",
+            "description": "MANUAL_SERVICE/SYSTEM/ARTICLE/RISK/CHAT_MENTION",
             "type": "string"
           },
           {
@@ -25556,8 +29632,8 @@
         "tags": [
           "file"
         ],
-        "summary": "本地存储读取（开发用；匿名可访问）",
-        "description": "本地存储读取（开发用；匿名可访问）",
+        "summary": "文件读取（匿名可访问）",
+        "description": "文件读取（匿名可访问）",
         "operationId": "get_files_bydir_byfilename",
         "produces": [
           "application/octet-stream"
@@ -25576,6 +29652,13 @@
             "required": true,
             "description": "文件名",
             "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "thumbnail",
+            "required": false,
+            "description": "COS 图片缩略图，等比限制在 320×320 像素以内",
+            "type": "boolean"
           }
         ],
         "responses": {
@@ -25587,6 +29670,1081 @@
             }
           }
         }
+      }
+    },
+    "/patients/health-overview": {
+      "get": {
+        "tags": [
+          "patient"
+        ],
+        "summary": "权限范围内患者健康概览（筛选前）",
+        "description": "权限范围内患者健康概览（筛选前）",
+        "operationId": "get_patients_health-overview",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/PatientHealthOverview"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/patients/{id}/health-snapshot": {
+      "get": {
+        "tags": [
+          "patient"
+        ],
+        "summary": "患者实时健康快照（范围校验）",
+        "description": "患者实时健康快照（范围校验）",
+        "operationId": "get_patients_byid_health-snapshot",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "ID",
+            "type": "integer"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/PatientHealthSnapshot"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/notifications/unread-summary": {
+      "get": {
+        "tags": [
+          "notification"
+        ],
+        "summary": "当前身份未读分类汇总",
+        "description": "当前身份未读分类汇总",
+        "operationId": "get_notifications_unread-summary",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/NotificationUnreadSummary"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/notifications/read-category": {
+      "put": {
+        "tags": [
+          "notification"
+        ],
+        "summary": "按分类标记已读（聊天单独标记）",
+        "description": "按分类标记已读（聊天单独标记）",
+        "operationId": "put_notifications_read-category",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "body",
+            "name": "body",
+            "required": true,
+            "description": "分类",
+            "schema": {
+              "$ref": "#/definitions/NotificationReadCategory"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/ApiResponse"
+            }
+          }
+        },
+        "consumes": [
+          "application/json"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/message-center/templates": {
+      "get": {
+        "tags": [
+          "notification"
+        ],
+        "summary": "消息模板列表（message:manage）",
+        "description": "消息模板列表（message:manage）",
+        "operationId": "get_message-center_templates",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "description": "",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "scene",
+            "required": false,
+            "description": "",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "description": "",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/MessageTemplateListItem"
+              },
+              "description": "列表"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "notification"
+        ],
+        "summary": "新增消息模板（message:manage）",
+        "description": "新增消息模板（message:manage）",
+        "operationId": "post_message-center_templates",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "body",
+            "name": "body",
+            "required": true,
+            "description": "模板",
+            "schema": {
+              "$ref": "#/definitions/MessageTemplate"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/MessageTemplate"
+            }
+          }
+        },
+        "consumes": [
+          "application/json"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/message-center/templates/{id}": {
+      "put": {
+        "tags": [
+          "notification"
+        ],
+        "summary": "更新完整消息模板（message:manage）",
+        "description": "更新完整消息模板（message:manage）",
+        "operationId": "put_message-center_templates_byid",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "ID",
+            "type": "integer"
+          },
+          {
+            "in": "body",
+            "name": "body",
+            "required": true,
+            "description": "完整模板",
+            "schema": {
+              "$ref": "#/definitions/MessageTemplate"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/MessageTemplate"
+            }
+          }
+        },
+        "consumes": [
+          "application/json"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "notification"
+        ],
+        "summary": "删除消息模板（message:manage）",
+        "description": "删除消息模板（message:manage）",
+        "operationId": "delete_message-center_templates_byid",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "ID",
+            "type": "integer"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/ApiResponse"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/message-center/templates/{id}/status": {
+      "put": {
+        "tags": [
+          "notification"
+        ],
+        "summary": "启停消息模板（message:manage）",
+        "description": "启停消息模板（message:manage）",
+        "operationId": "put_message-center_templates_byid_status",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "ID",
+            "type": "integer"
+          },
+          {
+            "in": "body",
+            "name": "body",
+            "required": true,
+            "description": "状态",
+            "schema": {
+              "$ref": "#/definitions/MessageTemplateStatus"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/ApiResponse"
+            }
+          }
+        },
+        "consumes": [
+          "application/json"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/message-center/rules": {
+      "get": {
+        "tags": [
+          "notification"
+        ],
+        "summary": "消息触发规则（message:manage）",
+        "description": "消息触发规则（message:manage）",
+        "operationId": "get_message-center_rules",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/MessageTriggerRule"
+              },
+              "description": "列表"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/message-center/rules/{id}": {
+      "put": {
+        "tags": [
+          "notification"
+        ],
+        "summary": "更新触发规则（scene/code不可变，message:manage）",
+        "description": "更新触发规则（scene/code不可变，message:manage）",
+        "operationId": "put_message-center_rules_byid",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "ID",
+            "type": "integer"
+          },
+          {
+            "in": "body",
+            "name": "body",
+            "required": true,
+            "description": "完整规则",
+            "schema": {
+              "$ref": "#/definitions/MessageTriggerRule"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/MessageTriggerRule"
+            }
+          }
+        },
+        "consumes": [
+          "application/json"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/message-center/records": {
+      "get": {
+        "tags": [
+          "notification"
+        ],
+        "summary": "发送台账（message:manage，与本人收件箱共享已读状态）",
+        "description": "发送台账（message:manage，与本人收件箱共享已读状态）",
+        "operationId": "get_message-center_records",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "scene",
+            "required": false,
+            "description": "",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "sendStatus",
+            "required": false,
+            "description": "",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "description": "",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "description": "",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "userType",
+            "required": false,
+            "description": "",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "channel",
+            "required": false,
+            "description": "",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "startTime",
+            "required": false,
+            "description": "",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "endTime",
+            "required": false,
+            "description": "",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "userId",
+            "required": false,
+            "description": "",
+            "type": "integer"
+          },
+          {
+            "in": "query",
+            "name": "isRead",
+            "required": false,
+            "description": "",
+            "type": "integer"
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "description": "默认1",
+            "type": "integer"
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "description": "默认20，上限200",
+            "type": "integer"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/PageResultNotification"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/message-center/statistics": {
+      "get": {
+        "tags": [
+          "notification"
+        ],
+        "summary": "消息台账统计（message:manage）",
+        "description": "消息台账统计（message:manage）",
+        "operationId": "get_message-center_statistics",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "scene",
+            "required": false,
+            "description": "",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "startTime",
+            "required": false,
+            "description": "",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "endTime",
+            "required": false,
+            "description": "",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/MessageStatistics"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/patients/{patientId}/doctor-notes": {
+      "post": {
+        "tags": [
+          "doctor"
+        ],
+        "summary": "向指定医生发送留言（chat:send或consult:create）",
+        "description": "向指定医生发送留言（chat:send或consult:create）",
+        "operationId": "post_patients_bypatientId_doctor-notes",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "patientId",
+            "required": true,
+            "description": "患者ID",
+            "type": "integer"
+          },
+          {
+            "in": "body",
+            "name": "body",
+            "required": true,
+            "description": "留言",
+            "schema": {
+              "$ref": "#/definitions/DoctorNoteRequest"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "description": "留言ID"
+            }
+          }
+        },
+        "consumes": [
+          "application/json"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "get": {
+        "tags": [
+          "doctor"
+        ],
+        "summary": "患者医生留言与各接收人回执（客服；医生仅返回本人回执）",
+        "description": "患者医生留言与各接收人回执（客服；医生仅返回本人回执）",
+        "operationId": "get_patients_bypatientId_doctor-notes",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "patientId",
+            "required": true,
+            "description": "患者ID",
+            "type": "integer"
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "description": "页码（默认 1）",
+            "type": "integer"
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "description": "每页条数（默认 20，服务端上限 100）",
+            "type": "integer"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/PageResultDoctorNoteView"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/doctor/notes": {
+      "get": {
+        "tags": [
+          "doctor"
+        ],
+        "summary": "当前医生接收留言列表",
+        "description": "当前医生接收留言列表",
+        "operationId": "get_doctor_notes",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "patientId",
+            "required": false,
+            "description": "",
+            "type": "integer"
+          },
+          {
+            "in": "query",
+            "name": "isRead",
+            "required": false,
+            "description": "",
+            "type": "boolean"
+          },
+          {
+            "in": "query",
+            "name": "replied",
+            "required": false,
+            "description": "",
+            "type": "boolean"
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "description": "页码（默认 1）",
+            "type": "integer"
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "description": "每页条数（默认 20，服务端上限 100）",
+            "type": "integer"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/PageResultDoctorNoteView"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/doctor/notes/unread-counts": {
+      "get": {
+        "tags": [
+          "doctor"
+        ],
+        "summary": "按患者汇总当前医生未读留言",
+        "description": "按患者汇总当前医生未读留言",
+        "operationId": "get_doctor_notes_unread-counts",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "patientIds",
+            "required": false,
+            "description": "可选患者ID列表",
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "collectionFormat": "csv"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/doctor/notes/{id}/read": {
+      "put": {
+        "tags": [
+          "doctor"
+        ],
+        "summary": "当前医生标记留言已读",
+        "description": "当前医生标记留言已读",
+        "operationId": "put_doctor_notes_byid_read",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "ID",
+            "type": "integer"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/ApiResponse"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/doctor/notes/{id}/replied": {
+      "put": {
+        "tags": [
+          "doctor"
+        ],
+        "summary": "当前医生标记留言已回复并已读",
+        "description": "当前医生标记留言已回复并已读",
+        "operationId": "put_doctor_notes_byid_replied",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "ID",
+            "type": "integer"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/ApiResponse"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/escort/active-service": {
+      "get": {
+        "tags": [
+          "escort"
+        ],
+        "summary": "当前陪诊师进行中服务（无则null）",
+        "description": "当前陪诊师进行中服务（无则null）",
+        "operationId": "get_escort_active-service",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/EscortOrderDetail"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/escort/service-records": {
+      "get": {
+        "tags": [
+          "escort"
+        ],
+        "summary": "权限范围内服务记录（service:escort:manage）",
+        "description": "权限范围内服务记录（service:escort:manage）",
+        "operationId": "get_escort_service-records",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "patientId",
+            "required": false,
+            "description": "",
+            "type": "integer"
+          },
+          {
+            "in": "query",
+            "name": "caregiverId",
+            "required": false,
+            "description": "",
+            "type": "integer"
+          },
+          {
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "description": "患者、驻点人员、操作人或服务内容等记录文字",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "taskCompleted",
+            "required": false,
+            "description": "",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "description": "",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "description": "",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "description": "页码（默认 1）",
+            "type": "integer"
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "description": "每页条数（默认 20，服务端上限 100）",
+            "type": "integer"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/PageResultEscortServiceRecordDetail"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/escort/service-records/{id}": {
+      "get": {
+        "tags": [
+          "escort"
+        ],
+        "summary": "服务记录与证据详情（service:escort:manage）",
+        "description": "服务记录与证据详情（service:escort:manage）",
+        "operationId": "get_escort_service-records_byid",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "ID",
+            "type": "integer"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/EscortServiceRecordDetail"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/escort/service-records/stats": {
+      "get": {
+        "tags": [
+          "escort"
+        ],
+        "summary": "服务记录证据完整度统计（service:escort:manage）",
+        "description": "服务记录证据完整度统计（service:escort:manage）",
+        "operationId": "get_escort_service-records_stats",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "patientId",
+            "required": false,
+            "description": "",
+            "type": "integer"
+          },
+          {
+            "in": "query",
+            "name": "caregiverId",
+            "required": false,
+            "description": "",
+            "type": "integer"
+          },
+          {
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "description": "患者、驻点人员、操作人或服务内容等记录文字",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "taskCompleted",
+            "required": false,
+            "description": "",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "description": "",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "description": "",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 状态恒为 200，语义由响应体 code 表达：0成功 / 400业务错误(弹message不跳登录) / 401 access失效(静默刷新重试) / 402 refresh失效(清凭证跳登录) / 403无权限 / 500服务端错误",
+            "schema": {
+              "$ref": "#/definitions/EscortServiceRecordStats"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
       }
     }
   }

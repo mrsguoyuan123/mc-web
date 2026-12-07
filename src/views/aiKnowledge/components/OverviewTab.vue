@@ -468,19 +468,19 @@ onBeforeUnmount(() => {
   scrollbar-color: #c4c9d4 transparent;
 }
 
+
 .issue-scroll::-webkit-scrollbar {
   width: 6px;
+  height: 6px;
 }
-
 .issue-scroll::-webkit-scrollbar-track {
   background: transparent;
+  border-radius: 3px;
 }
-
 .issue-scroll::-webkit-scrollbar-thumb {
-  background: #d4d8e0;
-  border-radius: 999px;
+  background: #d8dee8;
+  border-radius: 3px;
 }
-
 .issue-scroll::-webkit-scrollbar-thumb:hover {
   background: #b6bcc8;
 }

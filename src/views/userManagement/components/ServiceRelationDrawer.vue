@@ -1,38 +1,43 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
-import { Refresh, Edit, UserFilled, Service, Avatar, Clock } from '@element-plus/icons-vue'
+import { computed, nextTick, ref, watch } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import {
+  Avatar,
+  ChatRound,
+  Connection,
+  Delete,
+  Refresh,
+  Service,
+  View
+} from '@element-plus/icons-vue'
+import {
+  deletePatientsMatchByrelationTypeById,
   getPatientServiceRelationsById,
-  getEscortQuotaRecordsById
+  getStaffPage,
+  updatePatientMatchById
 } from '../../../api/index.js'
-import {
-  displayText,
-  formatTime,
-  toPage,
-  RELATION_TYPE_TEXT
-} from '../../../utils/index.js'
+import { RELATION_TYPE_TEXT, displayText, formatTime } from '../../../utils/index.js'
+import VisitServiceRecordDialog from './VisitServiceRecordDialog.vue'
 
 const props = defineProps({
   visible: { type: Boolean, default: false },
   record: { type: Object, default: () => ({}) }
 })
 
-const emit = defineEmits([
-  'update:visible',
-  'edit-match',
-  'edit-doctor',
-  'edit-quota'
-])
+const emit = defineEmits(['update:visible', 'changed', 'view-communications'])
 
-// 接口未就绪前统一使用空数组 + 加载态，统计/指标缺省显示 0 或 -
 const loading = ref(false)
-const logLoading = ref(false)
-const activeTab = ref('relation')
+const staffLoading = ref(false)
 const relations = ref({ current: null, logs: [] })
-const quotaLogs = ref([])
-const quotaTotal = ref(0)
-const quotaPage = ref(1)
-const quotaPageSize = ref(10)
+const staffOptions = ref({ CS: [], CAREGIVER: [] })
+const staffNameMap = ref({})
+
+const assignVisible = ref(false)
+const assignSubmitting = ref(false)
+const assignType = ref('CS')
+const assignStaffId = ref('')
+
+const serviceRecordVisible = ref(false)
 
 const patient = computed(() => props.record || {})
 const patientId = computed(() => (patient.value.id ? String(patient.value.id) : ''))
@@ -44,55 +49,121 @@ const drawerVisible = computed({
   set: (value) => emit('update:visible', value)
 })
 
-const pickText = (...values) => {
-  for (const value of values) {
-    if (value !== undefined && value !== null && value !== '') return String(value)
+const hasValue = (value) => value !== undefined && value !== null && value !== ''
+const firstValue = (...values) => values.find((value) => hasValue(value)) || ''
+
+const normalizePerson = (value) => {
+  if (!value) return null
+  if (typeof value === 'object') {
+    const name = firstValue(value.name, value.userName, value.staffName, value.nickName)
+    const id = hasValue(value.id) ? String(value.id) : ''
+    return id || name ? { id, name: name || '' } : null
   }
-  return '-'
+  return { id: '', name: String(value) }
+}
+
+const personFromFields = (source, idKeys, nameKeys) => {
+  const id = firstValue(...idKeys.map((key) => source?.[key]))
+  const name = firstValue(...nameKeys.map((key) => source?.[key]))
+  if (!hasValue(id) && !hasValue(name)) return null
+  return {
+    id: hasValue(id) ? String(id) : '',
+    name: hasValue(name) ? String(name) : ''
+  }
+}
+
+const rememberPerson = (person) => {
+  if (person?.id && person.name) staffNameMap.value[String(person.id)] = person.name
+}
+
+const resolveCsPerson = () => {
+  const person =
+    normalizePerson(current.value.customerService) ||
+    normalizePerson(current.value.cs) ||
+    personFromFields(
+      current.value,
+      ['csId', 'serviceCsId', 'customerServiceId'],
+      ['csName', 'serviceCsName', 'csStaffName']
+    ) ||
+    personFromFields(
+      patient.value,
+      ['matchedCsId', 'csId'],
+      ['matchedCsName', 'csName', 'serviceCsName']
+    )
+  rememberPerson(person)
+  return person
+}
+
+const resolveCaregiverPerson = () => {
+  const person =
+    normalizePerson(current.value.caregiver) ||
+    normalizePerson(current.value.caregiverInfo) ||
+    normalizePerson(current.value.station) ||
+    personFromFields(
+      current.value,
+      ['caregiverId', 'stationId', 'matchedCaregiverId'],
+      ['caregiverName', 'escortName', 'stationName']
+    ) ||
+    personFromFields(
+      patient.value,
+      ['caregiverId', 'stationId', 'matchedCaregiverId'],
+      ['matchedCaregiverName', 'caregiverName', 'stationName']
+    )
+  rememberPerson(person)
+  return person
 }
 
 const relationCards = computed(() => [
   {
-    key: 'doctor',
-    label: '主治医生',
-    icon: UserFilled,
-    name: pickText(current.value.doctorName, current.value.attendingDoctorName, patient.value.attendingDoctorName),
-    extra: pickText(current.value.doctorTitle, patient.value.doctorTitle),
-    event: 'edit-doctor',
-    emptyTip: '尚未绑定主治医生'
-  },
-  {
-    key: 'cs',
+    key: 'CS',
+    shortLabel: '客服',
     label: '服务客服',
+    currentLabel: '当前客服',
     icon: Service,
-    name: pickText(current.value.csName, patient.value.csName),
-    extra: pickText(current.value.csLevel, patient.value.csLevel),
-    event: 'edit-match',
-    emptyTip: '尚未匹配服务客服'
+    avatarClass: 'cs-avatar',
+    person: resolveCsPerson(),
+    placeholder: '未指定客服',
+    selectPlaceholder: '请选择客服人员',
+    uniqueTip: '每位用户同一时间仅绑定一名客服'
   },
   {
-    key: 'caregiver',
+    key: 'CAREGIVER',
+    shortLabel: '陪诊师',
     label: '服务陪诊师',
+    currentLabel: '当前陪诊师',
     icon: Avatar,
-    name: pickText(current.value.caregiverName, current.value.stationName, patient.value.caregiverName),
-    extra: pickText(current.value.caregiverArea, patient.value.caregiverArea),
-    event: 'edit-match',
-    emptyTip: '尚未匹配服务陪诊师'
+    avatarClass: 'caregiver-avatar',
+    person: resolveCaregiverPerson(),
+    placeholder: '未指定陪诊师',
+    selectPlaceholder: '请选择陪诊师',
+    uniqueTip: '每位用户同一时间仅绑定一名陪诊师'
   }
 ])
 
-const remainingQuota = computed(() => {
-  const quota = patient.value.escortQuota ?? current.value.escortQuota
-  return Number.isFinite(Number(quota)) ? Number(quota) : 0
-})
+const cardName = (card) => card.person?.name || card.placeholder
+const cardBound = (card) => Boolean(card.person?.id || card.person?.name)
+const avatarText = (card) => (card.person?.name ? String(card.person.name).trim().charAt(0) : '?')
 
-const relationTypeText = (type) => RELATION_TYPE_TEXT[type] || displayText(type)
+const relationTypeLabel = (type) =>
+  relationCards.value.find((item) => item.key === type)?.label ||
+  RELATION_TYPE_TEXT[type] ||
+  displayText(type)
+
+const resolveLogName = (id, name) => {
+  if (hasValue(name)) return String(name)
+  if (!hasValue(id)) return '未指定'
+  return staffNameMap.value[String(id)] || `人员 ${id}`
+}
+const logBeforeText = (row) => resolveLogName(row.beforeId, row.beforeName)
+const logAfterText = (row) => resolveLogName(row.afterId, row.afterName)
+
+const assignTitle = computed(() => (assignType.value === 'CS' ? '更换服务客服' : '更换服务陪诊师'))
+const currentAssignOptions = computed(() => staffOptions.value[assignType.value] || [])
 
 const resetState = () => {
   relations.value = { current: null, logs: [] }
-  quotaLogs.value = []
-  quotaTotal.value = 0
-  quotaPage.value = 1
+  assignVisible.value = false
+  assignStaffId.value = ''
 }
 
 const loadRelations = async () => {
@@ -107,283 +178,486 @@ const loadRelations = async () => {
       current: res?.current ?? null,
       logs: Array.isArray(res?.logs) ? res.logs : []
     }
-  } catch {
+    relationCards.value.forEach((card) => rememberPerson(card.person))
+  } catch (err) {
     relations.value = { current: null, logs: [] }
+    ElMessage.error(err?.message || '服务关系加载失败，请稍后重试')
   } finally {
     loading.value = false
   }
 }
 
-const loadQuotaLogs = async () => {
-  if (!patientId.value) {
-    quotaLogs.value = []
-    quotaTotal.value = 0
+const loadStaffOptions = async () => {
+  staffLoading.value = true
+  try {
+    const [csResult, caregiverResult] = await Promise.allSettled([
+      getStaffPage({ personType: 'CS', status: 1, page: 1, pageSize: 100 }),
+      getStaffPage({ personType: 'CAREGIVER', status: 1, page: 1, pageSize: 100 })
+    ])
+    const csList =
+      csResult.status === 'fulfilled' && Array.isArray(csResult.value?.list) ? csResult.value.list : []
+    const caregiverList =
+      caregiverResult.status === 'fulfilled' && Array.isArray(caregiverResult.value?.list)
+        ? caregiverResult.value.list
+        : []
+    staffOptions.value = { CS: csList, CAREGIVER: caregiverList }
+      ;[...csList, ...caregiverList].forEach((item) => {
+        if (item?.id !== undefined && item?.id !== null) {
+          staffNameMap.value[String(item.id)] = item.name || item.username || `人员 ${item.id}`
+        }
+      })
+  } finally {
+    staffLoading.value = false
+  }
+}
+
+const openAssign = (type) => {
+  assignType.value = type
+  assignStaffId.value = relationCards.value.find((item) => item.key === type)?.person?.id || ''
+  assignVisible.value = true
+}
+
+const submitAssign = async () => {
+  if (!assignStaffId.value) {
+    ElMessage.warning('请选择人员')
     return
   }
-  logLoading.value = true
+  assignSubmitting.value = true
   try {
-    const page = toPage(
-      await getEscortQuotaRecordsById(patientId.value, {
-        page: quotaPage.value,
-        pageSize: quotaPageSize.value
-      })
-    )
-    quotaLogs.value = page.list
-    quotaTotal.value = page.total
-  } catch {
-    quotaLogs.value = []
-    quotaTotal.value = 0
+    const params =
+      assignType.value === 'CS'
+        ? { csId: String(assignStaffId.value) }
+        : { stationId: String(assignStaffId.value) }
+    await updatePatientMatchById(patientId.value, params)
+    ElMessage.success(assignType.value === 'CS' ? '客服更换成功' : '陪诊师更换成功')
+    assignVisible.value = false
+    await loadRelations()
+    emit('changed')
+  } catch (err) {
+    ElMessage.error(err?.message || '更换失败，请稍后重试')
   } finally {
-    logLoading.value = false
+    assignSubmitting.value = false
   }
+}
+
+const onUnbind = async (card) => {
+  if (!cardBound(card)) {
+    ElMessage.warning(`当前未绑定${card.shortLabel}`)
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      `确认解除当前${card.label}「${cardName(card)}」与该用户的绑定吗？历史服务记录会保留。`,
+      `解除${card.shortLabel}绑定`,
+      {
+        type: 'warning',
+        confirmButtonText: '确认解除',
+        cancelButtonText: '取消',
+        confirmButtonClass: 'el-button--danger'
+      }
+    )
+  } catch {
+    return
+  }
+  try {
+    await deletePatientsMatchByrelationTypeById(patientId.value, card.key)
+    ElMessage.success('已解除绑定')
+    await loadRelations()
+    emit('changed')
+  } catch (err) {
+    ElMessage.error(err?.message || '解除绑定失败，请稍后重试')
+  }
+}
+
+// 打开沟通记录 / 服务记录前先关闭服务关系抽屉，避免两个浮层叠加
+const openCommunication = async () => {
+  drawerVisible.value = false
+  await nextTick()
+  emit('view-communications', patient.value)
+}
+
+const openServiceRecords = async () => {
+  drawerVisible.value = false
+  await nextTick()
+  serviceRecordVisible.value = true
 }
 
 watch(
   () => props.visible,
   (visible) => {
     if (!visible) return
-    activeTab.value = 'relation'
-    quotaPage.value = 1
+    resetState()
     loadRelations()
-    loadQuotaLogs()
+    loadStaffOptions()
   }
 )
-
-watch(activeTab, (tab) => {
-  if (tab === 'quota') loadQuotaLogs()
-})
-
-const onCardAction = (event) => {
-  if (event === 'edit-doctor') emit('edit-doctor', patient.value)
-  if (event === 'edit-match') emit('edit-match', patient.value)
-}
-
-const onEditQuota = () => emit('edit-quota', patient.value)
-
-const onQuotaPageChange = (page) => {
-  quotaPage.value = page
-  loadQuotaLogs()
-}
-
-const onQuotaSizeChange = (size) => {
-  quotaPageSize.value = size
-  quotaPage.value = 1
-  loadQuotaLogs()
-}
-
-const onRefresh = () => {
-  loadRelations()
-  if (activeTab.value === 'quota') loadQuotaLogs()
-}
 
 const onClose = () => emit('update:visible', false)
 </script>
 
 <template>
-  <el-drawer
-    v-model="drawerVisible"
-    :title="`服务关系 · ${displayText(patient.name)}`"
-    direction="rtl"
-    size="52%"
-    :close-on-click-modal="false"
-    class="service-relation-drawer"
-    @close="onClose"
-  >
-    <div class="drawer-wrap" v-loading="loading">
-      <div class="drawer-toolbar">
-        <span class="quota-summary">
-          剩余陪诊次数：<b>{{ remainingQuota }}</b> 次
-        </span>
-        <div>
-          <el-button size="small" :icon="Edit" type="primary" plain @click="onEditQuota">修改陪诊次数</el-button>
-          <el-button size="small" :icon="Refresh" @click="onRefresh">刷新</el-button>
+  <el-drawer v-model="drawerVisible" direction="rtl" size="500px" :close-on-click-modal="false"
+    class="service-relation-drawer" @close="onClose">
+    <template #header>
+      <div class="drawer-header">
+        <div class="drawer-title">
+          <el-icon>
+            <Connection />
+          </el-icon>
+          <span>{{ displayText(patient.name) }}—服务关系</span>
         </div>
+        <p class="drawer-subtitle">
+          统一管理用户当前绑定的客服与陪诊师，历史服务记录不会因更换而改变。
+        </p>
       </div>
+    </template>
 
-      <div class="relation-cards">
-        <div v-for="card in relationCards" :key="card.key" class="relation-card">
-          <div class="relation-card-head">
-            <el-icon class="relation-icon"><component :is="card.icon" /></el-icon>
-            <span class="relation-label">{{ card.label }}</span>
+    <div class="drawer-wrap" v-loading="loading">
+      <section v-for="card in relationCards" :key="card.key" class="relation-panel">
+        <div class="panel-head">
+          <span class="panel-title">{{ card.label }}</span>
+          <el-tag size="small" :type="cardBound(card) ? 'success' : 'info'" effect="light">
+            {{ cardBound(card) ? '服务中' : '未绑定' }}
+          </el-tag>
+        </div>
+
+        <div class="person-row">
+          <div v-if="card.avatar && card.avatar.trim()">
+            <img :src="card.avatar" alt="头像" class="card-avatar-img" />
           </div>
-          <div class="relation-name">{{ card.name }}</div>
-          <div class="relation-extra">{{ card.extra }}</div>
-          <el-button link type="primary" size="small" @click="onCardAction(card.event)">
-            <el-icon><Edit /></el-icon>调整绑定
+          <div v-else class="person-avatar" :class="card.avatarClass">
+            {{ avatarText(card) }}
+          </div>
+          <div class="person-meta">
+            <div class="person-current">{{ card.currentLabel }}：{{ cardName(card) }}</div>
+            <p>{{ card.uniqueTip }}</p>
+          </div>
+        </div>
+
+        <div class="panel-actions">
+          <el-button class="replace-btn" @click="openAssign(card.key)">
+            <el-icon>
+              <Refresh />
+            </el-icon>
+            更换{{ card.shortLabel }}
+          </el-button>
+          <el-button plain  type="danger" :disabled="!cardBound(card)" @click="onUnbind(card)">
+            <el-icon>
+              <Delete />
+            </el-icon>
+            解除绑定
+          </el-button>
+          <el-button plain v-if="card.key === 'CS'"  type="primary" @click="openCommunication">
+            <el-icon>
+              <ChatRound />
+            </el-icon>
+            查看沟通记录
+          </el-button>
+          <el-button v-else plain  type="primary" @click="openServiceRecords">
+            <el-icon>
+              <View />
+            </el-icon>
+            查看服务记录
           </el-button>
         </div>
-      </div>
+      </section>
 
-      <el-tabs v-model="activeTab" class="relation-tabs">
-        <el-tab-pane label="服务关系变更记录" name="relation">
-          <el-table :data="relationLogs" v-loading="loading" border stripe size="small">
-            <el-table-column label="关系类型" width="110">
-              <template #default="{ row }">
-                <el-tag size="small" effect="plain">{{ relationTypeText(row.relationType) }}</el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column label="变更前" min-width="120">
-              <template #default="{ row }">{{ displayText(row.beforeName || row.beforeId) }}</template>
-            </el-table-column>
-            <el-table-column label="变更后" min-width="120">
-              <template #default="{ row }">{{ displayText(row.afterName || row.afterId) }}</template>
-            </el-table-column>
-            <el-table-column label="操作人" min-width="110">
-              <template #default="{ row }">{{ displayText(row.operatorName) }}</template>
-            </el-table-column>
-            <el-table-column label="变更原因" min-width="160" show-overflow-tooltip>
-              <template #default="{ row }">{{ displayText(row.reason) }}</template>
-            </el-table-column>
-            <el-table-column label="时间" width="160">
-              <template #default="{ row }">{{ formatTime(row.createTime, true) }}</template>
-            </el-table-column>
-            <template #empty>
-              <el-empty description="暂无服务关系变更记录" :image-size="70" />
-            </template>
-          </el-table>
-        </el-tab-pane>
-
-        <el-tab-pane label="陪诊次数变更记录" name="quota">
-          <el-table :data="quotaLogs" v-loading="logLoading" border stripe size="small">
-            <el-table-column label="变更前（次）" width="110" align="center">
-              <template #default="{ row }">{{ row.beforeQuota ?? 0 }}</template>
-            </el-table-column>
-            <el-table-column label="变更后（次）" width="110" align="center">
-              <template #default="{ row }">{{ row.afterQuota ?? 0 }}</template>
-            </el-table-column>
-            <el-table-column label="操作人" min-width="120">
-              <template #default="{ row }">{{ displayText(row.operatorName) }}</template>
-            </el-table-column>
-            <el-table-column label="原因" min-width="180" show-overflow-tooltip>
-              <template #default="{ row }">{{ displayText(row.reason) }}</template>
-            </el-table-column>
-            <el-table-column label="时间" width="160">
-              <template #default="{ row }">
-                <el-icon class="time-icon"><Clock /></el-icon>
-                {{ formatTime(row.createTime, true) }}
-              </template>
-            </el-table-column>
-            <template #empty>
-              <el-empty description="暂无陪诊次数变更记录" :image-size="70" />
-            </template>
-          </el-table>
-          <div class="pagination-bar" v-if="quotaTotal > 0">
-            <el-pagination
-              background
-              layout="total, sizes, prev, pager, next"
-              :total="quotaTotal"
-              :current-page="quotaPage"
-              :page-size="quotaPageSize"
-              :page-sizes="[10, 20, 50]"
-              @current-change="onQuotaPageChange"
-              @size-change="onQuotaSizeChange"
-            />
+      <section class="log-panel">
+        <div class="panel-head log-head">
+          <div>
+            <h3>服务关系变更记录</h3>
+            <p>保留原服务人员历史权限与变更轨迹</p>
           </div>
-        </el-tab-pane>
-      </el-tabs>
+          <el-tag size="small" type="info" effect="plain">共 {{ relationLogs.length }} 条</el-tag>
+        </div>
+
+        <el-empty v-if="!relationLogs.length" description="暂无服务关系变更记录" :image-size="82" />
+        <div v-else class="relation-log-list">
+          <article v-for="row in relationLogs" :key="String(row.id)" class="log-item">
+            <div class="log-main">
+              <span class="log-type">
+                {{ relationTypeLabel(row.relationType) }}
+              </span>
+              <strong>{{ logBeforeText(row) }} → {{ logAfterText(row) }}</strong>
+            </div>
+            <div class="log-meta">
+              <span>{{ displayText(row.operatorName) }}</span>
+              <time>{{ formatTime(row.createTime, true) }}</time>
+            </div>
+          </article>
+        </div>
+      </section>
     </div>
+
+    <el-dialog v-model="assignVisible" :title="assignTitle" width="440px" append-to-body :close-on-click-modal="false">
+      <el-form label-position="top">
+        <el-form-item :label="assignType === 'CS' ? '服务客服' : '服务陪诊师'" required>
+          <el-select v-model="assignStaffId" class="full-width" filterable :loading="staffLoading"
+            :placeholder="assignType === 'CS' ? '请选择客服人员' : '请选择陪诊师'">
+            <el-option v-for="item in currentAssignOptions" :key="String(item.id)"
+              :label="item.name || item.username || `人员 ${item.id}`" :value="String(item.id)" />
+            <template #empty>
+              <span class="empty-text">暂无可选人员</span>
+            </template>
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="assignVisible = false">取消</el-button>
+        <el-button type="primary" :loading="assignSubmitting" @click="submitAssign">
+          确认更换
+        </el-button>
+      </template>
+    </el-dialog>
+
+    <VisitServiceRecordDialog v-model:visible="serviceRecordVisible" :record="patient" />
   </el-drawer>
 </template>
 
 <style scoped>
-.drawer-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 0 4px 16px;
+
+
+.drawer-header {
+  width: 100%;
 }
 
-.drawer-toolbar {
+.drawer-title {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
   gap: 8px;
-  padding: 12px 14px;
-  background: #f9fafb;
-  border: 1px solid #e5e7eb;
-  border-radius: 10px;
-}
-
-.quota-summary {
-  font-size: 13px;
-  color: #4b5563;
-}
-
-.quota-summary b {
-  color: #b45309;
   font-size: 18px;
-  margin: 0 2px;
-}
-
-.relation-cards {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.relation-card {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 14px;
-  border: 1px solid #e5e7eb;
-  border-radius: 12px;
-  background: #fff;
-}
-
-.relation-card-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.relation-icon {
-  color: #4f7cff;
-  font-size: 18px;
-}
-
-.relation-label {
-  font-size: 13px;
-  color: #6b7280;
-}
-
-.relation-name {
-  font-size: 16px;
   font-weight: 700;
   color: #111827;
 }
 
-.relation-extra {
+.drawer-title .el-icon {
+  color: #2563eb;
+  font-size: 20px;
+}
+
+.drawer-subtitle {
+  margin: 8px 0 0;
   font-size: 12px;
-  color: #9ca3af;
-  min-height: 16px;
+  line-height: 1.6;
+  color: #6b7280;
 }
 
-.relation-tabs {
-  flex: 1;
-  min-height: 0;
-}
-
-.relation-tabs :deep(.el-tabs__content) {
-  overflow: visible;
-}
-
-.time-icon {
-  vertical-align: -2px;
-  margin-right: 2px;
-  color: #9ca3af;
-}
-
-.pagination-bar {
+.drawer-wrap {
   display: flex;
-  justify-content: flex-end;
-  margin-top: 12px;
+  flex-direction: column;
+  gap: 14px;
+  height: 100%;
+  /* padding: 18px 24px 24px; */
+  overflow-y: auto;
+  box-sizing: border-box;
 }
 
-@media (max-width: 1100px) {
-  .relation-cards {
-    grid-template-columns: 1fr;
+.relation-panel,
+.log-panel {
+  padding: 18px;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.panel-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #1f2937;
+}
+
+.person-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 16px;
+  padding: 14px;
+  background: #f8fafc;
+  border: 1px solid #edf0f5;
+  border-radius: 8px;
+}
+
+.card-avatar-img {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.person-avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.cs-avatar {
+  background: #2563eb;
+}
+
+.caregiver-avatar {
+  background: #0f9f8f;
+}
+
+.person-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.person-current {
+  font-size: 14px;
+  /* font-weight: 700; */
+  color: #111827;
+  line-height: 1.5;
+  word-break: break-all;
+}
+
+.person-meta p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #6b7280;
+  line-height: 1.5;
+}
+
+.panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid #f0f2f5;
+}
+
+.replace-btn {
+  border-color: #2563eb;
+  color: #2563eb;
+}
+
+.panel-actions .el-button {
+  margin-left: 0;
+}
+
+.panel-actions .el-icon {
+  margin-right: 4px;
+}
+
+.log-head h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: #1f2937;
+}
+
+.log-head p {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: #6b7280;
+}
+
+.relation-log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.log-item {
+  padding: 12px 14px;
+  background: #f8fafc;
+  border: 1px solid #edf0f5;
+  border-radius: 8px;
+  display: flex;
+  /* flex-direction: column; */
+  align-items: center;
+  justify-content: space-between;
+}
+
+.log-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.log-main strong {
+  font-size: 13px;
+  color: #1f2937;
+  font-weight: 700;
+  word-break: break-all;
+}
+
+.log-type {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #e0ecff;
+  color: #1d4ed8;
+  font-size: 12px;
+}
+
+.log-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 12px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: #6b7280;
+}
+
+.full-width {
+  width: 100%;
+}
+
+.empty-text {
+  color: #909399;
+  font-size: 13px;
+}
+
+@media (max-width: 768px) {
+  .service-relation-drawer :deep(.el-drawer) {
+    width: 100% !important;
   }
+
+  .drawer-wrap {
+    /* padding: 14px; */
+  }
+
+  .panel-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .panel-actions .el-button {
+    width: 100%;
+  }
+}
+</style>
+<style>
+.service-relation-drawer .el-drawer__header {
+  margin-bottom: 0;
+  padding: 20px 24px 16px;
+  border-bottom: 1px solid #ebeef5;
+  align-items: flex-start;
+}
+.service-relation-drawer .el-drawer__body {
+  padding: 0;
+  background: #f5f7fa;
 }
 </style>

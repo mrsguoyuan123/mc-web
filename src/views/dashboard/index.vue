@@ -495,7 +495,7 @@ const graphStats = computed(() => {
           : edgeCount
     },
     // 接口未提供：高危热点数依赖 stats 下发，无候选键时显示红色「接口未提供」
-    { label: '高危热点', value: pick(['highRiskCount', 'highRisk', 'riskNodes', 'hotspotCount', 'hotspots']) },
+    { label: '高危热点', value: pick(['highRiskCount', 'highRisk', 'riskNodes', 'hotspotCount', 'hotCount']) },
     // 接口未提供：连通率依赖 stats 下发，无候选键时显示红色「接口未提供」
     {
       label: '连通率',
@@ -797,9 +797,9 @@ onBeforeUnmount(() => {
           <span class="kpi-sub">{{ card.sub }}</span>
         </div>
         <!-- 迷你趋势线：overview 未返回趋势数据，统一占位不臆造 -->
-        <div class="kpi-spark">
+        <!-- <div class="kpi-spark">
           <span>暂无趋势数据</span>
-        </div>
+        </div> -->
       </div>
       <div v-if="overviewError" class="panel block-error" @click="fetchOverview">
         概览加载失败，点击重试

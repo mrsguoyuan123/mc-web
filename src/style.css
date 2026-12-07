@@ -426,6 +426,10 @@ body {
   color: #9ca3af;
 }
 
+.sub-title {
+font-size: 12px;
+  color: #9ca3af;
+}
 .el-pagination.is-background .el-pager li {
   margin-right: 5px
 }
@@ -577,4 +581,20 @@ body {
 }
 .collapse-icon{
   color: #6b7280;
+}
+/* 全局滚动条 */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb {
+  background: #d8dee8;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #b6bcc8;
 }

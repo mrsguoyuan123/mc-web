@@ -675,7 +675,7 @@ onMounted(() => {
                   </el-icon>{{ row.device }}</span>
               </template>
             </el-table-column>
-            <el-table-column label="状态" min-width="110">
+            <el-table-column label="状态" min-width="130">
               <template #default="{ row }">
                 <el-tag :type="row.status === '成功' ? 'success' : 'danger'" effect="dark" round size="small">
                   <el-icon style="margin-right:3px">

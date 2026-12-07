@@ -39,6 +39,7 @@ import CustomerFormDialog from './components/CustomerFormDialog.vue'
 import CustomerRowDetail from './components/CustomerRowDetail.vue'
 import ChatHistoryDrawer from './components/ChatHistoryDrawer.vue'
 import ServiceRelationDrawer from './components/ServiceRelationDrawer.vue'
+import HealthGroupManage from './components/HealthGroupManage.vue'
 import BatchAssignCsDialog from './components/BatchAssignCsDialog.vue'
 
 const router = useRouter()
@@ -137,6 +138,8 @@ const chatVisible = ref(false)
 const chatRecord = ref({})
 const relationVisible = ref(false)
 const relationRecord = ref({})
+const healthGroupVisible = ref(false)
+const healthGroupRecord = ref({})
 
 const buildParams = () => {
   const params = { page: page.value, pageSize: pageSize.value }
@@ -513,6 +516,12 @@ const openRelation = (row) => {
   relationVisible.value = true
 }
 
+// 健康管理群管理抽屉
+const openHealthGroup = (row) => {
+  healthGroupRecord.value = row || {}
+  healthGroupVisible.value = true
+}
+
 const archivingId = ref('')
 
 const handleArchive = async (row) => {
@@ -545,6 +554,7 @@ const handleArchive = async (row) => {
 }
 
 const notReady = (action) => {
+  
   ElMessage.info(`「${action}」功能接口未就绪，暂不可用`)
 }
 
@@ -554,7 +564,7 @@ const goDetail = (row) => {
     ElMessage.warning('未获取到用户 id，无法查看详情')
     return
   }
-  router.push({ path: '/userManagementDetail', query: { id: String(row.id) } })
+  router.push({ path: '/userManagementDetail', query: { id: String(row.id),doctorName : String(row.doctorName),matchedCsName : String(row.matchedCsName),matchedCaregiverName: String(row.matchedCaregiverName)} })
 }
 
 const onLocatePatient = (patientId) => {
@@ -786,8 +796,8 @@ watch(expandedId, () => {
           <template #default="{ row }">
             <div class="row-detail-wrap">
               <CustomerRowDetail :record="row" @view-detail="goDetail" @edit-doctor="openEdit"
-                @group-manage="notReady('健康管理群管理')" @service-relation="openRelation" @view-communications="openChat"
-                @attachment-manage="notReady('附件管理')" @edit-quota="openRelation" @change-log="openRelation" />
+                @group-manage="openHealthGroup" @service-relation="openRelation" @view-communications="openChat"
+                @attachment-manage="notReady('附件管理')" />
             </div>
           </template>
         </el-table-column>
@@ -879,9 +889,20 @@ watch(expandedId, () => {
       @saved="handleFormSaved" />
     <BatchAssignCsDialog :visible="assignVisible" :ids="selectedIds" @close="assignVisible = false"
       @saved="handleAssignSaved" />
-    <ChatHistoryDrawer :visible="chatVisible" :record="chatRecord" @close="chatVisible = false" />
-    <ServiceRelationDrawer v-model:visible="relationVisible" :record="relationRecord"
-      @edit-match="notReady('调整客服 / 陪诊师匹配')" @edit-doctor="openEdit" @edit-quota="notReady('修改陪诊次数')" />
+    <ChatHistoryDrawer v-model:visible="chatVisible" :record="chatRecord" />
+    <ServiceRelationDrawer
+      v-model:visible="relationVisible"
+      :record="relationRecord"
+      @changed="fetchList"
+      @view-communications="openChat"
+    />
+    <HealthGroupManage
+      v-model="healthGroupVisible"
+      :patient-id="healthGroupRecord.id"
+      :patient-name="healthGroupRecord.name"
+      :record="healthGroupRecord"
+      @view-records="openChat"
+    />
   </div>
 </template>
 

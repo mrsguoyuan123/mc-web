@@ -1,13 +1,15 @@
 ﻿/**
- * 底层请求封装（原生 fetch，零第三方依赖）
+ * 底层请求封装（原生 fetch）
  *
- * - 手写 JSON 解析器：超出 JS 安全整数范围的长数字（如雪花 ID）自动转为字符串
+ * - 使用 json-bigint 解析响应：超出 JS 安全整数范围的长数字（如雪花 ID）自动转为字符串
  * - token / refreshToken 存取与请求头自动注入
  * - 业务 code 分流：0 成功 / 400 业务错误 / 401 静默 refresh 后重试一次 / 402 清凭证跳登录 / 403 / 500
  * - 并发 401 共享同一个 refresh 请求，避免刷新互踩
  *
  * 仅提供底层 request / http 方法，不包含任何业务接口。
  */
+
+import JSONBig from 'json-bigint'
 
 const TOKEN_KEY = 'weijun-admin-token'
 const REFRESH_TOKEN_KEY = 'weijun-admin-refresh-token'
@@ -27,8 +29,7 @@ const reportBusinessError = (error) => {
 }
 
 export const BASE_URL = (import.meta.env && import.meta.env.VITE_API_BASE_URL) || '/api/v1'
-const MAX_SAFE_INTEGER = Number.MAX_SAFE_INTEGER // 9007199254740991（16 位）
-const MIN_SAFE_INTEGER = Number.MIN_SAFE_INTEGER
+const jsonBig = JSONBig({ storeAsString: true })
 
 /* -------------------------------------------------------------------------- */
 /*  token 存取                                                                */
@@ -51,227 +52,6 @@ export const tokenStore = {
   }
 }
 
-/* -------------------------------------------------------------------------- */
-/*  手写 JSON 解析：把超长整数（雪花 ID 等）解析为字符串                        */
-/* -------------------------------------------------------------------------- */
-
-const isDigit = (charCode) => charCode >= 48 && charCode <= 57 // '0'..'9'
-
-class BigIntSafeParser {
-  constructor(text) {
-    this.text = text
-    this.length = text.length
-    this.index = 0
-  }
-
-  parse() {
-    this.skipWhitespace()
-    const value = this.parseValue()
-    this.skipWhitespace()
-    if (this.index !== this.length) {
-      throw new SyntaxError(`Unexpected token at position ${this.index}`)
-    }
-    return value
-  }
-
-  skipWhitespace() {
-    while (this.index < this.length) {
-      const code = this.text.charCodeAt(this.index)
-      if (code === 32 || code === 9 || code === 10 || code === 13) {
-        this.index += 1
-      } else {
-        break
-      }
-    }
-  }
-
-  parseValue() {
-    this.skipWhitespace()
-    const code = this.text.charCodeAt(this.index)
-    switch (code) {
-      case 34: // "
-        return this.parseString()
-      case 123: // {
-        return this.parseObject()
-      case 91: // [
-        return this.parseArray()
-      case 116: // true
-        return this.parseLiteral('true', true)
-      case 102: // false
-        return this.parseLiteral('false', false)
-      case 110: // null
-        return this.parseLiteral('null', null)
-      default:
-        return this.parseNumber()
-    }
-  }
-
-  parseLiteral(literal, value) {
-    if (this.text.startsWith(literal, this.index)) {
-      this.index += literal.length
-      return value
-    }
-    throw new SyntaxError(`Unexpected token at position ${this.index}`)
-  }
-
-  parseString() {
-    this.index += 1 // 跳过开引号
-    let result = ''
-    while (this.index < this.length) {
-      const char = this.text[this.index]
-      if (char === '"') {
-        this.index += 1
-        return result
-      }
-      if (char === '\\') {
-        result += this.parseEscape()
-      } else {
-        result += char
-        this.index += 1
-      }
-    }
-    throw new SyntaxError('Unterminated string')
-  }
-
-  parseEscape() {
-    this.index += 1 // 跳过反斜杠
-    const escaped = this.text[this.index]
-    this.index += 1
-    switch (escaped) {
-      case '"':
-      case '\\':
-      case '/':
-        return escaped
-      case 'b':
-        return '\b'
-      case 'f':
-        return '\f'
-      case 'n':
-        return '\n'
-      case 'r':
-        return '\r'
-      case 't':
-        return '\t'
-      case 'u': {
-        const hex = this.text.slice(this.index, this.index + 4)
-        if (!/^[0-9a-fA-F]{4}$/.test(hex)) {
-          throw new SyntaxError(`Bad unicode escape at position ${this.index}`)
-        }
-        this.index += 4
-        return String.fromCharCode(parseInt(hex, 16))
-      }
-      default:
-        throw new SyntaxError(`Bad escape \\${escaped}`)
-    }
-  }
-
-  parseNumber() {
-    const start = this.index
-    let code = this.text.charCodeAt(this.index)
-    if (code === 45) this.index += 1 // 负号
-
-    const digitStart = this.index
-    while (this.index < this.length && isDigit(this.text.charCodeAt(this.index))) {
-      this.index += 1
-    }
-    const integerDigits = this.index - digitStart
-
-    let isFloat = false
-    if (this.text.charCodeAt(this.index) === 46) { // 小数点
-      isFloat = true
-      this.index += 1
-      while (this.index < this.length && isDigit(this.text.charCodeAt(this.index))) {
-        this.index += 1
-      }
-    }
-    code = this.text.charCodeAt(this.index)
-    if (code === 101 || code === 69) { // 科学计数法 e/E
-      isFloat = true
-      this.index += 1
-      code = this.text.charCodeAt(this.index)
-      if (code === 43 || code === 45) this.index += 1
-      while (this.index < this.length && isDigit(this.text.charCodeAt(this.index))) {
-        this.index += 1
-      }
-    }
-
-    const raw = this.text.slice(start, this.index)
-    if (raw === '' || raw === '-') {
-      throw new SyntaxError(`Unexpected token at position ${start}`)
-    }
-
-    // 纯整数且超出 JS 安全整数范围：保留原始文本转为字符串（雪花 ID 等场景）。
-    // 15 位及以内必然安全；16 位需与 MAX_SAFE_INTEGER 精确比较（如 9007199254740991 仍安全）。
-    if (!isFloat && integerDigits > MAX_SAFE_INTEGER.toString().length) {
-      return raw
-    }
-    if (!isFloat && integerDigits === MAX_SAFE_INTEGER.toString().length) {
-      const numeric = Number(raw)
-      if (numeric > MAX_SAFE_INTEGER || numeric < MIN_SAFE_INTEGER) {
-        return raw
-      }
-      return numeric
-    }
-    return Number(raw)
-  }
-
-  parseObject() {
-    const object = {}
-    this.index += 1 // 跳过 {
-    this.skipWhitespace()
-    if (this.text.charCodeAt(this.index) === 125) {
-      this.index += 1
-      return object
-    }
-    while (true) {
-      this.skipWhitespace()
-      if (this.text.charCodeAt(this.index) !== 34) {
-        throw new SyntaxError(`Expected property name at position ${this.index}`)
-      }
-      const key = this.parseString()
-      this.skipWhitespace()
-      if (this.text.charCodeAt(this.index) !== 58) {
-        throw new SyntaxError(`Expected ':' at position ${this.index}`)
-      }
-      this.index += 1
-      object[key] = this.parseValue()
-      this.skipWhitespace()
-      const code = this.text.charCodeAt(this.index)
-      if (code === 125) {
-        this.index += 1
-        return object
-      }
-      if (code !== 44) {
-        throw new SyntaxError(`Expected ',' or '}' at position ${this.index}`)
-      }
-      this.index += 1
-    }
-  }
-
-  parseArray() {
-    const array = []
-    this.index += 1 // 跳过 [
-    this.skipWhitespace()
-    if (this.text.charCodeAt(this.index) === 93) {
-      this.index += 1
-      return array
-    }
-    while (true) {
-      array.push(this.parseValue())
-      this.skipWhitespace()
-      const code = this.text.charCodeAt(this.index)
-      if (code === 93) {
-        this.index += 1
-        return array
-      }
-      if (code !== 44) {
-        throw new SyntaxError(`Expected ',' or ']' at position ${this.index}`)
-      }
-      this.index += 1
-    }
-  }
-}
-
 /**
  * 解析 JSON：超出安全整数范围的长数字返回字符串，其余行为与 JSON.parse 一致。
  * @param {string} text
@@ -279,7 +59,7 @@ class BigIntSafeParser {
  */
 export function parseJsonBigSafe(text) {
   if (text === '' || text == null) return null
-  return new BigIntSafeParser(text).parse()
+  return jsonBig.parse(text)
 }
 
 /* -------------------------------------------------------------------------- */

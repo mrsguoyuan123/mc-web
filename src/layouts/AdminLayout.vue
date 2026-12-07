@@ -356,14 +356,18 @@ const handleSwitchRole = async (roleItem) => {
 .menu-scroll::-webkit-scrollbar {
   width: 6px;
 }
+.menu-scroll::-webkit-scrollbar-track {
+  background: transparent;
+  border-radius: 3px;
+}
 
 .menu-scroll::-webkit-scrollbar-thumb {
   background: #d8dee8;
   border-radius: 3px;
 }
 
-.menu-scroll::-webkit-scrollbar-track {
-  background: transparent;
+.menu-scroll::-webkit-scrollbar-thumb:hover {
+  background: #b6bcc8;
 }
 
 .menu-scroll :deep(.el-menu) {

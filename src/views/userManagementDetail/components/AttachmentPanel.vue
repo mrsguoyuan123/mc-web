@@ -405,18 +405,6 @@ onMounted(() => {
   color: #9ca3af;
 }
 
-.upload-btn.el-button {
-  background: #111827;
-  border-color: #111827;
-  color: #fff;
-}
-
-.upload-btn.el-button:hover,
-.upload-btn.el-button:focus {
-  background: #374151;
-  border-color: #374151;
-  color: #fff;
-}
 
 .hidden-input {
   display: none;
