@@ -8,6 +8,7 @@
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  font-size: 13px;
 }
 
 * {
@@ -286,7 +287,11 @@ body {
   justify-content: flex-start;
   align-items: center;
 }
-
+.flex-end {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+}
 .font-bold {
   font-weight: bold;
 }

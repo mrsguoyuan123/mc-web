@@ -203,6 +203,21 @@ export function updateReplyTemplateBatchStatus(data) {
 }
 
 /**
+ * 批量设置快捷回复模板疾病标签（JWT 接口）
+ * 路径：PUT /reply-templates/batch-diseases
+ * @param {Object} data 批量疾病标签请求
+ * @param {Array<string>} data.ids 模板 ID 数组（雪花 ID 字符串）
+ * @param {Array<string>} data.diseases 疾病名称数组
+ * @returns {Promise<null>} ApiResponse 的 data，通常为空，成功看 code=0
+ */
+export function updateReplyTemplateBatchDiseases(data) {
+  return http.put('/reply-templates/batch-diseases', {
+    ids: stringifyIdArray(data.ids),
+    diseases: Array.isArray(data.diseases) ? data.diseases : []
+  })
+}
+
+/**
  * 记录快捷回复模板使用（JWT 接口，用于使用统计）
  * 路径：POST /reply-templates/{id}/use
  * @param {string} id 模板 ID（必填，路径参数，雪花 ID 字符串）
@@ -444,6 +459,7 @@ export default {
   deleteReplyTemplateById,
   updateReplyTemplateStatusById,
   updateReplyTemplateBatchStatus,
+  updateReplyTemplateBatchDiseases,
   recordReplyTemplateUseById,
   getReplyTemplateUsageLogsById,
   updateConversationStatusById,

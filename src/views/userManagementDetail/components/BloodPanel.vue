@@ -210,6 +210,7 @@ function renderGlucoseChart() {
       name: '血糖',
       type: 'line',
       symbol: 'circle',
+      smooth: true, 
       symbolSize: 8,
       data: yData,
       itemStyle: { color: '#fff', borderColor: COLOR_GLUCOSE, borderWidth: 2 },
@@ -257,6 +258,7 @@ function renderPressureChart() {
       {
         name: '收缩压',
         type: 'line',
+        smooth: true, 
         symbol: 'circle',
         symbolSize: 8,
         data: systolicData,
@@ -265,6 +267,7 @@ function renderPressureChart() {
       },
       {
         name: '舒张压',
+        smooth: true, 
         type: 'line',
         symbol: 'circle',
         symbolSize: 8,
@@ -394,8 +397,8 @@ onBeforeUnmount(disposeCharts)
 .panel-card {
   min-width: 0;
   background: #fff;
-  border: 1px solid #edf0f5;
-  border-radius: 10px;
+  /* border: 1px solid #edf0f5;
+  border-radius: 10px; */
   padding: 18px;
 }
 
@@ -414,11 +417,13 @@ onBeforeUnmount(disposeCharts)
 }
 
 .metric-block {
-  min-height: 92px;
+  /* min-height: 92px; */
   display: flex;
-  align-items: center;
-  border-radius: 10px;
-  padding: 14px 18px;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    border-radius: 10px;
+    padding: 30px 20px;
 }
 
 .glucose-block {
@@ -430,23 +435,23 @@ onBeforeUnmount(disposeCharts)
 }
 
 .metric-value {
-  font-size: 38px;
+  font-size: 28px;
   line-height: 1;
   font-weight: 800;
 }
 
-.glucose-block .metric-value {
+.glucose-block .metric-value ,.glucose-block .metric-unit {
   color: #f59e0b;
 }
 
-.pressure-block .metric-value {
+.pressure-block .metric-value ,.pressure-block .metric-unit{
   color: #6366f1;
 }
 
 .metric-unit {
-  margin-left: 8px;
+  /* margin-left: 8px; */
   font-size: 14px;
-  color: #6b7280;
+  /* color: #9ca3af; */
 }
 
 .empty-text {
@@ -466,8 +471,28 @@ onBeforeUnmount(disposeCharts)
   min-width: 0;
   height: 280px;
 }
+.card-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: normal;
+  color: #111827;
+  position: relative;
+  padding-left: 12px;
+}
 
-@media (max-width: 980px) {
+:deep(.card-title::before) {
+  content: '';
+  display: block;
+  width: 3px;
+  height: 15px;
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  /* 垂直居中 */
+  background: #155dfc;
+}
+@media (max-width: 900px) {
   .summary-grid,
   .chart-grid {
     grid-template-columns: 1fr;

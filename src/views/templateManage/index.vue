@@ -8,7 +8,8 @@ import {
   deleteAppReplyTemplateById,
   updateAppReplyTemplateStatusById,
   getReplyTemplateCreatorOptions,
-  getDictDiseases
+  getDictDiseases,
+  updateReplyTemplateBatchDiseases
 } from '../../api/index.js'
 
 function isUniversalTemplate(row) {
@@ -224,8 +225,49 @@ const displayData = computed(() => {
 
 /* ============================ 选择与批量操作 ============================ */
 const selectedIds = ref([])
+const tableRef = ref()
 const onSelectionChange = (rows) => {
   selectedIds.value = rows.map((r) => r.id)
+}
+
+const batchDiseaseVisible = ref(false)
+const batchDiseaseLoading = ref(false)
+const batchDiseaseSelection = ref([])
+
+function openBatchDiseaseDialog() {
+  if (!selectedIds.value.length) {
+    ElMessage.warning('请先勾选模板')
+    return
+  }
+  batchDiseaseSelection.value = []
+  batchDiseaseVisible.value = true
+}
+
+async function submitBatchDiseases() {
+  if (!selectedIds.value.length) {
+    ElMessage.warning('请先勾选模板')
+    return
+  }
+  if (!batchDiseaseSelection.value.length) {
+    ElMessage.warning('请选择疾病标签')
+    return
+  }
+  batchDiseaseLoading.value = true
+  try {
+    await updateReplyTemplateBatchDiseases({
+      ids: selectedIds.value,
+      diseases: batchDiseaseSelection.value
+    })
+    ElMessage.success('疾病标签设置成功')
+    batchDiseaseVisible.value = false
+    selectedIds.value = []
+    tableRef.value?.clearSelection()
+    fetchList()
+  } catch (e) {
+    ElMessage.error(e?.message || '疾病标签设置失败')
+  } finally {
+    batchDiseaseLoading.value = false
+  }
 }
 
 const batchEnable = async () => {
@@ -618,7 +660,7 @@ onMounted(() => {
             已选择 {{ selectedIds.length }} 项：
             <el-button size="small" @click="batchEnable">批量启用</el-button>
             <el-button size="small" @click="batchDisable">批量停用</el-button>
-            <el-button size="small">设置疾病标签</el-button>
+            <el-button size="small" @click="openBatchDiseaseDialog">设置疾病标签</el-button>
           </div>
           <el-dropdown trigger="click" popper-class="tpl-sort-popper" @command="handleSortChange">
             <el-button size="small" plain>
@@ -638,7 +680,7 @@ onMounted(() => {
         </div>
       </div>
 
-      <el-table v-loading="loading" :data="displayData" stripe @selection-change="onSelectionChange">
+      <el-table ref="tableRef" v-loading="loading" :data="displayData" stripe @selection-change="onSelectionChange">
         <el-table-column type="selection" width="44" />
         <el-table-column label="模板名称及内容" min-width="320">
           <template #default="{ row }">
@@ -874,7 +916,7 @@ onMounted(() => {
                 </div>
               </div>
             </div>
-            <div class="pp-item">
+            <!-- <div class="pp-item">
               <span class="pp-no">2</span>
               <div>
                 <div class="pp-name">同疾病分类模板</div>
@@ -887,9 +929,9 @@ onMounted(() => {
                   </div>
                 </div>
               </div>
-            </div>
+            </div> -->
             <div class="pp-item">
-              <span class="pp-no">3</span>
+              <span class="pp-no">2</span>
               <div>
                 <div class="pp-name">通用模板</div>
                 <div class="pp-sub">所有用户可用</div>
@@ -909,6 +951,31 @@ onMounted(() => {
           <el-button @click="saveForm(2)">保存草稿</el-button>
           <el-button type="primary" @click="saveForm(1)">保存并启用</el-button>
         </template>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="batchDiseaseVisible" title="批量设置疾病标签" width="480px" class="batch-disease-dialog">
+      <el-form label-position="top">
+        <el-form-item label="已选模板" required>
+          <span>{{ selectedIds.length }} 个模板</span>
+        </el-form-item>
+        <el-form-item label="疾病标签" required>
+          <el-select
+            v-model="batchDiseaseSelection"
+            multiple
+            filterable
+            clearable
+            collapse-tags
+            placeholder="请选择疾病"
+            style="width: 100%"
+          >
+            <el-option v-for="disease in diseaseOptions" :key="disease" :label="disease" :value="disease" />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="batchDiseaseVisible = false">取消</el-button>
+        <el-button type="primary" :loading="batchDiseaseLoading" @click="submitBatchDiseases">确认</el-button>
       </template>
     </el-dialog>
   </div>

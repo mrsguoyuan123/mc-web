@@ -17,10 +17,11 @@ const submitting = ref(false)
 const csOptions = ref([])
 const optionsLoading = ref(false)
 
-const form = reactive({ csId: '' })
+const form = reactive({ csId: '', reason: '' })
 
 const rules = {
-  csId: [{ required: true, message: '请选择客服人员', trigger: 'change' }]
+  csId: [{ required: true, message: '请选择客服人员', trigger: 'change' }],
+  reason: [{ required: true, message: '请输入分配原因', trigger: 'blur' }]
 }
 
 const fetchCsOptions = async () => {
@@ -41,6 +42,7 @@ watch(
   (open) => {
     if (open) {
       form.csId = ''
+      form.reason = ''
       formRef.value?.clearValidate?.()
       fetchCsOptions()
     }
@@ -60,10 +62,10 @@ const handleSubmit = async () => {
   }
   submitting.value = true
   try {
-    // 批量分配接口路径待后端补，当前占位函数直接 resolve，页面按成功流程处理
     await batchAssignPatientsCs({
       patientIds: props.ids.map((id) => String(id)),
-      csId: String(form.csId)
+      csId: String(form.csId),
+      reason: form.reason.trim()
     })
     ElMessage.success('客服分配成功')
     emit('saved')
@@ -104,6 +106,16 @@ const handleSubmit = async () => {
             <span class="empty-tip">暂无可选客服人员</span>
           </template>
         </el-select>
+      </el-form-item>
+      <el-form-item label="分配原因" prop="reason" required>
+        <el-input
+          v-model="form.reason"
+          type="textarea"
+          :rows="3"
+          maxlength="100"
+          show-word-limit
+          placeholder="请输入分配原因"
+        />
       </el-form-item>
     </el-form>
     <template #footer>

@@ -9,7 +9,7 @@ import {
   Document,
   Edit,
   Plus,
-  Rank,
+  Moon,
   Refresh,
   RefreshRight,
   Timer
@@ -518,10 +518,10 @@ onMounted(loadAll)
           <div class="card-header">
             <div>
               <h3>
-                <el-icon class="title-icon"><Rank /></el-icon>
+                <el-icon class="title-icon"><Moon /></el-icon>
                 匹兹堡睡眠质量指数（PSQI）
               </h3>
-              <p>综合评估近一个月睡眠质量与日间功能影响</p>
+              <!-- <p>综合评估近一个月睡眠质量与日间功能影响</p> -->
             </div>
             <el-tag v-if="selectedAssessment" type="danger" effect="light" round>
               {{ selectedAssessment.tierText }}
@@ -821,8 +821,8 @@ onMounted(loadAll)
   align-items: center;
   gap: 8px;
   margin: 0;
-  font-size: 16px;
-  font-weight: 750;
+  font-size: 15px;
+  font-weight: normal;
   color: #111827;
 }
 
@@ -1248,7 +1248,7 @@ onMounted(loadAll)
   overflow: hidden;
 }
 
-@media (max-width: 1180px) {
+@media (max-width: 900px) {
   .sleep-top-grid {
     grid-template-columns: 1fr;
   }

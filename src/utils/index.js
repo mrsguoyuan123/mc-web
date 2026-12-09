@@ -128,6 +128,79 @@ export function resolveFileUrl(path) {
   return base ? `${base}${clean}` : clean
 }
 
+const PHOTO_URL_KEYS = [
+  'url',
+  'path',
+  'fileUrl',
+  'photoUrl',
+  'imageUrl',
+  'mediaUrl',
+  'attachmentUrl',
+  'previewUrl'
+]
+
+const PHOTO_LIST_KEYS = ['photos', 'photoUrlList', 'originalPhotos']
+
+// 兼容字符串或 { url/photoUrl/fileUrl/... } 形式的单张照片
+export function normalizePhotoUrl(photo) {
+  if (isMissing(photo)) return ''
+  if (typeof photo === 'number') return resolveFileUrl(String(photo))
+  if (typeof photo === 'string') {
+    const parsed = safeParseJson(photo, null)
+    if (parsed && typeof parsed === 'object') return normalizePhotoUrl(parsed)
+    return resolveFileUrl(photo.trim())
+  }
+  if (typeof photo !== 'object') return ''
+
+  const raw = PHOTO_URL_KEYS.map((key) => photo[key]).find((value) => !isMissing(value))
+  return raw ? normalizePhotoUrl(raw) : ''
+}
+
+function collectPhotoUrls(value, result, seen) {
+  if (isMissing(value)) return
+
+  if (typeof value === 'string') {
+    const parsed = safeParseJson(value, null)
+    if (parsed && typeof parsed === 'object') {
+      collectPhotoUrls(parsed, result, seen)
+      return
+    }
+    const url = normalizePhotoUrl(value)
+    if (url && !seen.has(url)) {
+      seen.add(url)
+      result.push(url)
+    }
+    return
+  }
+
+  if (Array.isArray(value)) {
+    value.forEach((item) => collectPhotoUrls(item, result, seen))
+    return
+  }
+
+  if (typeof value !== 'object') return
+
+  const directUrl = normalizePhotoUrl(value)
+  if (directUrl && !seen.has(directUrl)) {
+    seen.add(directUrl)
+    result.push(directUrl)
+  }
+
+  PHOTO_LIST_KEYS.forEach((key) => collectPhotoUrls(value[key], result, seen))
+  if (value.photoCheck) collectPhotoUrls(value.photoCheck, result, seen)
+  if (Array.isArray(value.checkins)) {
+    value.checkins.forEach((checkin) => collectPhotoUrls(checkin, result, seen))
+  }
+}
+
+// 统一拍平 photos / photoUrlList / photoCheck / checkins 下的照片，去重并转成可访问 URL
+export function normalizePhotoList(value) {
+  if (isMissing(value)) return []
+  const result = []
+  collectPhotoUrls(value, result, new Set())
+  return result
+}
+
 /* -------------------------------------------------------------------------- */
 /*  健康状态（用户管理 / 医生管理共用）                                          */
 /* -------------------------------------------------------------------------- */
@@ -138,21 +211,32 @@ export const HEALTH_STATUS_OPTIONS = ['GOOD', 'ATTENTION', 'ABNORMAL']
 export const HEALTH_STATUS_SELECT_OPTIONS = [
   { value: 'GOOD', label: '良好' },
   { value: 'ATTENTION', label: '关注' },
-  { value: 'ABNORMAL', label: '异常' }
+  { value: 'ABNORMAL', label: '警告' }
 ]
 
 // 旧中文值/英文码值统一归一化为后端英文码值，未知值原样返回
 export function normalizeHealthStatus(status) {
-  if (status === '良好' || status === 'GOOD') return 'GOOD'
-  if (status === '关注' || status === 'ATTENTION') return 'ATTENTION'
-  if (status === '警告' || status === '异常' || status === 'ABNORMAL') return 'ABNORMAL'
+  if (isMissing(status)) return status
+  const normalized = String(status).trim().toUpperCase()
+  if (status === '良好' || normalized === 'GOOD' || normalized === 'NORMAL') return 'GOOD'
+  if (status === '关注' || normalized === 'ATTENTION') return 'ATTENTION'
+  if (
+    status === '警告' ||
+    status === '异常' ||
+    normalized === 'ABNORMAL' ||
+    normalized === 'WARNING'
+  ) {
+    return 'ABNORMAL'
+  }
   return status
 }
 
 export const HEALTH_STATUS_TAG_TYPE = {
   GOOD: 'success',
+  NORMAL: 'success',
   ATTENTION: 'warning',
   ABNORMAL: 'danger',
+  WARNING: 'danger',
   // 兼容旧中文值
   良好: 'success',
   关注: 'warning',
@@ -161,12 +245,15 @@ export const HEALTH_STATUS_TAG_TYPE = {
 
 export const HEALTH_STATUS_TEXT = {
   GOOD: '良好',
+  NORMAL: '良好',
   ATTENTION: '关注',
-  ABNORMAL: '异常',
+  ABNORMAL: '警告',
+  WARNING: '警告',
   // 兼容旧中文值
   良好: '良好',
   关注: '关注',
-  警告: '异常'
+  警告: '警告',
+  异常: '警告'
 }
 
 // el-tag 类型（英文码值版）
@@ -179,7 +266,8 @@ export const HEALTH_STATUS_TAG = {
 // 健康状态 → 中文文案；未知码值原样展示
 export function healthStatusText(status) {
   if (isMissing(status)) return MISSING_TEXT
-  return HEALTH_STATUS_TEXT[status] || String(status)
+  const normalized = normalizeHealthStatus(status)
+  return HEALTH_STATUS_TEXT[normalized] || '未知'
 }
 
 /* -------------------------------------------------------------------------- */

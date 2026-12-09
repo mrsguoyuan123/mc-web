@@ -311,7 +311,7 @@ onMounted(async () => {
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="服务类型" min-width="110">
+        <el-table-column label="服务类型" min-width="130">
           <template #default="{ row }">
             {{ SERVICE_TYPE_META[row.serviceType]?.label || row.serviceType || '-' }}
           </template>

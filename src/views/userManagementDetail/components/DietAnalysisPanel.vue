@@ -1,19 +1,25 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as echarts from 'echarts'
+import { ElMessage } from 'element-plus'
 import { View, UploadFilled } from '@element-plus/icons-vue'
-import { getPatientHealthSummaryById } from '../../../api/index.js'
+import {
+  getPatientHealthSummaryById,
+  getPatientHealthRecordsById,
+  createPatientHealthRecordById,
+  uploadFile
+} from '../../../api/index.js'
 import { BASE_URL } from '../../../api/frontApikit.js'
-import { filterRecentChartData, formatTime } from '../../../utils/index.js'
+import { filterRecentChartData, formatTime, safeParseJson } from '../../../utils/index.js'
 
 const props = defineProps({
   patientId: { type: [String, Number], default: '' }
 })
 
 const COLOR_ORANGE = '#f97316'
-const COLOR_BLUE = '#4f7cff'
+const COLOR_BLUE = '#6366f1'
 const COLOR_GREEN = '#10b981'
-const COLOR_AMBER = '#ca8a04'
+const COLOR_AMBER = '#f59e0b'
 
 const MEAL_TYPE_TEXT = {
   BREAKFAST: '早餐',
@@ -32,6 +38,10 @@ const allPhotoList = ref([])
 const photoVisible = ref(false)
 const viewerVisible = ref(false)
 const viewerIndex = ref(0)
+const uploading = ref(false)
+const uploadInput = ref(null)
+const ALLOWED_IMAGE_EXTS = ['jpg', 'jpeg', 'png', 'gif', 'webp']
+const MAX_SIZE = 20 * 1024 * 1024
 
 const lineRef = ref(null)
 const proteinRef = ref(null)
@@ -128,41 +138,37 @@ function normalizeLatest(raw = {}) {
 }
 
 const normalizePhoto = (raw, fallback = {}) => {
+  // attachmentsJson 既可能是 URL 字符串，也可能是 { url } / { photoUrl } 对象
+  if (typeof raw === 'string') {
+    raw = { photoUrl: raw }
+  }
+  if (!raw || typeof raw !== 'object') return null
   const url = resolveFileUrl(pick(raw, ['photoUrl', 'imageUrl', 'url']))
   if (!url) return null
   const time = pick(raw, ['createTime', 'recordTime', 'time']) || fallback.createTime || ''
+  const attachmentCalorie = pick(raw, ['mealCalorie', 'calorie', 'calories'])
+  const recordCalorie = fallback.calorie ?? fallback.mealCalorie ?? ''
   return {
     url,
     mealType: mealText(pick(raw, ['mealType']) || fallback.mealType),
     dishes: pick(raw, ['dishes', 'foodDesc', 'description']) || fallback.dishes || '',
     time,
     date: dayText(time),
-    calorie: pick(raw, ['mealCalorie', 'calorie']) || fallback.mealCalorie || ''
+    calorie: attachmentCalorie !== '' ? attachmentCalorie : recordCalorie
   }
 }
 
 const normalizeDiet = (diet = {}) => {
-  console.log('原始 diet', diet)
   const latestRaw = diet.latest && Object.keys(diet.latest).length ? diet.latest : null
   let nextLatest = null
-  const photos = []
 
   if (latestRaw) {
     nextLatest = normalizeLatest(latestRaw)
-    const latestPhotos = Array.isArray(latestRaw.photos)
-      ? latestRaw.photos
-      : Array.isArray(latestRaw.photoUrls)
-        ? latestRaw.photoUrls
-        : []
-    latestPhotos.forEach((item) => {
-      const photo = typeof item === 'string' ? normalizePhoto({ photoUrl: item }, latestRaw) : normalizePhoto(item, latestRaw)
-      if (photo) photos.push(photo)
-    })
   }
 
   const rawTrend = Array.isArray(diet.trend) ? diet.trend : []
   let nextTrend = rawTrend.map(normalizeTrendItem)
-  // 趋势去重：同一天保留最新，和照片收集完全隔离
+  // 趋势去重：同一天保留最新；照片走独立全量接口，与图表过滤完全隔离
   nextTrend.sort((a, b) => {
     const ta = new Date(a.time || 0)
     const tb = new Date(b.time || 0)
@@ -180,27 +186,46 @@ const normalizeDiet = (diet = {}) => {
     return ta - tb
   })
 
-  // 收集 trend 内照片：优先 attachmentsJson，再 photos
-  rawTrend.forEach((item) => {
-    let list = []
-    if (Array.isArray(item.attachmentsJson)) list = item.attachmentsJson
-    else if (Array.isArray(item.photos)) list = item.photos
-    else {
-      try {
-        list = JSON.parse(item.attachmentsJson || '[]')
-      } catch { }
-    }
-    list.forEach((photoItem) => {
-      const photo = normalizePhoto(photoItem, item)
-      if (photo) photos.push(photo)
-    })
-  })
+  return { latest: nextLatest, trend: filterRecentChartData(nextTrend) }
+}
 
+// 从一条 NUTRITION 健康记录中提取照片（attachmentsJson 兼容字符串数组 / 对象数组 / 已解析数组）
+const extractPhotosFromRecord = (record = {}) => {
+  const attachments = safeParseJson(record.attachmentsJson, [])
+  const list = Array.isArray(attachments) ? attachments : []
+  const metrics = safeParseJson(record.metricsJson, {}) || {}
+  const fallback = {
+    mealType: record.mealType,
+    dishes: record.dishes,
+    createTime: record.createTime,
+    mealCalorie: record.mealCalorie,
+    calorie: metrics.calories ?? record.mealCalorie ?? ''
+  }
+  // console.log(fallback)
+  const photos = []
+  list.forEach((item) => {
+    const photo = normalizePhoto(item, fallback)
+    if (photo) photos.push(photo)
+  })
+  return photos
+}
+
+const normalizePhotoRecords = (response) => {
+  const records = Array.isArray(response)
+    ? response
+    : Array.isArray(response?.list)
+      ? response.list
+      : Array.isArray(response?.records)
+        ? response.records
+        : []
+  const photos = []
+  records
+    .filter((item) => !item?.type || String(item.type).toUpperCase() === 'NUTRITION')
+    .forEach((item) => photos.push(...extractPhotosFromRecord(item)))
   // 按 url 去重，时间倒序
-  const uniquePhotos = Array.from(new Map(photos.map((photo) => [photo.url, photo])).values())
-  uniquePhotos.sort((a, b) => new Date(b.time || 0) - new Date(a.time || 0))
-  console.log('收集完成照片列表', uniquePhotos)
-  return { latest: nextLatest, trend: filterRecentChartData(nextTrend), photos: uniquePhotos }
+  const unique = Array.from(new Map(photos.map((photo) => [photo.url, photo])).values())
+  unique.sort((a, b) => new Date(b.time || 0) - new Date(a.time || 0))
+  return unique
 }
 
 const last3DayPhotoCount = computed(() => {
@@ -217,6 +242,18 @@ const photoList = computed(() => {
   return allPhotoList.value.slice(0, 4)
 })
 
+// 查看照片弹窗仅展示近 7 天（含今天，向前 6 天）的照片
+const recentPhotoList = computed(() => {
+  const now = new Date()
+  const start = new Date(now)
+  start.setDate(now.getDate() - 6)
+  start.setHours(0, 0, 0, 0)
+  return allPhotoList.value.filter((photo) => {
+    const t = new Date(photo.time || 0)
+    return !Number.isNaN(t.getTime()) && t >= start
+  })
+})
+
 const metricCards = computed(() => {
   if (!latest.value) return []
   return [
@@ -229,7 +266,7 @@ const metricCards = computed(() => {
 
 const photoGroups = computed(() => {
   const map = new Map()
-  allPhotoList.value.forEach((photo) => {
+  recentPhotoList.value.forEach((photo) => {
     const key = photo.date || '未标注日期'
     if (!map.has(key)) map.set(key, [])
     map.get(key).push(photo)
@@ -237,7 +274,7 @@ const photoGroups = computed(() => {
   return Array.from(map.entries()).map(([date, items]) => ({ date, items }))
 })
 
-const viewerUrls = computed(() => allPhotoList.value.map((item) => item.url))
+const viewerUrls = computed(() => recentPhotoList.value.map((item) => item.url))
 
 const openPhoto = (index) => {
   viewerIndex.value = index
@@ -251,6 +288,12 @@ const buildWindow = () => {
   return { from: formatDateParam(from), to: formatDateParam(to) }
 }
 
+const fetchPhotos = async () => {
+  // 照片走独立全量健康记录接口，不受 7 天图表窗口 / 按天去重影响
+  const response = await getPatientHealthRecordsById(String(props.patientId), { type: 'NUTRITION' })
+  return normalizePhotoRecords(response)
+}
+
 const fetchSummary = async () => {
   if (!props.patientId) {
     latest.value = null
@@ -261,11 +304,19 @@ const fetchSummary = async () => {
   loading.value = true
   try {
     const { from, to } = buildWindow()
-    const summary = await getPatientHealthSummaryById(String(props.patientId), { from, to })
-    const normalized = normalizeDiet(summary?.diet || {})
-    latest.value = normalized.latest
-    trend.value = normalized.trend
-    allPhotoList.value = normalized.photos
+    const [summaryResult, photoResult] = await Promise.allSettled([
+      getPatientHealthSummaryById(String(props.patientId), { from, to }),
+      fetchPhotos()
+    ])
+    if (summaryResult.status === 'fulfilled') {
+      const normalized = normalizeDiet(summaryResult.value?.diet || {})
+      latest.value = normalized.latest
+      trend.value = normalized.trend
+    } else {
+      latest.value = null
+      trend.value = []
+    }
+    allPhotoList.value = photoResult.status === 'fulfilled' ? photoResult.value : []
   } catch (err) {
     console.error('fetch error', err)
     latest.value = null
@@ -275,6 +326,47 @@ const fetchSummary = async () => {
     loading.value = false
     await nextTick()
     renderCharts()
+  }
+}
+
+const triggerUpload = () => {
+  uploadInput.value?.click()
+}
+
+const onUploadChange = (event) => {
+  const file = event.target.files?.[0]
+  event.target.value = ''
+  if (!file) return
+  const ext = String(file.name || '').split('.').pop().toLowerCase()
+  if (!ALLOWED_IMAGE_EXTS.includes(ext)) {
+    ElMessage.error('仅支持 JPG、PNG、GIF、WEBP 图片')
+    return
+  }
+  if (file.size > MAX_SIZE) {
+    ElMessage.error('图片不能超过 20MB')
+    return
+  }
+  uploadDietPhoto(file)
+}
+
+const uploadDietPhoto = async (file) => {
+  if (uploading.value) return
+  uploading.value = true
+  try {
+    // 先上传文件本体拿 URL，再以 NUTRITION 健康记录落库，附件随 attachmentsJson 持久化
+    const url = await uploadFile(file, 'meal')
+    const attachments = [{ url, fileName: file.name, photoUrl: url }]
+    await createPatientHealthRecordById(String(props.patientId), {
+      type: 'NUTRITION',
+      recordDate: formatDateParam(new Date()),
+      attachmentsJson: JSON.stringify(attachments)
+    })
+    ElMessage.success('饮食照片上传成功')
+    allPhotoList.value = await fetchPhotos()
+  } catch (err) {
+    ElMessage.error(err?.message || '上传失败，请稍后重试')
+  } finally {
+    uploading.value = false
   }
 }
 
@@ -295,13 +387,15 @@ const renderLineChart = () => {
       data: trend.value.map((item) => item.axisDate),
       axisLine: { lineStyle: { color: '#d1d5db' } },
       axisTick: { show: false },
-      axisLabel: axisLabelStyle
+      axisLabel: { color: '#6b7280', fontSize: 11 }
     },
     yAxis: {
       type: 'value',
       scale: true,
-      splitLine,
-      axisLabel: axisLabelStyle
+      splitLine: { lineStyle: { type: 'dashed', color: '#f3f4f6' } },
+       axisLine: { lineStyle: { color: '#d1d5db' } },
+      axisTick: { show: false },
+       axisLabel: { color: '#6b7280', fontSize: 11 }
     },
     series: [
       {
@@ -313,7 +407,13 @@ const renderLineChart = () => {
         connectNulls: false,
         data: trend.value.map((item) => item.calorie),
         itemStyle: { color: COLOR_ORANGE },
-        lineStyle: { color: COLOR_ORANGE, width: 2.5 }
+        lineStyle: { color: COLOR_ORANGE, width: 2.5 },
+        areaStyle: {
+          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+            { offset: 0, color: 'rgba(249,115,22,0.18)' },
+            { offset: 1, color: 'rgba(249,115,22,0.02)' }
+          ])
+        }
       }
     ]
   })
@@ -347,7 +447,7 @@ const renderBarChart = (key, color, unit) => {
     series: [
       {
         type: 'bar',
-        barWidth: 16,
+        barWidth: 25,
         data: trend.value.map((item) => item[key]),
         itemStyle: { color, borderRadius: [4, 4, 0, 0] }
       }
@@ -394,11 +494,11 @@ onBeforeUnmount(() => {
   <div v-loading="loading" class="diet-panel">
     <div class="flex-between">
       <div class="title-wrap">
-        <div class="title">最近饮食照片</div>
-        <div class="sub-title">近 3 天 · 共 {{ last3DayPhotoCount }} 张 · 展示最近 4 张</div>
+        <div class="panel-title">最近饮食照片</div>
+        <div class="panel-sub">近 3 天 · 共 {{ last3DayPhotoCount }} 张 · 展示最近 4 张</div>
       </div>
       <div class="btn-group">
-        <el-button :icon="UploadFilled" plain>
+        <el-button :icon="UploadFilled" plain :loading="uploading" @click="triggerUpload">
           上传饮食照片
         </el-button>
         <el-button plain type="primary" :icon="View" @click="photoVisible = true">
@@ -406,19 +506,20 @@ onBeforeUnmount(() => {
         </el-button>
       </div>
     </div>
+    <input ref="uploadInput" type="file" accept="image/*" class="hidden-input" @change="onUploadChange">
     <el-empty v-if="!allPhotoList.length" description="暂无饮食照片" :image-size="80" />
 
     <div v-else class="photo-card-wrap">
 
-      <template>
-        <div v-for="(item, idx) in photoList" :key="idx" class="photo-card">
-          <img :src="item.url" alt="" class="photo-img" />
-          <span class="meal-tag">{{ item.mealType }}</span>
-          <div class="desc">{{ item.dishes }}</div>
-          <div class="cal-text">{{ item.calorie ?? '-' }} kcal</div>
-          <div class="font-info">{{ item.updateTime ?? '-' }} </div>
-        </div>
-      </template>
+
+      <div v-for="(item, idx) in photoList" :key="idx" class="photo-card">
+        <img :src="item.url" alt="" class="photo-img" />
+        <span class="meal-tag">{{ item.mealType }}</span>
+        <div class="desc">{{ item.dishes }}</div>
+        <div class="cal-text">{{ item.calorie ?? '-' }} kcal</div>
+        <div class="font-info">{{ item.time ? formatTime(item.time) : '-' }}</div>
+      </div>
+
     </div>
 
     <div class="metric-grid">
@@ -446,14 +547,14 @@ onBeforeUnmount(() => {
     </div>
 
     <el-dialog v-model="photoVisible" title="饮食照片记录" width="640px" append-to-body destroy-on-close>
-      <p class="dialog-sub">按时间倒序展示，共 {{ allPhotoList.length }} 张</p>
-      <el-empty v-if="!allPhotoList.length" description="暂无饮食照片" :image-size="80" />
+      <p class="dialog-sub">近 7 天照片，按时间倒序展示，共 {{ recentPhotoList.length }} 张</p>
+      <el-empty v-if="!recentPhotoList.length" description="近 7 天暂无饮食照片" :image-size="80" />
       <div v-else class="photo-groups">
         <div v-for="group in photoGroups" :key="group.date" class="photo-group">
           <div class="date-divider">{{ group.date }}</div>
           <div class="photo-grid">
             <div v-for="(photo, idx) in group.items" :key="idx" class="photo-card"
-              :style="{ backgroundImage: `url(${photo.url})` }" @click="openPhoto(allPhotoList.indexOf(photo))">
+              :style="{ backgroundImage: `url(${photo.url})` }" @click="openPhoto(recentPhotoList.indexOf(photo))">
               <span v-if="photo.mealType" class="meal-tag">{{ photo.mealType }}</span>
               <div class="photo-mask">
                 <div class="photo-dishes">{{ photo.dishes || '-' }}</div>
@@ -480,11 +581,30 @@ onBeforeUnmount(() => {
   gap: 14px;
 }
 
+.hidden-input {
+  display: none;
+}
+
 .card-title {
   margin: 0;
   font-size: 15px;
   font-weight: normal;
   color: #111827;
+  position: relative;
+  padding-left: 12px;
+}
+
+:deep(.card-title::before) {
+  content: '';
+  display: block;
+  width: 3px;
+  height: 15px;
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  /* 垂直居中 */
+  background: #155dfc;
 }
 
 .flex-between {
@@ -522,6 +642,9 @@ onBeforeUnmount(() => {
   overflow: hidden;
   aspect-ratio: 4 / 3;
   width: 100%;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
 }
 
 .photo-img {
@@ -558,7 +681,7 @@ onBeforeUnmount(() => {
 
 .photo-card .cal-text {
   bottom: 24px;
-  color: #fed7aa;
+  color: rgb(249, 115, 22);
   font-weight: 700;
 }
 
@@ -666,6 +789,19 @@ onBeforeUnmount(() => {
 .photo-calorie {
   color: #f97316;
   font-weight: 700;
+}
+
+.panel-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  color: #111827;
+}
+
+.panel-sub {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: #9ca3af;
 }
 
 @media (max-width: 900px) {

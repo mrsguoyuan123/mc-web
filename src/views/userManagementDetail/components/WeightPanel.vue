@@ -168,13 +168,21 @@ function renderChart() {
       axisLabel: { color: '#8a94a6' },
       splitLine: { lineStyle: { type: 'dashed', color: '#e5e7eb' } }
     },
+    
     series: [{
       name: '体重',
       type: 'line',
+      smooth: true, 
       symbol: 'circle',
       symbolSize: 8,
       itemStyle: { color: '#fff', borderColor: '#4080ff', borderWidth: 2 },
       lineStyle: { color: '#4080ff', width: 2 },
+      areaStyle: {
+    color: new echarts.graphic.LinearGradient(0,0,0,1,[
+      { offset: 0, color: 'rgba(22, 92, 245, 0.14)' },
+      { offset: 1, color: 'rgba(22, 92, 245, 0.01)' }
+    ])
+  },
       data: yData
     }]
   })
@@ -266,12 +274,16 @@ onBeforeUnmount(() => {
 
 .title-row {
   margin-bottom: 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
 }
 
 .main-title {
-  font-size: 18px;
-  font-weight: 600;
-  color: #111827;
+     font-size: 15px;
+    line-height: 1.35;
+    font-weight: normal;
+    color: #111827;
 }
 
 .record-date {

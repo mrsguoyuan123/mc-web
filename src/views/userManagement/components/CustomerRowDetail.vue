@@ -2,7 +2,6 @@
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
-  WarningFilled,
   Bell,
   ChatRound,
   ChatDotRound,
@@ -126,6 +125,7 @@ const createRecordPage = (pageSize = PREVIEW_PAGE_SIZE) => ({
 const callRecordPage = ref(createRecordPage())
 const visitRecordPage = ref(createRecordPage())
 const callDialogPage = ref(createRecordPage(DIALOG_PAGE_SIZE))
+const dialogLoading = ref({ call: false, visit: false })
 const callDialogVisible = ref(false)
 const visitDialogVisible = ref(false)
 const quotaDialogVisible = ref(false)
@@ -176,6 +176,15 @@ const pickText = (...values) => {
 const firstValue = (...values) =>
   values.find((value) => !isMissing(value)) ?? ''
 
+const healthStatusValue = computed(() =>
+  firstValue(
+    patient.value.healthStatus,
+    patient.value.healthSnapshot?.healthStatus,
+    patient.value.healthState,
+    patient.value.health?.status
+  )
+)
+
 const getPathValue = (source, path) =>
   path.split('.').reduce((result, key) => {
     if (result === undefined || result === null) return undefined
@@ -196,8 +205,10 @@ const pickMetric = (...keys) => {
 }
 
 const healthTagType = computed(
-  () => HEALTH_STATUS_TAG_TYPE[normalizeHealthStatus(patient.value.healthStatus)] || 'info'
+  () => HEALTH_STATUS_TAG_TYPE[normalizeHealthStatus(healthStatusValue.value)] || 'info'
 )
+
+const riskStatus = computed(() => normalizeHealthStatus(healthStatusValue.value))
 
 const baseInfo = computed(() => [
   { key: 'age', label: '年龄', value: displayText(patient.value.age) },
@@ -356,6 +367,7 @@ const resetAll = () => {
   callRecordPage.value = createRecordPage()
   visitRecordPage.value = createRecordPage()
   callDialogPage.value = createRecordPage(DIALOG_PAGE_SIZE)
+  dialogLoading.value = { call: false, visit: false }
   callDialogVisible.value = false
   visitDialogVisible.value = false
   quotaDialogVisible.value = false
@@ -422,6 +434,7 @@ const loadDetail = async () => {
   visitDialogVisible.value = false
   quotaLogDialogVisible.value = false
   callDialogPage.value = createRecordPage(DIALOG_PAGE_SIZE)
+  dialogLoading.value = { call: false, visit: false }
   quotaLogPage.value = createRecordPage(QUOTA_LOG_PAGE_SIZE)
   loading.value = {
     risk: true,
@@ -481,22 +494,20 @@ watch(quotaDialogVisible, (visible) => {
 const loadDialogRecordPage = async (isCall, page = 1) => {
   if (!patientId.value) return
   const currentId = patientId.value
-  const state = isCall ? callDialogPage : visitDialogPage
-  const loadingKey = isCall ? 'call' : 'visit'
-  dialogLoading.value[loadingKey] = true
+  const state = callDialogPage
+  dialogLoading.value.call = true
   try {
     const res = await getPatientsServiceRecordsById(currentId, {
-      type: isCall ? 'CALL' : 'VISIT',
+      type: 'CALL',
       page,
       pageSize: state.value.pageSize
     })
     if (currentId !== patientId.value) return
-    const pageData = isCall ? res?.callRecords : res?.visitRecords
-    applyRecordPage(state, pageData ?? res)
+    applyRecordPage(state, res?.callRecords ?? res)
   } catch {
     if (currentId === patientId.value) applyRecordPage(state, createRecordPage(state.value.pageSize))
   } finally {
-    if (currentId === patientId.value) dialogLoading.value[loadingKey] = false
+    if (currentId === patientId.value) dialogLoading.value.call = false
   }
 }
 
@@ -574,7 +585,11 @@ const submitQuota = async () => {
   }
   quotaSubmitting.value = true
   try {
-    await updatePatientEscortQuotaById(patientId.value, nextQuota)
+    await updatePatientEscortQuotaById(
+      patientId.value,
+      nextQuota,
+      quotaForm.reason.trim()
+    )
     quotaOverride.value = nextQuota
     ElMessage.success('剩余陪诊次数修改成功')
     closeQuotaDialog()
@@ -608,8 +623,6 @@ const onOpenEscortServiceRecord = () => {
   emit('openEscortServiceRecord', patient.value)
   if (escortServiceUnSupport) return
   visitDialogVisible.value = true
-  visitDialogPage.value = createRecordPage(DIALOG_PAGE_SIZE)
-  loadDialogRecordPage(false, 1)
 }
 const onCallDialogClose = () => {
   callDialogVisible.value = false
@@ -617,12 +630,10 @@ const onCallDialogClose = () => {
 }
 const onVisitDialogClose = () => {
   visitDialogVisible.value = false
-  visitDialogPage.value = createRecordPage(DIALOG_PAGE_SIZE)
 }
 const onCallPageChange = (page) => loadServiceRecordPage('CALL', page)
 const onVisitPageChange = (page) => loadServiceRecordPage('VISIT', page)
 const onCallDialogPageChange = (page) => loadDialogRecordPage(true, page)
-const onVisitDialogPageChange = (page) => loadDialogRecordPage(false, page)
 
 const callStatusText = (status) => CALL_STATUS_TEXT[status] || displayText(status)
 const callStatusType = (status) => {
@@ -743,84 +754,6 @@ const visitSummary = (item) =>
 const visitCheckinCount = (item) =>
   Array.isArray(item.checkins) ? item.checkins.length : item.locationCheck ? 1 : 0
 
-const bookingStatusText = (item) =>
-  enumText(BOOKING_STATUS_TEXT, firstValue(item.booking?.status, item.status))
-
-const otherSituationText = (item) =>
-  enumText(OTHER_SITUATION_TEXT, item.otherSituation)
-
-const sourceText = (item) =>
-  enumText(SOURCE_TEXT, firstValue(item.source, item.booking?.source))
-
-const checkinTypeText = (type) => enumText(CHECKIN_TYPE_TEXT, type)
-
-const normalizePhoto = (photo) => {
-  if (isMissing(photo)) return ''
-  const url = typeof photo === 'string' ? photo : photo?.url || photo?.path || photo?.fileUrl
-  return url ? resolveFileUrl(url) : ''
-}
-
-const toPhotoArray = (value) => {
-  if (isMissing(value)) return []
-  return (Array.isArray(value) ? value : [value]).map(normalizePhoto).filter(Boolean)
-}
-
-const visitPhotos = (item) => {
-  const photos = [
-    ...toPhotoArray(item.photoCheck?.photos),
-    ...toPhotoArray(item.photos),
-    ...(Array.isArray(item.checkins) ? item.checkins.flatMap((checkin) => toPhotoArray(checkin.photos)) : [])
-  ]
-  return Array.from(new Set(photos))
-}
-
-const visitCheckins = (item) => {
-  const checkins = Array.isArray(item.checkins) ? [...item.checkins] : []
-  if (!checkins.length && item.locationCheck) {
-    checkins.push({
-      type: item.locationCheck.checkOutAt ? 'FINISH' : 'ARRIVE',
-      address: item.locationCheck.address,
-      latitude: item.locationCheck.latitude,
-      longitude: item.locationCheck.longitude,
-      createTime: item.locationCheck.checkedAt || item.locationCheck.checkOutAt,
-      capturedAt: item.locationCheck.capturedAt
-    })
-  }
-  return checkins
-}
-
-const checkinLocation = (checkin) =>
-  pickText(checkin.address, checkin.latitude !== undefined && checkin.longitude !== undefined
-    ? `${checkin.latitude}, ${checkin.longitude}`
-    : '')
-
-const visitServiceTime = (item) => {
-  const booking = item.booking || {}
-  const date = firstValue(booking.serviceDate, item.checkoutAt, item.createTime)
-  if (isMissing(date)) return '-'
-  const period = PERIOD_TEXT[booking.period]
-  const startTime = firstValue(booking.startTime)
-  const endTime = firstValue(booking.endTime)
-  const range = startTime && endTime ? `${startTime}-${endTime}` : ''
-  return [formatTime(date), period, range].filter(Boolean).join(' ')
-}
-
-const visitServiceContent = (item) =>
-  pickText(
-    item.serviceContent,
-    item.content,
-    item.recoveryDescription,
-    item.specialFeedback,
-    item.booking?.remark
-  )
-
-const visitRecordNo = (item) =>
-  pickText(item.recordNo, item.serviceRecordNo, item.recordCode, item.id)
-
-const visitNoticeText = computed(() =>
-  pickText(patient.value.precautions, patient.value.specialNotes, patient.value.attentionNotes)
-)
-
 const footerActions = [
   { key: 'view-detail', label: '查看详情', icon: View },
   { key: 'edit-doctor', label: '修改绑定主治医生', icon: Edit },
@@ -847,7 +780,8 @@ const onFooter = (action) => emit(action.key, patient.value)
             <span class="info-label">{{ item.label }}</span>
             <template v-if="item.key === 'health'">
               <el-tag :type="healthTagType" effect="light" size="small">
-                {{ healthStatusText(patient.healthStatus) }}
+                {{ healthStatusText(healthStatusValue) }}
+                
               </el-tag>
             </template>
             <span v-else class="info-value">{{ item.value }}</span>
@@ -856,7 +790,12 @@ const onFooter = (action) => emit(action.key, patient.value)
       </el-row>
     </section>
 
-    <section class="detail-card risk-card" v-loading="loading.risk">
+    <section
+      class="detail-card risk-card"
+      :class="`risk-card-${riskStatus}`"
+      v-loading="loading.risk"
+      v-show="riskStatus === 'ATTENTION' || riskStatus === 'ABNORMAL'"
+    >
       <div class="risk-head">
         <el-icon class="risk-heart">
           <WarningFilled />
@@ -1072,129 +1011,7 @@ const onFooter = (action) => emit(action.key, patient.value)
       </template>
     </el-dialog>
 
-    <el-dialog v-model="visitDialogVisible" class="service-record-dialog visit-record-dialog"
-      :title="`陪诊 / 上门服务记录 · ${patientName}`" width="500px" append-to-body @close="onVisitDialogClose">
-        <p class="dialog-intro">与小程序驻点端同步的打卡、拍照和自定义服务字段，管理员、客服、驻点均可查看。</p>
-      <div class="visit-dialog-content" v-loading="dialogLoading.visit">
-        <div class="visit-notice">
-          <div class="visit-notice-main">
-            <el-icon class="notice-icon">
-              <WarningFilled />
-            </el-icon>
-            <div>
-              <h4>注意事项</h4>
-              <div>修改后会同步到小程序驻点服务页，驻点在陪诊或上门前可直接查看。</div>
-              <p>{{ visitNoticeText }}</p>
-            </div>
-          </div>
-          <el-tooltip content="注意事项修改接口未提供，暂不可编辑" placement="top">
-            <span>
-              <el-button size="small" disabled>修改</el-button>
-            </span>
-          </el-tooltip>
-        </div>
-
-        <div class="visit-scroll">
-          <template v-if="visitDialogList.length">
-            <article v-for="item in visitDialogList" :key="String(item.id)"
-              class="dialog-record-card visit-dialog-card">
-              <div class="dialog-card-head">
-                <div class="dialog-title-wrap">
-                  <el-icon class="dialog-title-icon visit-icon">
-                    <Location />
-                  </el-icon>
-                  <div>
-                    <h4>{{ serviceTypeText(item) }}</h4>
-                    <p>{{ visitServiceTime(item) }}</p>
-                  </div>
-                </div>
-                <el-tag :type="visitStatusType(item.taskCompleted)" effect="light" size="small">
-                  {{ visitStatusText(item.taskCompleted) }}
-                </el-tag>
-              </div>
-
-              <div class="visit-info-grid">
-                <div><span>服务人员</span><strong>{{ visitCaregiver(item) }}</strong></div>
-                <div><span>服务地点</span><strong>{{ visitLocation(item) }}</strong></div>
-                <div><span>服务时间</span><strong>{{ visitServiceTime(item) }}</strong></div>
-                <div><span>订单状态</span><strong>{{ bookingStatusText(item) }}</strong></div>
-              </div>
-
-              <div class="visit-section">
-                <h5>服务内容</h5>
-                <p>{{ visitServiceContent(item) }}</p>
-              </div>
-
-              <div class="visit-section">
-                <h5>打卡记录</h5>
-                <div v-if="visitCheckins(item).length" class="checkin-list">
-                  <div v-for="(checkin, index) in visitCheckins(item)" :key="String(checkin.id || index)"
-                    class="checkin-row">
-                    <el-icon class="checkin-icon">
-                      <CircleCheckFilled />
-                    </el-icon>
-                    <div>
-                      <strong>{{ checkinTypeText(checkin.type) }}</strong>
-                      <span>{{ formatTime(checkin.capturedAt || checkin.createTime, true) }}</span>
-                      <p>{{ checkinLocation(checkin) }}</p>
-                    </div>
-                  </div>
-                </div>
-                <p v-else class="sub-empty">暂无打卡记录</p>
-              </div>
-
-              <div class="visit-section">
-                <h5>
-                  <el-icon class="section-mini-icon">
-                    <Camera />
-                  </el-icon>
-                  现场照片（{{ visitPhotos(item).length }} 张）
-                </h5>
-                <div v-if="visitPhotos(item).length" class="visit-photo-grid">
-                  <el-image v-for="(photo, index) in visitPhotos(item)" :key="`${String(item.id)}-${index}`"
-                    :src="photo" fit="cover" class="visit-photo" :preview-src-list="visitPhotos(item)"
-                    :initial-index="index" preview-teleported />
-                </div>
-                <p v-else class="sub-empty">无</p>
-              </div>
-
-              <div class="visit-section">
-                <h5>反馈信息</h5>
-                <div class="visit-feedback-grid">
-                  <div><span>身体恢复情况</span><strong>{{ displayText(item.recoveryDescription) }}</strong></div>
-                  <div><span>其他情况</span><strong>{{ otherSituationText(item) }}</strong></div>
-                  <div><span>特殊情况反馈</span><strong>{{ displayText(item.specialFeedback) }}</strong></div>
-                  <div><span>来源</span><strong>{{ sourceText(item) }}</strong></div>
-                </div>
-              </div>
-
-              <div class="visit-tags">
-                <el-tag size="small" effect="plain" :type="item.traceComplete ? 'success' : 'info'">
-                  {{ item.traceComplete ? '留痕完整' : '留痕不完整' }}
-                </el-tag>
-                <el-tag size="small" effect="plain" type="warning">
-                  打卡 {{ visitCheckinCount(item) }} 次
-                </el-tag>
-                <el-tag size="small" effect="plain" type="primary">
-                  照片 {{ visitPhotos(item).length }} 张
-                </el-tag>
-              </div>
-
-              <div class="visit-record-no">记录编号：{{ visitRecordNo(item) }}</div>
-            </article>
-          </template>
-          <el-empty v-else description="暂无驻点陪诊 / 上门服务记录" :image-size="80" />
-        </div>
-      </div>
-      <template #footer>
-        <div class="dialog-footer-bar">
-          <el-pagination v-if="visitDialogTotal > DIALOG_PAGE_SIZE" small background layout="total, prev, pager, next"
-            :total="visitDialogTotal" :current-page="visitDialogPage.page" :page-size="visitDialogPage.pageSize"
-            :pager-count="5" @current-change="onVisitDialogPageChange" />
-          <el-button class="black-close" @click="visitDialogVisible = false">关闭</el-button>
-        </div>
-      </template>
-    </el-dialog>
+    <VisitServiceRecordDialog v-model:visible="visitDialogVisible" :record="patient" />
 
     <el-dialog v-model="quotaDialogVisible" class="quota-edit-dialog" title="修改剩余陪诊次数" width="400px" append-to-body
       :close-on-click-modal="false" @close="closeQuotaDialog">
@@ -1273,7 +1090,7 @@ const onFooter = (action) => emit(action.key, patient.value)
           <div class="quota-log-summary-item">
             <span class="summary-label">驻点同步状态</span>
             <strong class="summary-value">
-              <el-tag v-if="quotaLogList.length" type="success" effect="light" size="small">
+              <el-tag v-if="isSyncd" type="success" effect="light" size="small">
                 <el-icon class="sync-tag-icon">
                   <Refresh />
                 </el-icon>
@@ -1305,12 +1122,14 @@ const onFooter = (action) => emit(action.key, patient.value)
               <template #default>{{ stationName }}</template>
             </el-table-column>
             <el-table-column label="同步状态" width="110" align="center">
-              <template #default>
-                <el-tag type="success" effect="light" size="small">已同步</el-tag>
+              <template #default="{ row }">
+                <el-tag v-if="row.isSyncd" type="success" effect="light" size="small">已同步</el-tag>
+                <el-tag v-else type="error" effect="light" size="small">未同步</el-tag>
+            
               </template>
             </el-table-column>
             <el-table-column label="同步时间" min-width="160">
-              <template #default="{ row }">{{ formatTime(row.createTime, true) }}</template>
+              <template #default="{ row }">{{ formatTime(row.syncTime, true) }}</template>
             </el-table-column>
           </el-table>
         </div>
@@ -1385,6 +1204,23 @@ const onFooter = (action) => emit(action.key, patient.value)
 .risk-card {
   background: #fef2f2;
   border-color: #fecaca;
+}
+
+.risk-card.risk-card-ATTENTION {
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+
+.risk-card.risk-card-ATTENTION .risk-heart {
+  color: #d97706;
+}
+
+.risk-card.risk-card-ATTENTION .risk-desc {
+  color: #92400e;
+}
+
+.risk-card.risk-card-ATTENTION .metric-tag {
+  border-color: #fde68a;
 }
 
 .risk-head {

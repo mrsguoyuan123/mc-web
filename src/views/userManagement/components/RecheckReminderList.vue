@@ -24,12 +24,15 @@
         <div v-show="expand" class="list-wrap">
             <div v-for="item in list" :key="item.id" class="reminder-item">
                 <div class="item-left">
-                    <div class="name-row">
-                        <span class="name">{{ item.name }}</span>
-                        <el-tag size="small" class="time-tag">复查：{{ item.recheckTime }}</el-tag>
+                    <div>
+                        <div class="name-row">
+                            <span class="name">{{ item.patientName }}</span>
+                        </div>
+                        <div class="hospital-dept">{{ item.hospitalName }} · {{ item.departmentName }}</div>
                     </div>
-                    <div class="hospital-dept">{{ item.hospitalName }} · {{ item.departmentName }}</div>
-                    <div class="tip-text">{{ item.remark || '' }}</div>
+                    <el-tag size="small" class="time-tag">复查：{{ item.recheckTime }}</el-tag>
+
+                    <div class="tip-text">{{ item.precautions || '' }}</div>
                 </div>
                 <div class="item-right">
                     <el-button size="small" @click="handleViewDetail(item)">查看详情</el-button>
@@ -45,8 +48,11 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Bell, ArrowDown, ArrowUp } from '@element-plus/icons-vue'
+import { Bell, ArrowDown, ArrowRight } from '@element-plus/icons-vue'
 import { getRecheckReminders, updateRecheckRemindersById } from '@/api/index.js'
+import { displayText, toPage } from '@/utils/index.js'
+
+const emit = defineEmits(['view-detail'])
 
 const expand = ref(false)
 const list = ref([])
@@ -55,13 +61,21 @@ const loadingMap = ref({})
 
 const fetchList = async () => {
     try {
-        const res = await getRecheckReminders()
-        if (res.code === 0) {
-            list.value = res.data || []
-            total.value = list.value.length
-        }
+        const res = await getRecheckReminders({ page: 1, pageSize: 100 })
+        const page = toPage(res)
+        list.value = page.list.map((item) => ({
+            ...item,
+            id: String(item.patientId ?? item.id ?? ''),
+            patientId: String(item.patientId ?? item.id ?? ''),
+            patientName: displayText(item.patientName ?? item.name),
+            hospitalName: displayText(item.hospitalName ?? item.hospital),
+            departmentName: displayText(item.departmentName ?? item.department),
+            recheckTime: displayText(item.recheckTime),
+            precautions: item.precautions || item.remark || ''
+        }))
+        total.value = page.total || list.value.length
     } catch (err) {
-        ElMessage.error('加载复查提醒列表失败')
+        ElMessage.error(err?.message || '加载复查提醒列表失败')
     }
 }
 
@@ -75,15 +89,14 @@ const handleRemind = async (item) => {
         ElMessage.success('提醒成功，该用户已移出待办')
         await fetchList()
     } catch (err) {
-        ElMessage.error('标记提醒失败')
+        ElMessage.error(err?.message || '标记提醒失败')
     } finally {
         loadingMap.value[item.id] = false
     }
 }
 
 const handleViewDetail = (row) => {
-    // 这里 emit 出去给父组件跳转/弹窗
-    console.log('查看详情', row)
+    emit('view-detail', { ...row, id: row.patientId })
 }
 
 onMounted(() => {
@@ -157,6 +170,9 @@ onMounted(() => {
 
 .item-left {
     flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 20px;
 }
 
 .name-row {

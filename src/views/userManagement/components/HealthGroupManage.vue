@@ -3,7 +3,7 @@
     v-model="drawerVisible"
     class="health-group-drawer"
     direction="rtl"
-    size="780px"
+    size="1080px"
     :close-on-click-modal="false"
     destroy-on-close
     @close="onDrawerClose"
@@ -141,7 +141,7 @@
                 />
                 <el-table-column label="编号" min-width="110" show-overflow-tooltip>
                   <template #default="{ row }">
-                    <span :class="{ missing: row.no === MISSING }">{{ row.no }}</span>
+                    <span :class="{ missing: row.id === MISSING }">{{ row.id }}</span>
                   </template>
                 </el-table-column>
                 <el-table-column label="地区" min-width="90" show-overflow-tooltip>
@@ -149,14 +149,14 @@
                     <span :class="{ missing: row.area === MISSING }">{{ row.area }}</span>
                   </template>
                 </el-table-column>
-                <el-table-column label="医院" min-width="150" show-overflow-tooltip>
+                <el-table-column label="医院" min-width="140" show-overflow-tooltip>
                   <template #default="{ row }">
                     <span :class="{ missing: row.hospital === MISSING }">
                       {{ row.hospital }}
                     </span>
                   </template>
                 </el-table-column>
-                <el-table-column label="科室" min-width="110" show-overflow-tooltip>
+                <el-table-column label="科室" min-width="100" show-overflow-tooltip>
                   <template #default="{ row }">
                     <span :class="{ missing: row.department === MISSING }">
                       {{ row.department }}
@@ -649,10 +649,15 @@
       </template>
     </el-dialog>
   </el-drawer>
+  <ChatHistoryDrawer
+    v-model:visible="chatHistoryVisible"
+    :record="chatHistoryRecord"
+    append-to-body
+  />
 </template>
 
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
   Avatar,
@@ -690,6 +695,7 @@ import {
   isFieldMissing,
   toPage
 } from '../../../utils/index.js'
+import ChatHistoryDrawer from './ChatHistoryDrawer.vue'
 
 const props = defineProps({
   // 外部通过 v-model 控制显隐
@@ -702,7 +708,7 @@ const props = defineProps({
   record: { type: Object, default: () => ({}) }
 })
 
-const emit = defineEmits(['update:modelValue', 'close', 'saved', 'view-records'])
+const emit = defineEmits(['update:modelValue', 'close', 'saved'])
 
 // 接口未提供字段统一占位文案
 const MISSING = MISSING_TEXT
@@ -1460,15 +1466,20 @@ const taskCards = computed(() => [
 const hasConversation = computed(() => hasValue(groupInfo.value.conversationId))
 // 未读消息角标：优先取患者行 unreadCount
 const unreadCount = computed(() => unreadCountText.value)
+const chatHistoryVisible = ref(false)
+const chatHistoryRecord = ref({})
 
-function viewChatRecords() {
+async function viewChatRecords() {
   if (!hasConversation.value) return
-  emit('view-records', {
+  chatHistoryRecord.value = {
     ...props.record,
     id: patientIdStr.value,
     name: patientNameStr.value || props.record?.name,
     conversationId: groupInfo.value.conversationId
-  })
+  }
+  drawerVisible.value = false
+  await nextTick()
+  chatHistoryVisible.value = true
 }
 
 /* -------------------------------- 保存与关闭 ------------------------------- */
@@ -1744,11 +1755,11 @@ watch(
   color: #b45309 !important;
 }
 
-.tag-enabled {
+/* .tag-enabled {
   background: #1f2937 !important;
   border-color: #1f2937 !important;
   color: #fff !important;
-}
+} */
 
 .tag-missing {
   background: #f3f4f6 !important;

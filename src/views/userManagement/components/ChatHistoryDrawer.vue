@@ -1,6 +1,6 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
-import { Search, ChatRound, Phone, ChatDotRound, Document } from '@element-plus/icons-vue'
+import { Search, Document, Connection, Cpu } from '@element-plus/icons-vue'
 import {
   getDoctorOptions,
   getPatientCommunicationsById,
@@ -16,37 +16,32 @@ const props = defineProps({
 
 const emit = defineEmits(['update:visible', 'loaded'])
 
-// 渠道/角色元数据：MESSAGE 消息 / CALL 电话；其余角色占位
-const CHANNEL_META = {
-  MESSAGE: { label: '消息', type: 'primary', icon: ChatRound, color: '#409eff' },
-  CALL: { label: '电话', type: 'success', icon: Phone, color: '#67c23a' },
-  CS: { label: '客服', type: 'info', icon: ChatRound, color: '#67c23a' },
-  DOCTOR: { label: '医生', type: 'info', icon: ChatRound, color: '#e6a23c' },
-  ESCORT: { label: '陪诊师', type: 'info', icon: ChatRound, color: '#14b8a6' },
-  STATION: { label: '驻点', type: 'info', icon: ChatRound, color: '#909399' },
-  BOT: { label: '智能客服', type: 'warning', icon: ChatDotRound, color: '#7c3aed' },
-  USER: { label: '用户', type: 'info', icon: ChatRound, color: '#409eff' }
+const SENDER_META = {
+  PATIENT: { label: '患者', color: '#409eff', bgColor: '#ecf5ff' },
+  CS: { label: '客服', color: '#13a8a8', bgColor: '#e8fbfb' },
+  DOCTOR: { label: '医生', color: '#16a34a', bgColor: '#ecfdf3' },
+  CAREGIVER: { label: '驻点', color: '#d97706', bgColor: '#fff7ed' },
+  AI: { label: '智能客服', color: '#9333ea', bgColor: '#faf5ff' },
+  SYSTEM: { label: '系统', color: '#64748b', bgColor: '#f8fafc' }
 }
 
 const MEMBER_ROLE_META = {
-  USER: { label: '用户', tagClass: 'member-tag-user', color: '#409eff', bgColor: '#ecf5ff' },
+  PATIENT: { label: '患者', tagClass: 'member-tag-patient', color: '#409eff', bgColor: '#ecf5ff' },
   CS: { label: '客服', tagClass: 'member-tag-cs', color: '#13a8a8', bgColor: '#e8fbfb' },
   DOCTOR: { label: '医生', tagClass: 'member-tag-doctor', color: '#16a34a', bgColor: '#ecfdf3' },
-  STATION: { label: '驻点', tagClass: 'member-tag-station', color: '#d97706', bgColor: '#fff7ed' },
-  BOT: { label: '智能客服', tagClass: 'member-tag-bot', color: '#9333ea', bgColor: '#faf5ff' }
+  CAREGIVER: { label: '驻点', tagClass: 'member-tag-caregiver', color: '#d97706', bgColor: '#fff7ed' },
+  AI: { label: '智能客服', tagClass: 'member-tag-ai', color: '#9333ea', bgColor: '#faf5ff' },
+  SYSTEM: { label: '系统', tagClass: 'member-tag-system', color: '#64748b', bgColor: '#f8fafc' }
 }
 
-// Tab：渠道 + 角色（角色字段待后端下发；渠道 MESSAGE/CALL 已可用）
 const TABS = [
-  { label: '全部', value: '' },
-  { label: '消息', value: 'MESSAGE' },
-  { label: '电话', value: 'CALL' },
-  { label: '用户', value: 'USER' },
+  { label: '全部', value: 'ALL' },
+  { label: '患者', value: 'PATIENT' },
   { label: '客服', value: 'CS' },
   { label: '医生', value: 'DOCTOR' },
-  { label: '陪诊师', value: 'ESCORT' },
-  { label: '驻点', value: 'STATION' },
-  { label: '智能客服', value: 'BOT' }
+  { label: '驻点', value: 'CAREGIVER' },
+  { label: '智能客服', value: 'AI' },
+  { label: '系统', value: 'SYSTEM' }
 ]
 
 const loading = ref(false)
@@ -57,28 +52,87 @@ const members = ref([])
 const lastChatTime = ref('')
 
 const query = reactive({
-  tab: '',
+  tab: 'ALL',
   keyword: '',
   dateRange: [],
   page: 1,
-  pageSize: 10
+  pageSize: 100
 })
 
 const patient = computed(() => props.record || {})
 const patientId = computed(() => (patient.value.id ? String(patient.value.id) : ''))
 
-const typeMeta = (item) =>
-  CHANNEL_META[item.type] || CHANNEL_META[item.channel] || CHANNEL_META[item.role] ||
-  { label: '沟通', type: 'info', icon: ChatRound, color: '#909399' }
+const stationDisplayName = computed(() => {
+  const directName =
+    patient.value.stationName ||
+    patient.value.matchedStationName ||
+    patient.value.caregiverName ||
+    patient.value.matchedCaregiverName
+  if (directName) return directName
+
+  const stationId =
+    patient.value.matchedStationId ??
+    patient.value.stationId ??
+    patient.value.matchedCaregiverId ??
+    patient.value.caregiverId
+  if (stationId !== undefined && stationId !== null && stationId !== '') {
+    const matchedStation = members.value.find(
+      (member) => member.role === 'CAREGIVER' && String(member.id) === String(stationId)
+    )
+    if (matchedStation?.name) return matchedStation.name
+  }
+  return ''
+})
+
+const messageRole = (item) => {
+  const role = normalizeChatRole(item)
+  return SENDER_META[role] ? role : 'SYSTEM'
+}
+
+const messageMeta = (item) => SENDER_META[messageRole(item)] || SENDER_META.SYSTEM
+
+const senderName = (item) =>
+  item.senderName ||
+  item.operatorName ||
+  item.operator ||
+  (messageRole(item) === 'PATIENT' ? patient.value.name : '') ||
+  messageMeta(item).label
+
+const isFileMessage = (item) => {
+  const type = String(item.type || item.messageType || item.channel || '').toUpperCase()
+  return type === 'FILE' || type === 'ATTACHMENT' || Boolean(item.fileUrl || item.fileName)
+}
+
+const fileExtension = (item) => {
+  const fileName = item.fileName || item.name || ''
+  const matched = String(fileName).match(/\.([a-zA-Z0-9]+)$/)
+  return matched ? matched[1].toUpperCase() : 'FILE'
+}
+
+const messageText = (item) => item.content || item.title || item.description || ''
+
+const formatMessageTime = (time) => {
+  if (!time) return ''
+  const date = new Date(time)
+  if (Number.isNaN(date.getTime())) return formatTime(time)
+  const hour = String(date.getHours()).padStart(2, '0')
+  const minute = String(date.getMinutes()).padStart(2, '0')
+  return `${hour}:${minute}`
+}
 
 const memberMeta = (member) => {
-  const role = normalizeMemberRole(member?.role)
+  const role = memberRole(member)
   return MEMBER_ROLE_META[role] || {
     label: '成员',
     tagClass: 'member-tag-default',
     color: '#64748b',
     bgColor: '#f8fafc'
   }
+}
+
+const memberRole = (member) => {
+  const role = normalizeChatRole(member)
+  return MEMBER_ROLE_META[role] ? role : 'SYSTEM'
 }
 
 const drawerVisible = computed({
@@ -88,13 +142,101 @@ const drawerVisible = computed({
 
 const avatarText = (name) => (name ? String(name).trim().charAt(0) : '?')
 
-function normalizeMemberRole(role) {
-  const value = String(role || '').toUpperCase()
-  if (value === 'PATIENT') return 'USER'
-  if (value === 'CAREGIVER' || value === 'CARE_GIVER' || value === 'ESCORT') return 'STATION'
-  if (value === 'AI' || value === 'ROBOT') return 'BOT'
-  return value
+function normalizeRoleValue(role) {
+  const value = String(role || '').trim().toUpperCase()
+  if (!value) return ''
+  if (['PATIENT', 'USER', 'PATIENT_USER', 'MEMBER'].includes(value)) return 'PATIENT'
+  if (['CS', 'CUSTOMER_SERVICE', 'SERVICE_AGENT', 'AGENT', 'STAFF_CS'].includes(value)) return 'CS'
+  if (['DOCTOR', 'PHYSICIAN', 'ATTENDING_DOCTOR'].includes(value)) return 'DOCTOR'
+  if (['CAREGIVER', 'CARE_GIVER', 'ESCORT', 'STATION', 'STATION_STAFF'].includes(value)) {
+    return 'CAREGIVER'
+  }
+  if (['AI', 'BOT', 'ROBOT', 'AI_CS', 'SMART_CS', 'GPT', 'ASSISTANT'].includes(value)) return 'AI'
+  if (['SYSTEM', 'SYS', 'ADMIN', 'HOSPITAL_ADMIN'].includes(value)) return 'SYSTEM'
+  return ['PATIENT', 'CS', 'DOCTOR', 'CAREGIVER', 'AI', 'SYSTEM'].includes(value) ? value : ''
 }
+
+function inferRoleFromText(...values) {
+  const text = values
+    .filter((value) => value !== undefined && value !== null && value !== '')
+    .map((value) => String(value))
+    .join(' ')
+  if (!text) return ''
+  if (/智能客服|人工智能|机器人|AI/.test(text)) return 'AI'
+  if (/患者|用户|病人/.test(text)) return 'PATIENT'
+  if (/客服/.test(text)) return 'CS'
+  if (/医生|医师/.test(text)) return 'DOCTOR'
+  if (/驻点|陪诊|上门/.test(text)) return 'CAREGIVER'
+  if (/系统/.test(text)) return 'SYSTEM'
+  return ''
+}
+
+function firstRoleField(...values) {
+  for (const value of values) {
+    const role = normalizeRoleValue(value)
+    if (role) return role
+  }
+  return ''
+}
+
+function normalizeChatRole(source = {}) {
+  if (!source || typeof source !== 'object') return normalizeRoleValue(source)
+
+  const directRole = firstRoleField(
+    source.senderType,
+    source.senderRole,
+    source.actorType,
+    source.actorRole,
+    source.operatorType,
+    source.operatorRole,
+    source.fromRole,
+    source.memberType,
+    source.memberRole,
+    source.staffType,
+    source.userType,
+    source.roleCode,
+    source.baseRole,
+    source.role
+  )
+  if (directRole) return directRole
+
+  const nestedRole = firstRoleField(
+    source.sender?.senderType,
+    source.sender?.role,
+    source.sender?.roleCode,
+    source.sender?.baseRole,
+    source.sender?.type,
+    source.operator?.role,
+    source.operator?.roleCode,
+    source.operator?.baseRole,
+    source.operator?.type,
+    source.member?.role,
+    source.member?.roleCode,
+    source.member?.baseRole,
+    source.member?.type,
+    source.staff?.role,
+    source.staff?.roleCode,
+    source.staff?.baseRole,
+    source.user?.role,
+    source.user?.roleCode,
+    source.user?.baseRole
+  )
+  if (nestedRole) return nestedRole
+
+  return inferRoleFromText(
+    source.senderName,
+    source.operatorName,
+    source.operator,
+    source.memberName,
+    source.staffName,
+    source.userName,
+    source.name,
+    source.title,
+    source.displayName
+  )
+}
+
+const normalizeMemberRole = normalizeChatRole
 
 function roleDisplayName(role) {
   return MEMBER_ROLE_META[role]?.label || '成员'
@@ -111,7 +253,7 @@ function pickMemberName(source = {}, role = '') {
     source.doctorName ||
     source.csName ||
     source.stationName ||
-    (role === 'USER' ? patient.value.name : '') ||
+    (role === 'PATIENT' ? patient.value.name : '') ||
     ''
   )
 }
@@ -148,8 +290,13 @@ function buildHealthGroupMembers(healthGroup, nameMaps = {}) {
   const source = healthGroup || {}
   const csNameMap = nameMaps.CS || new Map()
   const doctorNameMap = nameMaps.DOCTOR || new Map()
-  const stationNameMap = nameMaps.STATION || new Map()
-  const stationFallbackName = patient.value.stationName || patient.value.matchedStationName || ''
+  const stationNameMap = nameMaps.CAREGIVER || new Map()
+  const stationFallbackName =
+    patient.value.stationName ||
+    patient.value.matchedStationName ||
+    patient.value.caregiverName ||
+    patient.value.matchedCaregiverName ||
+    ''
 
   if (source.primaryCsId !== undefined && source.primaryCsId !== null) {
     result.push(createMember(source.primaryCsId, 'CS', patient.value.matchedCsName, csNameMap))
@@ -161,17 +308,17 @@ function buildHealthGroupMembers(healthGroup, nameMaps = {}) {
   pushGroupMembers(result, source, 'doctorList', 'DOCTOR', '', doctorNameMap)
   pushGroupMembers(result, source, 'doctorIds', 'DOCTOR', '', doctorNameMap)
   if (source.primaryStationId !== undefined && source.primaryStationId !== null) {
-    result.push(createMember(source.primaryStationId, 'STATION', stationFallbackName, stationNameMap))
+    result.push(createMember(source.primaryStationId, 'CAREGIVER', stationFallbackName, stationNameMap))
   }
-  pushGroupMembers(result, source, 'primaryStation', 'STATION', stationFallbackName, stationNameMap)
-  pushGroupMembers(result, source, 'primaryStationList', 'STATION', stationFallbackName, stationNameMap)
-  pushGroupMembers(result, source, 'stationList', 'STATION', '', stationNameMap)
+  pushGroupMembers(result, source, 'primaryStation', 'CAREGIVER', stationFallbackName, stationNameMap)
+  pushGroupMembers(result, source, 'primaryStationList', 'CAREGIVER', stationFallbackName, stationNameMap)
+  pushGroupMembers(result, source, 'stationList', 'CAREGIVER', '', stationNameMap)
   pushGroupMembers(result, source, 'collaboratorCsList', 'CS', '', csNameMap)
   pushGroupMembers(result, source, 'collaboratorCsIds', 'CS', '', csNameMap)
-  pushGroupMembers(result, source, 'collaboratorStationList', 'STATION', '', stationNameMap)
-  pushGroupMembers(result, source, 'collaboratorStationIds', 'STATION', '', stationNameMap)
-  pushGroupMembers(result, source, 'botList', 'BOT')
-  pushGroupMembers(result, source, 'bots', 'BOT')
+  pushGroupMembers(result, source, 'collaboratorStationList', 'CAREGIVER', '', stationNameMap)
+  pushGroupMembers(result, source, 'collaboratorStationIds', 'CAREGIVER', '', stationNameMap)
+  pushGroupMembers(result, source, 'botList', 'AI')
+  pushGroupMembers(result, source, 'bots', 'AI')
 
   const genericMembers = source.members || source.memberList || source.participants || source.users
   if (Array.isArray(genericMembers)) {
@@ -180,18 +327,18 @@ function buildHealthGroupMembers(healthGroup, nameMaps = {}) {
       const role = normalizeMemberRole(item?.role || item?.memberType || item?.type)
       const map =
         role === 'CS' ? csNameMap :
-        role === 'DOCTOR' ? doctorNameMap :
-        role === 'STATION' ? stationNameMap :
-        undefined
+          role === 'DOCTOR' ? doctorNameMap :
+            role === 'CAREGIVER' ? stationNameMap :
+              undefined
       result.push(createMember(item, role, '', map))
     })
   }
 
   if (patient.value.id || patient.value.name) {
     result.unshift({
-      id: patient.value.id ? String(patient.value.id) : `USER-${patient.value.name || 'patient'}`,
-      name: patient.value.name || '用户',
-      role: 'USER'
+      id: patient.value.id ? String(patient.value.id) : `PATIENT-${patient.value.name || 'patient'}`,
+      name: patient.value.name || '患者',
+      role: 'PATIENT'
     })
   }
 
@@ -236,8 +383,7 @@ function formatFileSize(value) {
 
 const buildParams = () => {
   const params = { page: query.page, pageSize: query.pageSize }
-  if (query.tab) params.channel = query.tab
-  if (query.tab) params.role = query.tab
+  if (query.tab && query.tab !== 'ALL') params.role = query.tab
   const keyword = query.keyword.trim()
   if (keyword) params.keyword = keyword
   const [from, to] = query.dateRange || []
@@ -252,7 +398,7 @@ const resetState = () => {
   members.value = []
   membersLoading.value = false
   lastChatTime.value = ''
-  query.tab = ''
+  query.tab = 'ALL'
   query.keyword = ''
   query.dateRange = []
   query.page = 1
@@ -307,7 +453,7 @@ const loadMembers = async () => {
 
     members.value = buildHealthGroupMembers(groupResult.value, {
       CS: buildOptionNameMap(settledResponse(csResult)),
-      STATION: buildOptionNameMap(settledResponse(stationResult)),
+      CAREGIVER: buildOptionNameMap(settledResponse(stationResult)),
       DOCTOR: buildOptionNameMap(settledResponse(doctorResult))
     })
   } catch {
@@ -341,7 +487,7 @@ const onSearch = () => {
 }
 
 const onReset = () => {
-  query.tab = ''
+  query.tab = 'ALL'
   query.keyword = ''
   query.dateRange = []
   query.page = 1
@@ -368,7 +514,7 @@ const onClose = () => emit('update:visible', false)
 </script>
 
 <template>
-  <el-drawer v-model="drawerVisible" direction="rtl" size="500px" :close-on-click-modal="false"
+  <el-drawer v-model="drawerVisible" direction="rtl" size="600px" :close-on-click-modal="false"
     class="chat-history-drawer" @close="onClose">
     <template #header>
       <div class="drawer-header">
@@ -394,7 +540,7 @@ const onClose = () => emit('update:visible', false)
           </div>
           <div class="chat-meta-item">
             <div class="chat-meta-label">所属驻点</div>
-            <div class="chat-meta-value">{{ displayText(patient.stationName || patient.matchedStationId) }}</div>
+            <div class="chat-meta-value">{{ displayText(stationDisplayName) }}</div>
           </div>
           <div class="chat-meta-item">
             <div class="chat-meta-label">最近沟通时间</div>
@@ -412,16 +558,12 @@ const onClose = () => emit('update:visible', false)
         <div class="section-title">群成员 · {{ members.length }}</div>
         <div v-if="members.length" class="member-grid">
           <div v-for="member in members" :key="member.id" class="member-card">
-            <div class="member-avatar" :style="{ backgroundColor: memberMeta(member).color }">
+            <div class="member-avatar" :class="`role-theme-${memberRole(member)}`">
               {{ avatarText(member.name) }}
             </div>
             <div class="member-info">
               <div class="member-name" :title="displayText(member.name)">{{ displayText(member.name) }}</div>
-              <span
-                class="member-role"
-                :class="memberMeta(member).tagClass"
-                :style="{ color: memberMeta(member).color, backgroundColor: memberMeta(member).bgColor }"
-              >
+              <span class="member-role" :class="`role-theme-${memberRole(member)}`">
                 {{ memberMeta(member).label }}
               </span>
             </div>
@@ -433,49 +575,63 @@ const onClose = () => emit('update:visible', false)
       <!-- 筛选：Tab + 日期区间 + 关键词 -->
       <div class="chat-section">
         <div class="filter-bar">
-          <el-radio-group v-model="query.tab" @change="onTabChange">
+          <el-radio-group class="mb-10" v-model="query.tab" @change="onTabChange">
             <el-radio-button v-for="tab in TABS" :key="tab.value" :value="tab.value">
               {{ tab.label }}
             </el-radio-button>
           </el-radio-group>
-              <el-input v-model="query.keyword" placeholder="搜索发送人或消息关键词" clearable class="keyword-input"
-            :prefix-icon="Search" @keyup.enter="onSearch" @clear="onSearch" />
-          <el-date-picker  v-model="query.dateRange" type="daterange" range-separator="至"
-            start-placeholder="开始日期" end-placeholder="结束日期" value-format="YYYY-MM-DD" class="date-range" />
+          <div class="flex-between mb-10 chat-filter">
+            <el-input v-model="query.keyword" placeholder="搜索发送人或消息关键词" clearable class="keyword-input"
+              :prefix-icon="Search" @keyup.enter="onSearch" @clear="onSearch" />
+            <el-date-picker v-model="query.dateRange" type="daterange" range-separator="至" @change="onSearch"
+              start-placeholder="开始日期" end-placeholder="结束日期" value-format="YYYY-MM-DD" class="date-range" />
 
+          </div>
           <!-- <el-button type="primary" :icon="Search" @click="onSearch">查询</el-button>
           <el-button :icon="Refresh" @click="onReset">重置</el-button> -->
         </div>
       </div>
 
-      <!-- 时间线消息流 -->
-      <div class="timeline-wrap" v-loading="loading">
+      <div class="message-list" v-loading="loading">
         <el-empty v-if="!loading && list.length === 0" description="暂无沟通记录" :image-size="90" />
-        <el-timeline v-else class="chat-timeline">
-          <el-timeline-item v-for="item in list" :key="item.id || `${item.time}-${item.type}-${item.title}`"
-            :timestamp="formatTime(item.time)" placement="top" :type="typeMeta(item).type">
-            <div class="timeline-card">
-              <div class="timeline-head">
-                <el-tag :type="typeMeta(item).type" effect="light" size="small">
-                  <el-icon class="tag-icon">
-                    <component :is="typeMeta(item).icon" />
-                  </el-icon>
-                  {{ typeMeta(item).label }}
-                </el-tag>
-                <span class="timeline-title">{{ displayText(item.title) }}</span>
-              </div>
-              <div class="timeline-operator">客服：{{ displayText(item.operator) }}</div>
-              <div v-if="item.type === 'FILE'" class="file-message">
-                <el-icon class="file-icon">
-                  <Document />
-                </el-icon>
-                <span class="file-name">{{ displayText(item.fileName) }}</span>
-                <span class="file-size">{{ formatFileSize(item.fileSize) }}</span>
-              </div>
-              <div v-else-if="item.content" class="timeline-content">{{ displayText(item.content) }}</div>
+        <div v-else class="chat-list">
+          <div v-for="item in list" :key="item.id || `${item.time}-${item.type}-${item.title}`" class="chat-item">
+            <div class="chat-avatar" :class="`role-theme-${messageRole(item)}`">
+              <el-icon v-if="messageRole(item) === 'AI'">
+                <Cpu />
+              </el-icon>
+              <template v-else>{{ avatarText(senderName(item)) }}</template>
             </div>
-          </el-timeline-item>
-        </el-timeline>
+            <div class="chat-main">
+              <div class="chat-meta-line">
+                <span class="chat-sender">{{ displayText(senderName(item)) }}</span>
+                <el-tag :style="{
+                  color: messageMeta(item).color,
+                  backgroundColor: messageMeta(item).bgColor || '#f8fafc'
+                }" :class="`role-theme-${messageRole(item)}`">{{ messageMeta(item).label }}</el-tag>
+
+                <span class="chat-time">{{ formatMessageTime(item.time) }}</span>
+              </div>
+              <div class="chat-bubble">
+                <div v-if="isFileMessage(item)" class="chat-file">
+                  <div class="chat-file-icon" :style="{ color: '#ef4444', backgroundColor: '#fee2e2' }">
+                    <el-icon>
+                      <Document />
+                    </el-icon>
+                  </div>
+                  <div class="chat-file-info">
+                    <div class="chat-file-name">{{ displayText(item.fileName || item.name) }}</div>
+                    <div class="chat-file-meta">
+                      {{ fileExtension(item) }}<template v-if="item.fileSize"> · {{ formatFileSize(item.fileSize)
+                        }}</template>
+                    </div>
+                  </div>
+                </div>
+                <div v-else-if="messageText(item)" class="chat-text">{{ displayText(messageText(item)) }}</div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div class="pagination-bar" v-if="total > 0">
@@ -622,6 +778,65 @@ const onClose = () => emit('update:visible', false)
   white-space: nowrap;
 }
 
+.member-avatar.role-theme-PATIENT,
+.chat-avatar.role-theme-PATIENT,
+.member-role.role-theme-PATIENT,
+.chat-role.role-theme-PATIENT {
+  --role-color: #409eff;
+  --role-bg: #ecf5ff;
+}
+
+.member-avatar.role-theme-CS,
+.chat-avatar.role-theme-CS,
+.member-role.role-theme-CS,
+.chat-role.role-theme-CS {
+  --role-color: #13a8a8;
+  --role-bg: #e8fbfb;
+}
+
+.member-avatar.role-theme-DOCTOR,
+.chat-avatar.role-theme-DOCTOR,
+.member-role.role-theme-DOCTOR,
+.chat-role.role-theme-DOCTOR {
+  --role-color: #16a34a;
+  --role-bg: #ecfdf3;
+}
+
+.member-avatar.role-theme-CAREGIVER,
+.chat-avatar.role-theme-CAREGIVER,
+.member-role.role-theme-CAREGIVER,
+.chat-role.role-theme-CAREGIVER {
+  --role-color: #d97706;
+  --role-bg: #fff7ed;
+}
+
+.member-avatar.role-theme-AI,
+.chat-avatar.role-theme-AI,
+.member-role.role-theme-AI,
+.chat-role.role-theme-AI {
+  --role-color: #9333ea;
+  --role-bg: #faf5ff;
+}
+
+.member-avatar.role-theme-SYSTEM,
+.chat-avatar.role-theme-SYSTEM,
+.member-role.role-theme-SYSTEM,
+.chat-role.role-theme-SYSTEM {
+  --role-color: #64748b;
+  --role-bg: #f8fafc;
+}
+
+.member-avatar[class*='role-theme-'],
+.chat-avatar[class*='role-theme-'] {
+  background-color: var(--role-color);
+}
+
+.member-role[class*='role-theme-'],
+.chat-role[class*='role-theme-'] {
+  color: var(--role-color);
+  background-color: var(--role-bg);
+}
+
 .member-tag-default {
   color: #64748b;
   background: #f8fafc;
@@ -640,82 +855,136 @@ const onClose = () => emit('update:visible', false)
   font-size: 13px;
 }
 
-.timeline-wrap {
+.message-list {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 8px 12px;
+  padding: 14px 12px;
   border: 1px solid #e5e7eb;
   border-radius: 10px;
   background: #fff;
 }
 
-.chat-timeline {
-  padding: 8px 4px 0;
+.chat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
 }
 
-.timeline-card {
-  padding: 10px 12px;
-  border: 1px solid #e5e7eb;
-  border-radius: 10px;
-  background: #fff;
-  transition: box-shadow 0.2s ease;
+.chat-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
 }
 
-.timeline-card:hover {
-  box-shadow: 0 4px 12px rgba(17, 24, 39, 0.08);
-}
-
-.timeline-head {
+.chat-avatar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  color: #fff;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  border-radius: 50%;
+  font-size: 13px;
+  line-height: 1;
+  flex-shrink: 0;
+  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.12);
+}
+
+.chat-avatar .el-icon {
+  font-size: 14px;
+}
+
+.chat-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.chat-meta-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
   flex-wrap: wrap;
 }
 
-.tag-icon {
-  margin-right: 2px;
-  vertical-align: -1px;
-}
-
-.timeline-title {
-  font-size: 13px;
-  font-weight: 700;
-  color: #111827;
-}
-
-.timeline-operator {
-  margin-top: 6px;
-  font-size: 12px;
-  color: #6b7280;
-}
-
-.timeline-content {
-  margin-top: 6px;
-  font-size: 13px;
+.chat-sender {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.2;
   color: #1f2937;
-  line-height: 1.6;
-  word-break: break-all;
 }
 
-.file-message {
+.chat-role {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 24px;
+  white-space: nowrap;
+}
+
+.chat-time {
+  font-size: 12px;
+  color: #9ca3af;
+}
+
+.chat-bubble {
+  display: inline-block;
+  max-width: min(100%, 350px);
+  padding: 10px 15px;
+  border: 1px solid #d8dde6;
+  line-height: 1.2;
+  border-radius: 5px;
+  background: #fff;
+  box-shadow: 0 5px 14px rgba(15, 23, 42, 0.08);
+}
+
+.chat-text {
+  font-size: 14px;
+  line-height: 1.45;
+  color: #30343b;
+  word-break: break-word;
+}
+
+.chat-file {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-top: 6px;
+  gap: 16px;
+  min-width: 230px;
+  max-width: 100%;
 }
 
-.file-icon {
-  font-size: 18px;
-  color: #409eff;
+.chat-file-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 50px;
+  height: 58px;
+  border-radius: 10px;
+  font-size: 32px;
+  flex-shrink: 0;
 }
 
-.file-name {
-  color: #303133;
+.chat-file-info {
+  min-width: 0;
 }
 
-.file-size {
-  font-size: 12px;
+.chat-file-name {
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: #30343b;
+  word-break: break-word;
+}
+
+.chat-file-meta {
+  margin-top: 8px;
+  font-size: 16px;
   color: #909399;
 }
 
@@ -761,11 +1030,15 @@ const onClose = () => emit('update:visible', false)
   /* 外层容器兜底 */
   width: 300px;
 }
+
 .date-range :deep(.el-date-editor) {
   width: 300px !important;
   min-width: 300px !important;
 }
-
+.chat-filter{
+  width:100%;
+  gap:10px
+}
 @media (max-width: 900px) {
   .filter-bar {
     flex-direction: column;

@@ -42,8 +42,8 @@ const dialogIsCreate = ref(true)
 const formRef = ref()
 const stopTarget = ref(null)
 
-const FREQUENCY_OPTIONS = ['每日一次', '每日两次', '每日三次', '每日四次', '按需', '自定义']
-const UNIT_OPTIONS = ['片', '粒', '袋', '支', '滴', 'ml', 'mg', 'g']
+const FREQUENCY_OPTIONS = ['每日一次', '每日两次', '每日三次', '隔日一次', '自定义频次']
+const UNIT_OPTIONS = ['片', '粒', '袋', '毫升', '毫克', '支', '贴']
 const DEFAULT_TIMES = ['08:00', '12:00', '18:00', '21:00']
 
 const RECORD_STATUS_META = {
@@ -496,29 +496,27 @@ onMounted(loadAll)
 </script>
 <template>
   <div v-loading="loading" class="medication-panel">
-    <div class="panel-header">
+    <!-- <div class="panel-header">
       <div>
         <h2>用药提醒</h2>
         <p>
-          <el-icon><Calendar /></el-icon>
+          <el-icon>
+            <Calendar />
+          </el-icon>
           {{ todayText }}
         </p>
       </div>
       <div class="header-actions">
         <el-button :icon="Refresh" :loading="loading" @click="loadAll">刷新</el-button>
-        <el-button type="primary" :icon="Plus" @click="openCreateDialog">新增用药提醒</el-button>
       </div>
-    </div>
+    </div> -->
 
     <div class="stat-grid">
-      <div
-        v-for="stat in todayStats"
-        :key="stat.key"
-        class="stat-card"
-        :class="stat.className"
-      >
+      <div v-for="stat in todayStats" :key="stat.key" class="stat-card" :class="stat.className">
         <div class="stat-icon">
-          <el-icon><component :is="stat.icon" /></el-icon>
+          <el-icon>
+            <component :is="stat.icon" />
+          </el-icon>
         </div>
         <div class="stat-content">
           <strong>{{ stat.value }}</strong>
@@ -532,7 +530,7 @@ onMounted(loadAll)
         <div class="card-header">
           <div>
             <h3>今日用药完成情况</h3>
-            <p>按计划时间展示今日服药记录，可由客服代录状态</p>
+            <!-- <p>按计划时间展示今日服药记录，可由客服代录状态</p> -->
           </div>
           <el-tag type="info" effect="plain">共 {{ todayRecords.length }} 条</el-tag>
         </div>
@@ -542,7 +540,9 @@ onMounted(loadAll)
         <el-table-column prop="drugName" label="药品名称" min-width="170" show-overflow-tooltip>
           <template #default="{ row }">
             <div class="drug-cell">
-              <el-icon class="drug-icon"><Bell /></el-icon>
+              <el-icon class="drug-icon">
+                <Bell />
+              </el-icon>
               <div>
                 <strong>{{ row.drugName }}</strong>
                 <span v-if="row.dosage || row.unit">单次 {{ dosageText(row) }}</span>
@@ -567,7 +567,7 @@ onMounted(loadAll)
             <span :class="{ muted: !row.actualTime }">{{ displayText(row.actualTime) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="190" fixed="right">
+        <!-- <el-table-column label="操作" width="190" fixed="right">
           <template #default="{ row }">
             <div class="table-actions">
               <el-button
@@ -593,18 +593,21 @@ onMounted(loadAll)
               </span>
             </div>
           </template>
-        </el-table-column>
+        </el-table-column> -->
       </el-table>
     </el-card>
 
     <el-card class="section-card" shadow="never">
       <template #header>
         <div class="card-header">
-          <div>
+          <div class="flex-start">
             <h3>当前用药提醒</h3>
-            <p>维护药品、频次、剂量、用药时间和推送开关</p>
+            <el-tag  class="ml-10" type="primary" effect="light">启用 {{ activeReminders.length }} 条</el-tag>
+
+            <!-- <p>维护药品、频次、剂量、用药时间和推送开关</p> -->
           </div>
-          <el-tag type="primary" effect="light">启用 {{ activeReminders.length }} 条</el-tag>
+          <el-button type="primary" :icon="Plus" @click="openCreateDialog">新增用药提醒</el-button>
+
         </div>
       </template>
 
@@ -616,13 +619,8 @@ onMounted(loadAll)
               <h4>{{ row.drugName }}</h4>
               <el-tag type="success" effect="light">启用中</el-tag>
             </div>
-            <el-switch
-              :model-value="!!row.pushEnabled"
-              :loading="actionLoadingId === row.localId"
-              active-text="推送"
-              inline-prompt
-              @change="togglePush(row)"
-            />
+            <el-switch :model-value="!!row.pushEnabled" :loading="actionLoadingId === row.localId" active-text="推送"
+              inline-prompt @change="togglePush(row)" />
           </div>
 
           <div class="reminder-meta">
@@ -647,12 +645,7 @@ onMounted(loadAll)
           <div class="time-row">
             <span class="field-label">用药时间段</span>
             <div class="time-tags">
-              <el-tag
-                v-for="time in row.scheduledTimes"
-                :key="`${row.localId}-${time}`"
-                type="primary"
-                effect="plain"
-              >
+              <el-tag v-for="time in row.scheduledTimes" :key="`${row.localId}-${time}`" type="primary" effect="plain">
                 {{ time }}
               </el-tag>
               <span v-if="!row.scheduledTimes.length" class="muted">-</span>
@@ -667,13 +660,8 @@ onMounted(loadAll)
           <div class="reminder-actions">
             <el-button :icon="Edit" plain @click="openEditDialog(row)">编辑</el-button>
             <el-button type="warning" plain :icon="CircleClose" @click="openStopDialog(row)">停用</el-button>
-            <el-button
-              type="danger"
-              plain
-              :icon="Delete"
-              :loading="actionLoadingId === row.localId"
-              @click="confirmDelete(row)"
-            >
+            <el-button type="danger" plain :icon="Delete" :loading="actionLoadingId === row.localId"
+              @click="confirmDelete(row)">
               删除
             </el-button>
           </div>
@@ -686,7 +674,7 @@ onMounted(loadAll)
         <div class="card-header">
           <div>
             <h3>已停用用药提醒</h3>
-            <p>停用不会删除历史服药记录，可在此查看历史配置</p>
+            <!-- <p>停用不会删除历史服药记录，可在此查看历史配置</p> -->
           </div>
           <el-tag type="info" effect="plain">{{ disabledReminders.length }} 条</el-tag>
         </div>
@@ -696,42 +684,30 @@ onMounted(loadAll)
       <div v-else class="disabled-list">
         <div v-for="row in disabledReminders" :key="row.localId" class="disabled-item">
           <div class="disabled-main">
-            <el-tag type="info" effect="plain">已停用</el-tag>
+           
             <strong>{{ row.drugName }}</strong>
-            <span>{{ displayText(row.spec) }}</span>
-            <span>{{ displayText(row.frequency) }}</span>
+            <!-- <span>{{ displayText(row.spec) }}</span> -->
+             <el-tag type="primary" size="small" effect="plain">{{ displayText(row.spec) }}</el-tag>
+          
+             <el-tag type="success" size="small" effect="plain">{{ displayText(row.frequency) }}</el-tag>
+
+            <span>{{ dateRangeText(row) }}</span>
+           
           </div>
           <div class="disabled-side">
-            <span>{{ dateRangeText(row) }}</span>
-            <el-button
-              type="danger"
-              link
-              :icon="Delete"
-              :loading="actionLoadingId === row.localId"
-              @click="confirmDelete(row)"
-            >
+             <el-tag type="warning" size="small" effect="plain">已停用</el-tag>
+            <!-- <el-button type="danger" link :icon="Delete" :loading="actionLoadingId === row.localId"
+              @click="confirmDelete(row)">
               删除
-            </el-button>
+            </el-button> -->
           </div>
         </div>
       </div>
     </el-card>
 
-    <el-dialog
-      v-model="dialogVisible"
-      :title="dialogIsCreate ? '新增用药提醒' : '编辑用药提醒'"
-      width="720px"
-      append-to-body
-      destroy-on-close
-      class="medication-dialog"
-    >
-      <el-form
-        ref="formRef"
-        :model="form"
-        :rules="formRules"
-        label-position="top"
-        class="medication-form"
-      >
+    <el-dialog v-model="dialogVisible" :title="dialogIsCreate ? '新增用药提醒' : '编辑用药提醒'" width="720px" append-to-body
+      destroy-on-close class="medication-dialog">
+      <el-form ref="formRef" :model="form" :rules="formRules" label-position="top" class="medication-form">
         <div class="form-grid form-grid-2">
           <el-form-item label="药品名称" prop="drugName">
             <el-input v-model="form.drugName" maxlength="60" show-word-limit placeholder="请输入药品名称" />
@@ -759,42 +735,22 @@ onMounted(loadAll)
 
         <div class="form-grid form-grid-2">
           <el-form-item label="开始日期" prop="startDate">
-            <el-date-picker
-              v-model="form.startDate"
-              type="date"
-              value-format="YYYY-MM-DD"
-              placeholder="请选择开始日期"
-              class="full-control"
-            />
+            <el-date-picker v-model="form.startDate" type="date" value-format="YYYY-MM-DD" placeholder="请选择开始日期"
+              class="full-control" />
           </el-form-item>
           <el-form-item label="结束日期" prop="endDate">
-            <el-date-picker
-              v-model="form.endDate"
-              type="date"
-              value-format="YYYY-MM-DD"
-              placeholder="请选择结束日期"
-              class="full-control"
-            />
+            <el-date-picker v-model="form.endDate" type="date" value-format="YYYY-MM-DD" placeholder="请选择结束日期"
+              class="full-control" />
           </el-form-item>
         </div>
 
         <el-form-item label="每日用药时间">
           <div class="time-editor">
             <div v-for="(time, index) in form.scheduledTimes" :key="`${time}-${index}`" class="time-editor-row">
-              <el-time-picker
-                v-model="form.scheduledTimes[index]"
-                format="HH:mm"
-                value-format="HH:mm"
-                placeholder="选择时间"
-              />
-              <el-button
-                circle
-                type="danger"
-                plain
-                :icon="Delete"
-                :disabled="form.scheduledTimes.length <= 1"
-                @click="removeScheduledTime(index)"
-              />
+              <el-time-picker v-model="form.scheduledTimes[index]" format="HH:mm" value-format="HH:mm"
+                placeholder="选择时间" />
+              <el-button circle type="danger" plain :icon="Delete" :disabled="form.scheduledTimes.length <= 1"
+                @click="removeScheduledTime(index)" />
             </div>
             <el-button :icon="Plus" plain :disabled="form.scheduledTimes.length >= 6" @click="addScheduledTime">
               添加用药时间
@@ -803,15 +759,8 @@ onMounted(loadAll)
         </el-form-item>
 
         <el-form-item label="用药说明">
-          <el-input
-            v-model="form.instructions"
-            type="textarea"
-            :rows="3"
-            maxlength="300"
-            show-word-limit
-            resize="none"
-            placeholder="请输入医嘱、注意事项等说明"
-          />
+          <el-input v-model="form.instructions" type="textarea" :rows="3" maxlength="300" show-word-limit resize="none"
+            placeholder="请输入医嘱、注意事项等说明" />
         </el-form-item>
 
         <div class="form-switch-row">
@@ -826,16 +775,12 @@ onMounted(loadAll)
       </template>
     </el-dialog>
 
-    <el-dialog
-      v-model="stopDialogVisible"
-      title="确认停用"
-      width="460px"
-      append-to-body
-      destroy-on-close
-      class="stop-dialog"
-    >
+    <el-dialog v-model="stopDialogVisible" title="确认停用" width="460px" append-to-body destroy-on-close
+      class="stop-dialog">
       <div v-if="stopTarget" class="stop-content">
-        <el-icon class="stop-icon"><Warning /></el-icon>
+        <el-icon class="stop-icon">
+          <Warning />
+        </el-icon>
         <div>
           <h4>{{ stopTarget.drugName }}</h4>
           <p>规格：{{ displayText(stopTarget.spec) }}</p>
@@ -890,8 +835,8 @@ onMounted(loadAll)
 }
 
 .panel-header h2 {
-  font-size: 20px;
-  font-weight: 750;
+  font-size: 15px;
+  font-weight: normal;
 }
 
 .panel-header p {
@@ -993,8 +938,8 @@ onMounted(loadAll)
 }
 
 .card-header h3 {
-  font-size: 16px;
-  font-weight: 720;
+  font-size: 15px;
+  font-weight: normal;
 }
 
 .card-header p {
@@ -1045,7 +990,7 @@ onMounted(loadAll)
 }
 
 .muted,
-.muted + * {
+.muted+* {
   color: #98a2b3;
 }
 
@@ -1206,11 +1151,11 @@ onMounted(loadAll)
   color: #334155;
 }
 
-.disabled-main span,
+/* .disabled-main span,
 .disabled-side span {
   font-size: 13px;
   color: var(--med-muted);
-}
+} */
 
 .disabled-side {
   flex: 0 0 auto;
@@ -1331,13 +1276,14 @@ onMounted(loadAll)
   box-shadow: 0 0 0 1px #dce2ec inset;
 }
 
-@media (max-width: 1180px) {
+@media (max-width: 900px) {
   .stat-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 760px) {
+
   .panel-header,
   .card-header,
   .reminder-top,

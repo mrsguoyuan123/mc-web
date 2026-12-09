@@ -12,17 +12,21 @@ import {
   Calendar,
   Tickets,
   DataAnalysis,
-  ChatLineSquare
+  ChatLineSquare,
+  Refresh,
+  View,
+  Download
 } from '@element-plus/icons-vue'
 import {
-  getPatientDetailById,
-  updatePatientDetail,
+  getPatientProfileById,
+  updatePatientProfileById,
   recognizePatientAttachment,
   getStaffPage,
-  updatePatientMatchById
+  updatePatientMatchById,
 } from '../../api/index.js'
+import { BASE_URL } from '../../api/frontApikit.js'
 import { displayText } from '../../utils/index.js'
-import CustomerFormDialog from '../userManagement/components/CustomerFormDialog.vue'
+import EditPatientDoctorDialog from '../userManagement/components/EditPatientDoctorDialog.vue'
 import AttachmentPanel from './components/AttachmentPanel.vue'
 import DietAnalysisPanel from './components/DietAnalysisPanel.vue'
 import ExercisePanel from './components/ExercisePanel.vue'
@@ -31,7 +35,7 @@ import WeightPanel from './components/WeightPanel.vue'
 import ServicePanel from './components/ServicePanel.vue'
 import BloodPanel from './components/BloodPanel.vue'
 import MedicationPanel from './components/MedicationPanel.vue'
-import ReportPanel from './components/ReportPanel.vue'
+import CheckReportPanel from './components/CheckReportPanel.vue'
 
 
 const route = useRoute()
@@ -39,9 +43,6 @@ const router = useRouter()
 
 // URL 通过 query.id 携带患者 id（雪花 ID 字符串）
 const patientId = computed(() => (route.query.id ? String(route.query.id) : ''))
-const queryDoctorName = computed(() => route.query.doctorName ? String(route.query.doctorName) : '')
-const queryCsName = computed(() => route.query.matchedCsName ? String(route.query.matchedCsName) : '')
-const queryCaregiverName = computed(() => route.query.matchedCaregiverName ? String(route.query.matchedCaregiverName) : '')
 // 接口未提供的字段统一红色展示该文案
 const NOT_PROVIDED = '接口未提供'
 
@@ -124,13 +125,16 @@ const formRef = ref(null)
 // 原始档案：基础 Patient 与病历样表分开留存，保存时按端点拆分
 const rawBase = ref({})
 const rawRecord = ref({})
+const rawProfile = ref({})
 
 const createDefaultForm = () => ({
   name: '',
+  medicalRecordNo: '',
   gender: '',
   birthDate: '',
   age: '',
   region: '',
+  nativePlace: '',
   occupation: '',
   phone: '',
   education: '',
@@ -141,6 +145,8 @@ const createDefaultForm = () => ({
   spouseHealth: '',
   idCard: '',
   address: '',
+  followupTime: '',
+  precautions: '',
   bloodPressure: '',
   painScore: '',
   nutrition: '',
@@ -156,6 +162,9 @@ const createDefaultForm = () => ({
   chemoPlan: '',
   mdtRecord: '',
   dischargeDiagnosis: '',
+  dischargeStatus: '',
+  dischargeDate: '',
+  dischargeSummaryFile: '',
   pathologyReport: '',
   dischargeMedication: '',
   tumorStaging: '',
@@ -176,7 +185,7 @@ const createDefaultForm = () => ({
   followupTumorMarkers: '',
   followupAdverseReactions: '',
   followupLongTerm: '',
-  followupComplications:'',
+  followupComplications: '',
   history: Object.fromEntries(HISTORY_ITEMS.map((item) => [item.key, false]))
 })
 const stageOptions = [
@@ -247,7 +256,7 @@ const normalizeDetail = (raw = {}) => {
   set('gender', ['gender'])
   set('birthDate', ['birthDate'])
   set('age', ['age'])
-  set('nativePlace', ['region', 'nativePlace'])
+  set('nativePlace', ['nativePlace'])
   set('occupation', ['occupation', 'job'])
   set('phone', ['phone'])
   set('education', ['education', 'educationLevel'])
@@ -266,20 +275,23 @@ const normalizeDetail = (raw = {}) => {
   set('allergyHistory', ['allergyHistory'])
   set('longTermMedication', ['longTermMedication', 'chronicMedication'])
   set('externalMedication', ['externalMedication'])
-  set('recentAntibiotic', ['recentAntibiotic'])
+  set('recentAntibiotic', ['anticoagulantWeek', 'recentAntibiotic'])
   set('admissionDiagnosis', ['admissionDiagnosis'])
   set('admissionCondition', ['admissionCondition'])
   set('treatmentProcess', ['treatmentCourse', 'treatmentProcess'])
   set('chemoPlan', ['chemoPlan', 'chemoRegimen'])
   set('mdtRecord', ['mdtRecord'])
   set('dischargeDiagnosis', ['dischargeDiagnosis'])
+  set('dischargeStatus', ['dischargeStatus'])
+  set('dischargeDate', ['dischargeDate'])
+  set('dischargeSummaryFile', ['dischargeSummaryFile'])
   set('pathologyReport', ['pathologyReport'])
   set('dischargeMedication', ['dischargeMedication'])
   set('tumorStaging', ['tumorStaging'])
   set('rehabDiet', ['rehabDiet', 'rehabDiet'])
   set('rehabExercise', ['rehabExercise', 'rehabExercise'])
   set('rehabSleep', ['rehabSleep', 'rehabSleep'])
-  set('reviewItems', ['reviewItems'])
+  set('reviewItems', ['followupIndicators', 'reviewItems'])
   set('weightTarget', ['weightTarget'])
   next.chemoStatus = normalizeChemoStatus(raw.chemoStatus)
   set('neutrophilTarget', ['neutrophilTarget'])
@@ -294,14 +306,16 @@ const normalizeDetail = (raw = {}) => {
   set('followupAdverseReactions', ['followupAdverseReactions', 'followupAdverse'])
   set('followupLongTerm', ['followupLongTerm'])
   set('followupComplications', ['followupComplications'])
-  set('followupTime', ['followupTime'])
+  set('followupTime', ['recheckTime', 'followupTime'])
   set('precautions', ['precautions'])
 
-  // 既往史：优先取嵌套 pastHistory，其次取平铺开关位
-  const historySource =
-    raw.pastHistory && typeof raw.pastHistory === 'object' ? raw.pastHistory : raw
+  // 既往史：后端病历为平铺 0/1 开关位（兼容布尔、字符串与嵌套 pastHistory 兜底）
+  const toHistoryFlag = (value) => value === true || value === 1 || value === '1'
+  const nestedHistory =
+    raw.pastHistory && typeof raw.pastHistory === 'object' ? raw.pastHistory : {}
   HISTORY_ITEMS.forEach((item) => {
-    next.history[item.key] = Boolean(historySource[item.key])
+    const value = hasKey(raw, item.key) ? raw[item.key] : nestedHistory[item.key]
+    next.history[item.key] = toHistoryFlag(value)
   })
 
   // 年龄：为空则计算
@@ -327,6 +341,27 @@ const bmiDisplay = computed(() => {
 
 const subtitleName = computed(() => displayText(rawBase.value.name))
 const insuranceText = computed(() => rawBase.value.insuranceId || '')
+const serviceRelations = computed(() => rawProfile.value.serviceRelations || {})
+const currentRelation = computed(() => serviceRelations.value.current || serviceRelations.value || {})
+
+const resolvePersonName = (value) => {
+  if (isEmptyValue(value)) return ''
+  if (Array.isArray(value)) {
+    return value.map((item) => resolvePersonName(item)).filter(Boolean).join('、')
+  }
+  if (typeof value === 'object') {
+    return value.name || value.userName || value.staffName || value.nickName || ''
+  }
+  return String(value)
+}
+
+const pickRelationName = (keys, fallbackKeys = []) => {
+  for (const key of keys) {
+    const name = resolvePersonName(currentRelation.value[key])
+    if (name) return name
+  }
+  return pick(rawBase.value, fallbackKeys)
+}
 
 const roleCards = computed(() => [
   {
@@ -334,8 +369,12 @@ const roleCards = computed(() => [
     label: '主治医生',
     icon: User,
     cardClass: 'role-card--blue',
-    name: pick(rawBase.value, ['attendingDoctorName', 'doctorName']) || '未指定',
-    action: '修改',
+    name:
+      pickRelationName(
+        ['doctor', 'boundDoctor', 'doctorName', 'boundDoctorName', 'attendingDoctorName'],
+        ['attendingDoctorName', 'doctorName']
+      ) || '未指定',
+    action: '指定',
     onClick: openDoctorEdit
   },
   {
@@ -343,7 +382,11 @@ const roleCards = computed(() => [
     label: '服务客服',
     icon: User,
     cardClass: 'role-card--green',
-    name: pick(rawBase.value, ['matchedCsName', 'csName']) || '未指定',
+    name:
+      pickRelationName(
+        ['customerService', 'cs', 'csName', 'serviceCsName', 'csStaffName'],
+        ['matchedCsName', 'csName', 'serviceCsName']
+      ) || '未指定',
     action: '指定',
     onClick: () => openAssign('CS')
   },
@@ -352,7 +395,11 @@ const roleCards = computed(() => [
     label: '服务陪诊师',
     icon: User,
     cardClass: 'role-card--purple',
-    name: pick(rawBase.value, ['matchedCaregiverName', 'caregiverName', 'stationName']) || '未指定',
+    name:
+      pickRelationName(
+        ['caregiver', 'caregiverInfo', 'station', 'caregiverName', 'escortName', 'stationName'],
+        ['matchedCaregiverName', 'caregiverName', 'stationName']
+      ) || '未指定',
     action: '指定',
     onClick: () => openAssign('CAREGIVER')
   }
@@ -362,16 +409,20 @@ const fetchDetail = async () => {
   if (!patientId.value) return
   loading.value = true
   try {
-    const detail = await getPatientDetailById(patientId.value)
-    rawBase.value = {
-      ...(detail || {}),
-      // 接口没有值时，用 query 传过来的名称兜底
-      attendingDoctorName: detail?.attendingDoctorName ?? queryDoctorName.value,
-      matchedCsName: detail?.matchedCsName ?? queryCsName.value,
-      matchedCaregiverName: detail?.matchedCaregiverName ?? queryCaregiverName.value
+    const profile = await getPatientProfileById(patientId.value)
+    const patient = profile?.patient || {}
+    const medicalRecord = profile?.medicalRecord || {}
+    const mergedDetail = {
+      ...patient,
+      ...medicalRecord,
+      // 复查时间和注意事项固定取 Patient；两个医疗字段固定取 MedicalRecord
+      recheckTime: patient.recheckTime ?? patient.followupTime,
+      precautions: patient.precautions
     }
-    rawRecord.value = rawBase.value
-    Object.assign(form, normalizeDetail(rawBase.value))
+    rawProfile.value = profile || {}
+    rawBase.value = { ...patient }
+    rawRecord.value = { ...medicalRecord }
+    Object.assign(form, normalizeDetail(mergedDetail))
   } catch (err) {
     ElMessage.error(err?.message || '用户详情加载失败')
   } finally {
@@ -399,21 +450,42 @@ const cancelEdit = () => {
   formRef.value?.clearValidate?.()
 }
 
-const BASE_KEYS = ['name', 'gender', 'age', 'phone', 'idCard', 'region', 'heightCm', 'weightKg']
+const BASE_KEYS = ['name', 'gender', 'age', 'phone', 'idCard', 'heightCm', 'weightKg']
+// region 为患者基础档案的“区域”字段，本页籍贯走病历 nativePlace，不参与病历保存
+const RECORD_EXCLUDE_KEYS = [
+  ...BASE_KEYS,
+  'region',
+  'recheckTime',
+  'followupTime',
+  'precautions',
+  'recentAntibiotic',
+  'reviewItems'
+]
 
 const saveDetail = async () => {
   // await formRef.value.validate()
-  const base = {}
+  const base = { ...rawBase.value }
   BASE_KEYS.forEach((key) => {
     base[key] = form[key]
   })
+  base.recheckTime = form.followupTime
+  base.precautions = form.precautions
   const { history, ...rest } = form
-  const record = { ...rawRecord.value, ...rest, pastHistory: { ...history } }
-  BASE_KEYS.forEach((key) => delete record[key])
+  // 后端病历既往史为平铺 0/1 开关位，不接收嵌套 pastHistory 对象
+  const flatHistory = Object.fromEntries(
+    HISTORY_ITEMS.map((item) => [item.key, history[item.key] ? 1 : 0])
+  )
+  const record = { ...rawRecord.value, ...rest, ...flatHistory }
+  record.anticoagulantWeek = form.recentAntibiotic
+  record.followupIndicators = form.reviewItems
+  RECORD_EXCLUDE_KEYS.forEach((key) => delete record[key])
+  delete record.pastHistory
   saving.value = true
   try {
-    // 独立详情保存端点待后端补路径，当前拆分到已确认的患者档案 / 病历样表两个更新接口
-    await updatePatientDetail(patientId.value, { base, record })
+    await updatePatientProfileById(patientId.value, {
+      patient: base,
+      medicalRecord: record
+    })
     ElMessage.success('保存成功')
     editing.value = false
     snapshot = null
@@ -426,14 +498,17 @@ const saveDetail = async () => {
 }
 
 const beforeTabLeave = (newTab) => {
-  if (!editing.value || newTab === activeTab.value) return true
-  return ElMessageBox.confirm('有未保存修改，确认离开当前 Tab？', '提示', {
-    type: 'warning',
-    confirmButtonText: '离开',
-    cancelButtonText: '留存'
-  })
-    .then(() => true)
-    .catch(() => false)
+  if (activeTab.value === 'base') {
+    if (!editing.value || newTab === activeTab.value) return true
+    return ElMessageBox.confirm('有未保存修改，确认离开当前 Tab？', '提示', {
+      type: 'warning',
+      confirmButtonText: '离开',
+      cancelButtonText: '留存'
+    })
+      .then(() => true)
+      .catch(() => false)
+  }
+
 }
 
 const goBack = () => {
@@ -441,16 +516,32 @@ const goBack = () => {
   else router.push({ path: '/userManagement' })
 }
 
-/* ---------------- 主治医生修改（复用现有编辑弹窗） ---------------- */
+/* ---------------- 主治医生修改（复用用户管理仓弹窗） ---------------- */
 
-const formDialogVisible = ref(false)
+const doctorDialogVisible = ref(false)
 
 function openDoctorEdit() {
-  formDialogVisible.value = true
+  doctorDialogVisible.value = true
 }
 
-const onFormSaved = () => {
-  formDialogVisible.value = false
+const doctorDialogRecord = computed(() => ({
+  ...rawBase.value,
+  id: patientId.value,
+  name: rawBase.value.name,
+  attendingDoctorId: rawBase.value.attendingDoctorId || rawBase.value.doctorId,
+  doctorId:
+    rawBase.value.attendingDoctorId ||
+    rawBase.value.doctorId ||
+    currentRelation.value.attendingDoctorId ||
+    currentRelation.value.boundDoctorId ||
+    currentRelation.value.doctorId ||
+    currentRelation.value.doctor?.id ||
+    currentRelation.value.boundDoctor?.id ||
+    ''
+}))
+
+const onDoctorSaved = () => {
+  doctorDialogVisible.value = false
   fetchDetail()
 }
 
@@ -552,6 +643,18 @@ const openUpload = () => {
   uploadVisible.value = true
 }
 
+const applyRecognizedFields = (result) => {
+  const fields = result?.result?.fields
+  if (!fields || typeof fields !== 'object') return
+  const recognized = normalizeDetail(fields)
+  Object.keys(recognized).forEach((key) => {
+    if (key === 'history') return
+    if (!isEmptyValue(recognized[key])) {
+      form[key] = recognized[key]
+    }
+  })
+}
+
 const startRecognize = async () => {
   const file = fileList.value[0]
   if (!file) return
@@ -559,21 +662,8 @@ const startRecognize = async () => {
   try {
     const formData = new FormData()
     formData.append('file', file)
-    // 一体化识别端点待后端补路径，当前内部复用 文件上传 + 病历 OCR 任务 + 轮询
     const result = await recognizePatientAttachment(patientId.value, formData)
-    const fields = result?.result?.fields
-    if (fields && typeof fields === 'object') {
-      const recognized = normalizeDetail(fields)
-      if (recognized && typeof recognized === 'object') {
-        Object.keys(recognized).forEach((key) => {
-          if (key === 'history') return
-          // 识别结果不为空，才回填覆盖表单
-          if (!isEmptyValue(recognized[key])) {
-            form[key] = recognized[key]
-          }
-        })
-      }
-    }
+    applyRecognizedFields(result)
     ElMessage.success('识别完成，已回填可识别字段，请核对后保存')
     uploadVisible.value = false
     fileList.value = []
@@ -583,6 +673,98 @@ const startRecognize = async () => {
   } finally {
     uploadLoading.value = false
   }
+}
+
+/* ---------------- 出院小结扫描件 ---------------- */
+
+const DISCHARGE_ALLOWED = ['pdf', 'jpg', 'jpeg', 'png', 'doc', 'docx']
+const dischargeUploading = ref(false)
+const dischargeFileInput = ref(null)
+const setDischargeFileInput = (el) => {
+  dischargeFileInput.value = el
+}
+
+// 相对路径拼接 BASE_URL，已是 http(s) 的原样返回
+const resolveFileUrl = (url) => {
+  if (!url) return ''
+  if (/^https?:\/\//.test(url)) return url
+  return `${BASE_URL}${url.startsWith('/') ? url : `/${url}`}`
+}
+
+// 扫描件文件名：优先取 URL 末段并解码，兜底统一文案
+const dischargeFileName = computed(() => {
+  const url = form.dischargeSummaryFile
+  if (isEmptyValue(url)) return ''
+  const segment = String(url).split('?')[0].split('/').filter(Boolean).pop() || ''
+  try {
+    return segment ? decodeURIComponent(segment) : '出院小结扫描件'
+  } catch {
+    return segment || '出院小结扫描件'
+  }
+})
+
+const dischargeFileUrl = computed(() => resolveFileUrl(form.dischargeSummaryFile))
+
+const triggerDischargeSelect = () => {
+  const input = dischargeFileInput.value
+  if (input instanceof HTMLInputElement) {
+    input.click()
+  }
+}
+
+const onDischargeFileChange = (event) => {
+  const file = event.target.files?.[0]
+  event.target.value = ''
+  if (!file) return
+  const ext = String(file.name || '').split('.').pop().toLowerCase()
+  if (!DISCHARGE_ALLOWED.includes(ext)) {
+    ElMessage.error('仅支持 PDF、Word、JPG、PNG')
+    return
+  }
+  if (file.size > MAX_SIZE) {
+    ElMessage.error('文件不能超过 20MB')
+    return
+  }
+  uploadDischargeFile(file)
+}
+
+const uploadDischargeFile = async (file) => {
+  if (dischargeUploading.value) return
+  dischargeUploading.value = true
+  try {
+    const formData = new FormData()
+    formData.append('file', file)
+    const result = await recognizePatientAttachment(patientId.value, formData)
+    form.dischargeSummaryFile = result.fileUrl || ''
+    applyRecognizedFields(result)
+    ElMessage.success('出院小结上传并识别完成，已回填可识别字段，请保存修改')
+  } catch (err) {
+    ElMessage.error(err?.message || '上传识别失败，请稍后重试')
+  } finally {
+    dischargeUploading.value = false
+  }
+}
+
+const previewDischargeFile = () => {
+  if (!dischargeFileUrl.value) {
+    ElMessage.warning('文件地址缺失，无法预览')
+    return
+  }
+  window.open(dischargeFileUrl.value, '_blank')
+}
+
+const downloadDischargeFile = () => {
+  if (!dischargeFileUrl.value) {
+    ElMessage.warning('文件地址缺失，无法下载')
+    return
+  }
+  const link = document.createElement('a')
+  link.href = dischargeFileUrl.value
+  link.download = dischargeFileName.value
+  link.target = '_blank'
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
 }
 
 
@@ -623,33 +805,45 @@ onMounted(() => {
           <el-button link type="primary" @click="card.onClick">{{ card.action }}</el-button>
         </div>
       </section>
+      <div class="flex-start card-yellow">
+        <div>
+          <div class="title">复查时间</div>
+          <div class="value">{{ displayText(form.followupTime, NOT_PROVIDED) }}</div>
+        </div>
+        <div>
+          <div class="title">注意事项（陪诊 / 上门服务快速查看）</div>
+          <div class="value">{{ displayText(form.precautions, NOT_PROVIDED) }}</div>
+        </div>
+      </div>
+
+
 
       <el-tabs v-model="activeTab" :before-leave="beforeTabLeave" class="detail-tabs">
         <el-tab-pane v-for="tab in TABS" :key="tab.key" :label="tab.label" :name="tab.key">
           <ServicePanel v-if="tab.key === 'service'" :patient-id="patientId" />
-         
+
           <AttachmentPanel v-else-if="tab.key === 'attachment'" :patient-id="patientId" />
           <DietAnalysisPanel v-else-if="tab.key === 'diet'" :patient-id="patientId" />
-         
+
           <ExercisePanel v-else-if="tab.key === 'exercise'" :patient-id="patientId" />
           <WeightPanel v-else-if="tab.key === 'weight'" :patient-id="patientId" />
 
           <BloodPanel v-else-if="tab.key === 'blood'" :patient-id="patientId" />
-        
+
           <MedicationPanel v-else-if="tab.key === 'medication'" :patient-id="patientId" />
           <SleepPanel v-else-if="tab.key === 'sleep'" :patient-id="patientId" />
-         
-          <ReportPanel v-else-if="tab.key === 'report'" :patient-id="patientId" />
-         
+
+          <CheckReportPanel v-else-if="tab.key === 'report'" :patient-id="patientId" />
+
           <el-empty v-else-if="tab.key !== 'base'" description="内容待补充" :image-size="90" />
 
           <div v-else class="tab-body">
             <div class="tab-actions">
               <template v-if="!editing">
-                <el-button type="primary" :icon="UploadFilled" @click="openUpload">上传附件并识别</el-button>
                 <el-button :icon="EditPen" @click="enterEdit">编辑信息</el-button>
               </template>
               <template v-else>
+                <el-button type="primary" :icon="UploadFilled" @click="openUpload">上传附件并识别</el-button>
                 <el-button @click="cancelEdit">取消</el-button>
                 <el-button type="primary" :loading="saving" @click="saveDetail">保存修改</el-button>
               </template>
@@ -721,7 +915,7 @@ onMounted(() => {
                   <el-col :xs="12" :sm="12" :md="6">
                     <el-form-item label="血压(mmHg)">
                       <el-input v-if="editing" v-model="form.bloodPressure" placeholder="如 138/86" />
-                      <span v-else-if="!hasKey(form, 'bloodPressure')" class="missing">{{ NOT_PROVIDED }}</span>
+                      <span v-else-if="!hasKey(form, 'bloodPressure')" class="missing ">{{ NOT_PROVIDED }}</span>
                       <span class="text-empty" v-else-if="isEmptyValue(form.bloodPressure)">暂无</span>
                       <span v-else>{{ form.bloodPressure }}</span>
                     </el-form-item>
@@ -858,6 +1052,69 @@ onMounted(() => {
                     <Document />
                   </el-icon>出院情况</h2>
                 <el-row :gutter="16">
+                  <el-col :xs="24" :md="12">
+                    <el-form-item label="出院情况">
+                      <el-input v-if="editing" v-model="form.dischargeStatus" type="textarea" :autosize="{ minRows: 2 }"
+                        placeholder="请输入出院情况" />
+                      <p v-else-if="!hasKey(form, 'dischargeStatus')" class="missing">{{ NOT_PROVIDED }}</p>
+                      <p class="text-empty" v-else-if="isEmptyValue(form.dischargeStatus)">暂无</p>
+                      <p v-else class="multiline">{{ form.dischargeStatus }}</p>
+                    </el-form-item>
+                  </el-col>
+                  <el-col :xs="24" :md="12">
+                    <el-form-item label="出院时间">
+                      <el-date-picker v-if="editing" v-model="form.dischargeDate" type="date" value-format="YYYY-MM-DD"
+                        class="full-width" placeholder="请选择出院时间" />
+                      <span v-else-if="!hasKey(form, 'dischargeDate')" class="missing">{{ NOT_PROVIDED }}</span>
+                      <span class="text-empty" v-else-if="isEmptyValue(form.dischargeDate)">暂无</span>
+                      <span v-else>{{ form.dischargeDate }}</span>
+                    </el-form-item>
+                  </el-col>
+                  <el-col :span="24">
+                    <el-form-item label="出院小结扫描件" class="discharge-file-item">
+                      <div v-if="editing" class="discharge-file-card">
+                        <div class="discharge-file-info">
+                          <p class="discharge-file-source">数据来源：出院小结扫描件</p>
+                          <p class="discharge-file-name">
+                            <el-icon>
+                              <Document />
+                            </el-icon>
+                            <span>{{ dischargeFileName || '暂未上传出院小结' }}</span>
+                          </p>
+                        </div>
+                        <div class="discharge-file-actions">
+                          <el-button type="primary" plain :icon="Refresh" :loading="dischargeUploading"
+                            @click="triggerDischargeSelect">
+                            {{ form.dischargeSummaryFile ? '重新上传并识别' : '上传并识别' }}
+                          </el-button>
+                          <template v-if="form.dischargeSummaryFile">
+                            <el-button link type="primary" :icon="View" @click="previewDischargeFile">预览</el-button>
+                            <el-button link type="primary" :icon="Download"
+                              @click="downloadDischargeFile">下载</el-button>
+                          </template>
+                        </div>
+                        <input :ref="setDischargeFileInput" type="file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
+                          class="hidden-input" @change="onDischargeFileChange">
+                      </div>
+                      <p v-else-if="!hasKey(form, 'dischargeSummaryFile')" class="missing">{{ NOT_PROVIDED }}</p>
+                      <p class="text-empty" v-else-if="isEmptyValue(form.dischargeSummaryFile)">暂无</p>
+                      <div v-else class="discharge-file-card is-readonly">
+                        <div class="discharge-file-info">
+                          <p class="discharge-file-source">数据来源：出院小结扫描件</p>
+                          <p class="discharge-file-name">
+                            <el-icon>
+                              <Document />
+                            </el-icon>
+                            <span>{{ dischargeFileName }}</span>
+                          </p>
+                        </div>
+                        <div class="discharge-file-actions">
+                          <el-button link type="primary" :icon="View" @click="previewDischargeFile">查看</el-button>
+                          <el-button link type="primary" :icon="Download" @click="downloadDischargeFile">下载</el-button>
+                        </div>
+                      </div>
+                    </el-form-item>
+                  </el-col>
                   <el-col :span="24">
                     <el-form-item label="出院诊断">
                       <el-input v-if="editing" v-model="form.dischargeDiagnosis" />
@@ -919,7 +1176,8 @@ onMounted(() => {
                   </el-col>
                   <el-col :xs="24" :md="8">
                     <el-form-item label="运动处方">
-                      <el-input v-if="editing" v-model="form.rehabExercise" type="textarea" :autosize="{ minRows: 3 }" />
+                      <el-input v-if="editing" v-model="form.rehabExercise" type="textarea"
+                        :autosize="{ minRows: 3 }" />
                       <p v-else-if="!hasKey(form, 'rehabExercise')" class="missing">{{ NOT_PROVIDED }}</p>
                       <p class="text-empty" v-else-if="isEmptyValue(form.rehabExercise)">暂无</p>
                       <p v-else class="multiline">{{ form.rehabExercise }}</p>
@@ -1059,7 +1317,6 @@ onMounted(() => {
       <template #footer>
         <el-button @click="uploadVisible = false">取消</el-button>
         <el-button type="primary" :disabled="!fileList.length" :loading="uploadLoading" @click="startRecognize">
-          开始识别
         </el-button>
       </template>
     </el-dialog>
@@ -1082,9 +1339,9 @@ onMounted(() => {
       </template>
     </el-dialog>
 
-    <!-- 主治医生修改：复用用户编辑弹窗链路 -->
-    <CustomerFormDialog :visible="formDialogVisible" :record="rawBase" @close="formDialogVisible = false"
-      @saved="onFormSaved" />
+    <!-- 主治医生修改：复用用户管理仓同款弹窗 -->
+    <EditPatientDoctorDialog :visible="doctorDialogVisible" :record="doctorDialogRecord"
+      @close="doctorDialogVisible = false" @saved="onDoctorSaved" />
   </div>
 </template>
 
@@ -1093,14 +1350,45 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  height: 100%;
+  min-height: 0;
 }
-:deep(.el-form-item__content) {
-    background-color: #f8faff;
-    min-height: 30px;
-    padding: 0 10px;
-    border: 1px solid #e5e7eb;
-    border-radius: 5px;
+
+:deep(.el-form-item__content)>span,
+:deep(.el-form-item__content)>p {
+  background-color: #f8faff;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid #e5e7eb;
+  border-radius: 5px;
+  width: 100%;
+  font-size: 13px
 }
+
+:deep(.el-form-item__content)>p {
+  padding: 10px 20px
+}
+
+.readonly-text {
+  background-color: #f8faff;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid #e5e7eb;
+  border-radius: 5px;
+  width: 100%
+}
+
+.text-empty {
+  font-size: 12px;
+  color: #9ca3af;
+  color: red;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid #e5e7eb;
+  border-radius: 5px;
+  width: 100%
+}
+
 .detail-header {
   display: flex;
   align-items: center;
@@ -1110,7 +1398,7 @@ onMounted(() => {
 
 .header-title h1 {
   margin: 0;
-  font-size: 20px;
+  font-size: 15px;
   font-weight: 700;
   color: #111827;
 }
@@ -1135,11 +1423,11 @@ onMounted(() => {
 
 .role-card {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
   padding: 16px 18px;
-  border-radius: 12px;
+  border-radius: 10px;
   border: 1px solid transparent;
 }
 
@@ -1166,7 +1454,7 @@ onMounted(() => {
 }
 
 .role-icon {
-  font-size: 20px;
+  font-size: 30px;
   padding: 8px;
   border-radius: 50%;
   background: #fff;
@@ -1174,14 +1462,17 @@ onMounted(() => {
 
 .role-card--blue .role-icon {
   color: #2563eb;
+  background:#dbeafe
 }
 
 .role-card--green .role-icon {
   color: #059669;
+   background:#dbfce7
 }
 
 .role-card--purple .role-icon {
   color: #7c3aed;
+   background:#f3e8ff
 }
 
 .role-meta {
@@ -1204,20 +1495,51 @@ onMounted(() => {
 .detail-tabs {
   background: #fff;
   border: 1px solid #e5e7eb;
-  border-radius: 12px;
+  border-radius: 10px;
   padding: 8px 16px 18px;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Tab 标签头固定，内容区独立滚动 */
+.detail-tabs :deep(.el-tabs__header) {
+  flex: 0 0 auto;
+  margin-bottom: 12px;
+}
+
+.detail-tabs :deep(.el-tabs__content) {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 4px;
+}
+
+.detail-tabs :deep(.el-tab-pane) {
+  min-height: 100%;
 }
 
 .tab-body {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  min-height: 100%;
 }
 
 .tab-actions {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  padding: 10px 4px;
+  margin: 0 -4px;
+  background: #fff;
+  border-bottom: 1px solid #eef2f7;
+  border-radius: 8px 8px 0 0;
 }
 
 .info-card {
@@ -1406,6 +1728,65 @@ onMounted(() => {
   display: none;
 }
 
+/* 出院小结扫描件来源卡片 */
+.discharge-file-item :deep(.el-form-item__content) {
+  background: transparent;
+  border: none;
+  padding: 0;
+}
+
+.discharge-file-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 18px;
+  border-radius: 10px;
+  background: #f0fbf4;
+  border: 1px solid #c8ecd7;
+}
+
+.discharge-file-card.is-readonly {
+  background: #f0fbf4;
+}
+
+.discharge-file-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.discharge-file-source {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: #15a05f;
+}
+
+.discharge-file-name {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: #1f2937;
+  word-break: break-all;
+}
+
+.discharge-file-name .el-icon {
+  flex: 0 0 auto;
+  color: #15a05f;
+}
+
+.discharge-file-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .file-list {
   margin-top: 12px;
   display: flex;
@@ -1438,10 +1819,24 @@ onMounted(() => {
   color: #9ca3af;
 }
 
-.text-empty {
-  font-size: 12px;
-  color: #9ca3af;
-  color: red
+.card-yellow {
+  background: #fffbeb;
+  border:1px solid  #fde68a;
+  padding: 15px;
+  gap:100px;
+  border-radius: 10px;
+}
+
+.card-yellow .title {
+  color: #db8d0e;
+  margin-bottom:6px;
+  font-size: 13px;
+}
+
+.card-yellow .value {
+  color: #7b3306;
+  font-size: 13px;
+  font-weight:700
 }
 
 @media (max-width: 900px) {

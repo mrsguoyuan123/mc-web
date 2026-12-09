@@ -330,10 +330,11 @@ const fetchDistribution = async () => {
   }
 }
 
-// 接口仅回 departmentId，科室名用 filters.departments 字典补；补不到显示「-」
-const departmentName = (id) => {
+// 科室名优先用接口返回的 department，缺失时再用 filters.departments 字典补；补不到显示「-」
+const departmentName = (row) => {
+  if (!isMissing(row?.department)) return row.department
   const hit = filters.value.departments.find(
-    (item) => String(item.id) === String(id)
+    (item) => String(item.id) === String(row?.departmentId)
   )
   return hit?.name || ''
 }
@@ -342,22 +343,22 @@ const pieData = computed(() =>
   distribution.value
     .filter((item) => !isMissing(item.users))
     .map((item) => ({
-      name: departmentName(item.departmentId) || '-',
+      name: departmentName(item) || '-',
       value: Number(item.users) || 0
     }))
 )
 
-// 接口缺口：departments 暂无 consults 字段；后端补齐后自动渲染柱图，否则空态占位
+// count 为科室累计未删除咨询会话数（swagger DepartmentUserStat.count），直接驱动咨询量柱图
 const hasDeptConsults = computed(() =>
-  distribution.value.some((item) => !isMissing(item.consults))
+  distribution.value.some((item) => !isMissing(item.count))
 )
 
 const barData = computed(() =>
   distribution.value
-    .filter((item) => !isMissing(item.consults))
+    .filter((item) => !isMissing(item.count))
     .map((item) => ({
-      name: departmentName(item.departmentId) || '-',
-      value: Number(item.consults) || 0
+      name: departmentName(item) || '-',
+      value: Number(item.count) || 0
     }))
 )
 
@@ -397,7 +398,12 @@ watch(
         data: barData.value.map((item) => item.name),
         axisTick: { show: false },
         axisLine: { lineStyle: { color: '#e2e8f0' } },
-        axisLabel: { color: '#64748b', interval: 0, fontSize: 11 }
+        axisLabel: {
+          color: '#64748b',
+          interval: 0,
+          fontSize: 11,
+          rotate: barData.value.length > 6 ? 28 : 0
+        }
       },
       yAxis: {
         type: 'value',
@@ -696,10 +702,9 @@ onBeforeUnmount(() => {
             </div>
           </div>
           <div v-if="hasDeptConsults" ref="deptBarRef" class="chart-body"></div>
-          <!-- 接口缺口：/hospital/dashboard/departments 暂无 consults，待后端补端点/字段 -->
           <el-empty
             v-else
-            description="咨询量对比待后端补端点"
+            description="暂无科室咨询量数据"
             :image-size="80"
             class="chart-empty"
           />

@@ -13,6 +13,7 @@ import {
   View
 } from '@element-plus/icons-vue'
 import * as echarts from 'echarts'
+import Sortable from 'sortablejs'
 import {
   archiveExercisePlanItemById,
   archiveExercisePlanItemsById,
@@ -72,8 +73,15 @@ const planDialogIsCreate = ref(true)
 const evalDialogIsCreate = ref(true)
 const previewForm = ref({})
 const evalOptionInput = ref('')
-const dragPayload = ref(null)
-const dragOverKey = ref('')
+
+const planZoneRef = ref(null)
+const actionLibraryRef = ref(null)
+const evalZoneRef = ref(null)
+const evalLibraryRef = ref(null)
+let planSortable = null
+let actionLibrarySortable = null
+let evalSortable = null
+let evalLibrarySortable = null
 
 const PLAN_STATUS_OPTIONS = [
   { label: '全部状态', value: 'ALL' },
@@ -372,7 +380,17 @@ function renderTrendChart() {
   const xData = source.map((item, index) => item.date || item.day || item.label || `第${index + 1}天`)
   const yData = source.map((item) => Number(item.completionRate ?? item.rate ?? item.value ?? 0))
   trendChart.setOption({
-    grid: { left: 34, right: 12, top: 18, bottom: 28 },
+    title: {
+      text: '最近7天完成率趋势',
+      left: 0,
+      top: 0,
+      textStyle: {
+        fontSize: 13,
+        color: '#333',
+        fontWeight: 500
+      }
+    },
+    grid: { left: 34, right: 12, top: 38, bottom: 28 },
     tooltip: { trigger: 'axis', valueFormatter: (value) => `${value}%` },
     xAxis: {
       type: 'category',
@@ -386,6 +404,8 @@ function renderTrendChart() {
       type: 'value',
       min: 0,
       max: 100,
+      splitNumber: 2,
+      ticks: [0, 50, 100],
       axisLabel: { color: '#8a94a6', formatter: '{value}%' },
       splitLine: { lineStyle: { color: '#eef1f6', type: 'dashed' } }
     },
@@ -774,60 +794,72 @@ async function savePlan() {
   }
 }
 
-function setDragPayload(type, item, event) {
-  dragPayload.value = { type, item }
-  event.dataTransfer.effectAllowed = 'move'
-  event.dataTransfer.setData('text/plain', JSON.stringify({ type, id: item.localId || item.id }))
+function reorderListByVisible(fullList, visibleIds, oldIndex, newIndex) {
+  const movedVisible = visibleIds.splice(oldIndex, 1)[0]
+  visibleIds.splice(newIndex, 0, movedVisible)
+  const visibleSet = new Set(visibleIds)
+  const merged = []
+  let visibleCursor = 0
+  fullList.forEach((item) => {
+    if (visibleSet.has(item.localId)) {
+      merged.push(visibleIds[visibleCursor])
+      visibleCursor += 1
+    } else {
+      merged.push(item.localId)
+    }
+  })
+  const positionMap = new Map(merged.map((id, index) => [id, index + 1]))
+  return fullList
+    .map((item) =>
+      positionMap.has(item.localId)
+        ? { ...item, orderNo: positionMap.get(item.localId) }
+        : item
+    )
+    .sort((a, b) => a.orderNo - b.orderNo)
 }
 
-function handleDragOver(event, zone) {
-  event.preventDefault()
-  dragOverKey.value = zone
-  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
-}
-
-function handleDragLeave() {
-  dragOverKey.value = ''
-}
-
-function moveArrayItem(list, fromId, targetId, idKey = 'localId') {
-  const fromIndex = list.findIndex((item) => item[idKey] === fromId)
-  const targetIndex = list.findIndex((item) => item[idKey] === targetId)
-  if (fromIndex < 0 || targetIndex < 0 || fromIndex === targetIndex) return
-  const [moved] = list.splice(fromIndex, 1)
-  list.splice(targetIndex, 0, moved)
-}
-
-function handlePlanDrop(event, targetItem = null) {
-  event.preventDefault()
-  dragOverKey.value = ''
-  const payload = dragPayload.value
-  dragPayload.value = null
-  if (!payload) return
-  if (payload.type === 'library-action') {
-    addActionToPlan(payload.item)
-    return
-  }
-  if (payload.type !== 'plan-item') return
-  if (!targetItem?.localId || payload.item.localId === targetItem.localId) return
-  const list = [...plan.value.items]
-  moveArrayItem(list, payload.item.localId, targetItem?.localId || payload.item.localId)
-  plan.value.items = list
-  reindexPlan()
+function reorderPlanItems(oldIndex, newIndex) {
+  const fullList = [...plan.value.items].sort((a, b) => a.orderNo - b.orderNo)
+  const visibleIds = activePlanItems.value.map((item) => item.localId)
+  plan.value.items = reorderListByVisible(fullList, visibleIds, oldIndex, newIndex)
   markPlanDirty()
 }
 
-function handlePlanZoneDrop(event) {
-  event.preventDefault()
-  dragOverKey.value = ''
-  const payload = dragPayload.value
-  dragPayload.value = null
-  if (!payload) return
-  if (payload.type === 'library-action') {
-    addActionToPlan(payload.item)
-    return
-  }
-  reindexPlan()
+function initPlanSortable() {
+  if (!planZoneRef.value) return
+  planSortable = Sortable.create(planZoneRef.value, {
+    group: 'exercise-plan',
+    animation: 180,
+    draggable: '.action-card, .template-card',
+    filter: '.el-empty',
+    ghostClass: 'sortable-ghost',
+    chosenClass: 'sortable-chosen',
+    dragClass: 'sortable-drag',
+    onUpdate({ oldIndex, newIndex }) {
+      if (oldIndex === newIndex || oldIndex == null || newIndex == null) return
+      reorderPlanItems(oldIndex, newIndex)
+    },
+    onAdd({ item }) {
+      const index = Number(item.dataset.libraryIndex)
+      const template = Number.isFinite(index) ? pagedActionLibrary.value[index] : null
+      item.remove()
+      if (template) addActionToPlan(template)
+    }
+  })
+}
+
+function initActionLibrarySortable() {
+  if (!actionLibraryRef.value) return
+  actionLibrarySortable = Sortable.create(actionLibraryRef.value, {
+    group: { name: 'exercise-plan', pull: 'clone', put: false },
+    sort: false,
+    animation: 180,
+    draggable: '.template-card',
+    filter: '.el-empty, .library-pagination',
+    ghostClass: 'sortable-ghost',
+    chosenClass: 'sortable-chosen',
+    dragClass: 'sortable-drag'
+  })
 }
 
 function hasEvalSource(sourceId) {
@@ -969,23 +1001,48 @@ async function deleteEvalField(item) {
   ElMessage.success('已删除')
 }
 
-function handleEvalDrop(event, targetItem = null) {
-  event.preventDefault()
-  dragOverKey.value = ''
-  const payload = dragPayload.value
-  dragPayload.value = null
-  if (!payload) return
-  if (payload.type === 'eval-library') {
-    addEvalField(payload.item)
-    return
-  }
-  if (payload.type !== 'eval-item') return
-  if (!targetItem?.localId || payload.item.localId === targetItem.localId) return
-  const list = [...evalFields.value]
-  moveArrayItem(list, payload.item.localId, targetItem?.localId || payload.item.localId)
-  evalFields.value = list
-  reindexEval()
+function reorderEvalFields(oldIndex, newIndex) {
+  const fullList = [...evalFields.value].sort((a, b) => a.orderNo - b.orderNo)
+  const visibleIds = fullList.map((item) => item.localId)
+  evalFields.value = reorderListByVisible(fullList, visibleIds, oldIndex, newIndex)
   markEvalDirty()
+}
+
+function initEvalSortable() {
+  if (!evalZoneRef.value) return
+  evalSortable = Sortable.create(evalZoneRef.value, {
+    group: 'exercise-eval',
+    animation: 180,
+    draggable: '.eval-card, .template-card',
+    filter: '.el-empty',
+    ghostClass: 'sortable-ghost',
+    chosenClass: 'sortable-chosen',
+    dragClass: 'sortable-drag',
+    onUpdate({ oldIndex, newIndex }) {
+      if (oldIndex === newIndex || oldIndex == null || newIndex == null) return
+      reorderEvalFields(oldIndex, newIndex)
+    },
+    onAdd({ item }) {
+      const index = Number(item.dataset.libraryIndex)
+      const template = Number.isFinite(index) ? pagedEvalLibrary.value[index] : null
+      item.remove()
+      if (template) addEvalField(template)
+    }
+  })
+}
+
+function initEvalLibrarySortable() {
+  if (!evalLibraryRef.value) return
+  evalLibrarySortable = Sortable.create(evalLibraryRef.value, {
+    group: { name: 'exercise-eval', pull: 'clone', put: false },
+    sort: false,
+    animation: 180,
+    draggable: '.template-card',
+    filter: '.el-empty, .library-pagination',
+    ghostClass: 'sortable-ghost',
+    chosenClass: 'sortable-chosen',
+    dragClass: 'sortable-drag'
+  })
 }
 
 async function saveEvalConfig() {
@@ -1032,19 +1089,42 @@ function resizeChart() {
   trendChart?.resize()
 }
 
+function initSortables() {
+  destroySortables()
+  initPlanSortable()
+  initActionLibrarySortable()
+  initEvalSortable()
+  initEvalLibrarySortable()
+}
+
+function destroySortables() {
+  planSortable?.destroy()
+  actionLibrarySortable?.destroy()
+  evalSortable?.destroy()
+  evalLibrarySortable?.destroy()
+  planSortable = null
+  actionLibrarySortable = null
+  evalSortable = null
+  evalLibrarySortable = null
+}
+
 watch(activeTab, async () => {
   await nextTick()
   resizeChart()
+  initSortables()
 })
 
-onMounted(() => {
+onMounted(async () => {
   loadAll()
   window.addEventListener('resize', resizeChart)
+  await nextTick()
+  initSortables()
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', resizeChart)
   disposeTrendChart()
+  destroySortables()
 })
 </script>
 
@@ -1052,19 +1132,22 @@ onBeforeUnmount(() => {
   <div v-loading="pageLoading" class="exercise-panel">
     <section class="weekly-card">
       <div class="weekly-main">
-        <div class="section-heading">
+        <div class="section-heading mb-10">
           <div>
             <h2>本周运动完成率</h2>
-            <p>根据患者本周已完成训练项自动统计</p>
           </div>
           <el-tag v-if="weekly.weekRange" type="info" effect="plain">{{ weekly.weekRange }}</el-tag>
         </div>
+
+      </div>
+      <div class="week-wrapper">
         <div class="weekly-number">
           <strong>{{ completionRate }}<span>%</span></strong>
           <em>{{ weekly.completedCount }}/{{ weekly.plannedCount }} 项</em>
         </div>
+        <div ref="chartRef" class="trend-chart" />
+
       </div>
-      <div ref="chartRef" class="trend-chart" />
     </section>
 
     <el-tabs v-model="activeTab" class="exercise-tabs">
@@ -1084,72 +1167,64 @@ onBeforeUnmount(() => {
             <div class="loop-row">
               <div>
                 <strong>全列表自动循环</strong>
-                <span>开启后按顺序循环执行全部训练动作</span>
+                <span>按当前顺序完成全部训练动作后，从第一项从新开始</span>
               </div>
-              <el-switch v-model="plan.loopEnabled" active-text="循环" inline-prompt @change="markPlanDirty" />
+              <el-switch size="small" v-model="plan.loopEnabled" inline-prompt @change="markPlanDirty" />
             </div>
 
             <div class="toolbar-grid">
-              <el-input v-model="planKeyword" clearable :prefix-icon="Search" placeholder="搜索动作 / 分类" />
-              <el-select v-model="planStatus" placeholder="全部状态">
-                <el-option v-for="option in PLAN_STATUS_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
-              </el-select>
-              <el-checkbox :model-value="allPlanChecked" :indeterminate="planIndeterminate" @change="toggleAllPlans">
-                全选
-              </el-checkbox>
-              <el-button :disabled="!selectedPlanCount" :loading="archiving" @click="archiveSelectedPlans">
-                批量归档
-              </el-button>
-              <el-button type="primary" :icon="Plus" @click="openCreatePlanDialog">新增条目</el-button>
+              <div class="flex-between mb-10">
+                <el-input v-model="planKeyword" clearable :prefix-icon="Search" placeholder="搜索动作 / 分类" />
+                <el-select v-model="planStatus" placeholder="全部状态">
+                  <el-option v-for="option in PLAN_STATUS_OPTIONS" :key="option.value" :label="option.label"
+                    :value="option.value" />
+                </el-select>
+              </div>
+              <div class="flex-between">
+                <el-checkbox :model-value="allPlanChecked" :indeterminate="planIndeterminate" @change="toggleAllPlans">
+                  全选
+                </el-checkbox>
+                <div>
+                  <el-button size="small" :disabled="!selectedPlanCount" :loading="archiving"
+                    @click="archiveSelectedPlans">
+                    批量归档
+                  </el-button>
+                  <el-button size="small" type="primary" :icon="Plus" @click="openCreatePlanDialog">新增条目</el-button>
+
+                </div>
+              </div>
             </div>
 
-            <div
-              class="drop-zone"
-              :class="{ 'is-drag-over': dragOverKey === 'plan-zone' }"
-              @dragover="handleDragOver($event, 'plan-zone')"
-              @dragleave="handleDragLeave"
-              @drop="handlePlanZoneDrop"
-            >
+            <div ref="planZoneRef" class="drop-zone">
               <el-empty v-if="!activePlanItems.length" description="暂无训练动作，可从右侧模板添加" :image-size="86" />
-              <div
-                v-for="item in activePlanItems"
-                :key="item.localId"
-                class="action-card"
-                draggable="true"
-                @dragstart="setDragPayload('plan-item', item, $event)"
-                @dragover="handleDragOver($event, item.localId)"
-                @drop="handlePlanDrop($event, item)"
-              >
+              <div v-for="item in activePlanItems" :key="item.localId" class="action-card">
                 <div class="action-card-top">
-                  <el-checkbox
-                    :model-value="selectedPlanIds.includes(item.localId)"
-                    @change="togglePlanItem(item)"
-                  />
-                  <el-icon class="drag-handle"><Rank /></el-icon>
+                  <el-checkbox :model-value="selectedPlanIds.includes(item.localId)" @change="togglePlanItem(item)" />
+                  <el-icon class="drag-handle">
+                    <Rank />
+                  </el-icon>
                   <span class="order-no">{{ item.orderNo }}</span>
                   <h4>{{ item.name }}</h4>
-                  <el-tag size="small" :type="item.mediaType === 'VIDEO' ? 'danger' : item.mediaType === 'IMAGE' ? 'warning' : 'info'">
+                  <el-tag size="small"
+                    :type="item.mediaType === 'VIDEO' ? 'danger' : item.mediaType === 'IMAGE' ? 'warning' : 'info'">
                     {{ mediaLabel(item) }}
                   </el-tag>
                   <el-tag size="small" type="info" effect="plain">{{ item.surgeryCategory }}</el-tag>
                 </div>
                 <div class="action-card-body">
                   <div>
-                    <span class="dosage">{{ formatDosage(item) }}</span>
+                    <el-tag size="small" type="warning" effect="plain">
+                      {{ formatDosage(item) }}
+                    </el-tag>
+
                     <p>{{ item.description || item.notes || '暂无训练说明' }}</p>
                   </div>
                   <div class="card-actions">
-                    <el-button link type="primary" :icon="Edit" @click="openEditPlanDialog(item)">编辑</el-button>
-                    <el-switch
-                      :model-value="isPlanActive(item)"
-                      inline-prompt
-                      active-text="启"
-                      inactive-text="停"
-                      @change="togglePlanEnabled(item)"
-                    />
-                    <el-button link type="danger" :icon="Delete" :loading="archiving" @click="archivePlanItem(item)">
-                      归档
-                    </el-button>
+                    <el-button link type="primary" :icon="Edit" @click="openEditPlanDialog(item)"></el-button>
+                    <el-switch size="small" :model-value="isPlanActive(item)" inline-prompt
+                      @change="togglePlanEnabled(item)" />
+                    <el-button link type="danger" :icon="Delete" :loading="archiving"
+                      @click="archivePlanItem(item)"></el-button>
                   </div>
                 </div>
               </div>
@@ -1167,36 +1242,42 @@ onBeforeUnmount(() => {
               <div class="card-header">
                 <div>
                   <h3>运动方案列表</h3>
-                  <p>从标准模板库复制动作，不修改源模板</p>
+                  <!-- <p>从标准模板库复制动作，不修改源模板</p> -->
                 </div>
-                <el-button type="primary" plain :icon="Plus" @click="addAllFilteredActions">一键添加</el-button>
               </div>
             </template>
 
             <div class="library-filters">
-              <el-select v-model="libraryCategory" placeholder="术式分类">
+
+              <el-select class="mb-10" v-model="libraryCategory" placeholder="术式分类">
                 <el-option label="全部分类" value="ALL" />
-                <el-option v-for="category in categoryOptions.filter((item) => item !== 'ALL')" :key="category" :label="category" :value="category" />
+                <el-option v-for="category in categoryOptions.filter((item) => item !== 'ALL')" :key="category"
+                  :label="category" :value="category" />
               </el-select>
-              <el-input v-model="libraryKeyword" clearable :prefix-icon="Search" placeholder="搜索动作名称 / 简介" />
-              <el-select v-model="libraryMediaType" placeholder="媒体类型">
-                <el-option v-for="option in MEDIA_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
-              </el-select>
+              <el-input class="mb-10" v-model="libraryKeyword" clearable :prefix-icon="Search"
+                placeholder="搜索动作名称 / 简介" />
+              <div class="flex-between mb-10" style="gap:10px">
+                <el-select v-model="libraryMediaType" placeholder="媒体类型">
+                  <el-option v-for="option in MEDIA_OPTIONS" :key="option.value" :label="option.label"
+                    :value="option.value" />
+                </el-select>
+                <el-button size="small" type="primary" plain :icon="Plus"
+                  @click="addAllFilteredActions">一键添加</el-button>
+
+              </div>
+
             </div>
 
-            <div class="template-list">
+            <div ref="actionLibraryRef" class="template-list">
               <el-empty v-if="!filteredActionLibrary.length" description="暂无匹配模板" :image-size="82" />
-              <div
-                v-for="template in pagedActionLibrary"
-                :key="template.id || template.localId"
-                class="template-card"
-                draggable="true"
-                @dragstart="setDragPayload('library-action', template, $event)"
-                @dragover="handleDragOver($event, 'action-template')"
-                @drop="handlePlanZoneDrop($event)"
-              >
-                <div class="template-icon" :class="template.mediaType === 'VIDEO' ? 'video' : template.mediaType === 'IMAGE' ? 'image' : 'none'">
-                  <el-icon><VideoCamera v-if="template.mediaType === 'VIDEO'" /><Picture v-else /></el-icon>
+              <div v-for="(template, libraryIndex) in pagedActionLibrary" :key="template.id || template.localId"
+                class="template-card" :data-library-index="libraryIndex">
+                <div class="template-icon"
+                  :class="template.mediaType === 'VIDEO' ? 'video' : template.mediaType === 'IMAGE' ? 'image' : 'none'">
+                  <el-icon>
+                    <VideoCamera v-if="template.mediaType === 'VIDEO'" />
+                    <Picture v-else />
+                  </el-icon>
                 </div>
                 <div class="template-main">
                   <div class="template-title">
@@ -1206,23 +1287,12 @@ onBeforeUnmount(() => {
                   <p>{{ template.description || '暂无模板简介' }}</p>
                   <span>{{ formatDosage(template) }}</span>
                 </div>
-                <el-button
-                  circle
-                  type="primary"
-                  :icon="Plus"
-                  :disabled="hasPlanSource(template.id)"
-                  @click="addActionToPlan(template)"
-                />
+                <el-button circle type="primary" :icon="Plus" :disabled="hasPlanSource(template.id)"
+                  @click="addActionToPlan(template)" />
               </div>
               <div v-if="filteredActionLibrary.length" class="library-pagination">
-                <el-pagination
-                  v-model:current-page="actionLibraryPage"
-                  :page-size="LIBRARY_PAGE_SIZE"
-                  :total="filteredActionLibrary.length"
-                  layout="prev, pager, next"
-                  small
-                  background
-                />
+                <el-pagination v-model:current-page="actionLibraryPage" :page-size="LIBRARY_PAGE_SIZE"
+                  :total="filteredActionLibrary.length" layout="prev, pager, next" small background />
               </div>
             </div>
           </el-card>
@@ -1238,57 +1308,45 @@ onBeforeUnmount(() => {
                   <h3>用户自评配置</h3>
                   <p>从右侧自评项目库拖拽或添加，配置完成后可在小程序端填写。</p>
                 </div>
-                <div class="header-actions">
-                  <el-button :icon="View" @click="openPreview">预览</el-button>
-                  <el-button type="primary" :icon="Plus" @click="openCreateEvalDialog">新增项目</el-button>
+                <div class="header-actions flex-end">
+                  <el-button size="small" :icon="View" @click="openPreview">预览</el-button>
+                  <el-button size="small" type="primary" :icon="Plus" @click="openCreateEvalDialog">新增项目</el-button>
                 </div>
               </div>
             </template>
 
-            <div
-              class="drop-zone eval-drop-zone"
-              :class="{ 'is-drag-over': dragOverKey === 'eval-zone' }"
-              @dragover="handleDragOver($event, 'eval-zone')"
-              @dragleave="handleDragLeave"
-              @drop="handleEvalDrop($event)"
-            >
+            <div ref="evalZoneRef" class="drop-zone eval-drop-zone">
               <el-empty v-if="!evalFields.length" description="暂无自评配置，请从右侧添加" :image-size="86" />
-              <div
-                v-for="field in [...evalFields].sort((a, b) => a.orderNo - b.orderNo)"
-                :key="field.localId"
-                class="eval-card"
-                draggable="true"
-                @dragstart="setDragPayload('eval-item', field, $event)"
-                @dragover="handleDragOver($event, field.localId)"
-                @drop="handleEvalDrop($event, field)"
-              >
-                <div class="eval-card-main">
-                  <el-icon class="drag-handle"><Rank /></el-icon>
-                  <span class="order-no">{{ field.orderNo }}</span>
-                  <div class="eval-title-line">
-                    <h4>
-                      <i v-if="field.required" class="required-star">*</i>
-                      {{ field.name }}
-                    </h4>
-                    <div class="tag-row">
-                      <el-tag size="small" type="primary">{{ evalTypeLabel(field.evalType) }}</el-tag>
-                      <el-tag size="small" :type="field.required ? 'danger' : 'info'">
-                        {{ field.required ? '必填' : '选填' }}
-                      </el-tag>
+              <div v-for="field in [...evalFields].sort((a, b) => a.orderNo - b.orderNo)" :key="field.localId"
+                class="eval-card">
+                <div>
+                  <div class="eval-card-main">
+
+                    <el-icon class="drag-handle">
+                      <Rank />
+                    </el-icon>
+                    <span class="order-no">{{ field.orderNo }}</span>
+                    <div class="eval-title-line">
+                      <h4>
+                        <i v-if="field.required" class="required-star">*</i>
+                        {{ field.name }}
+                      </h4>
+                      <div class="tag-row">
+                        <el-tag size="small" type="primary">{{ evalTypeLabel(field.evalType) }}</el-tag>
+                        <el-tag size="small" :type="field.required ? 'danger' : 'info'">
+                          {{ field.required ? '必填' : '选填' }}
+                        </el-tag>
+                      </div>
                     </div>
                   </div>
+                  <p class="eval-prompt">{{ field.prompt || '暂无提示语' }}</p>
                 </div>
-                <p class="eval-prompt">{{ field.prompt || '暂无提示语' }}</p>
+
                 <div class="card-actions">
-                  <el-button link type="primary" :icon="Edit" @click="openEditEvalDialog(field)">编辑</el-button>
-                  <el-switch
-                    :model-value="Number(field.enabled) === 1"
-                    inline-prompt
-                    active-text="启"
-                    inactive-text="停"
-                    @change="toggleEvalEnabled(field)"
-                  />
-                  <el-button link type="danger" :icon="Delete" @click="deleteEvalField(field)">删除</el-button>
+                  <el-button link type="primary" :icon="Edit" @click="openEditEvalDialog(field)"></el-button>
+                  <el-switch size="small" :model-value="Number(field.enabled) === 1" inline-prompt
+                    @change="toggleEvalEnabled(field)" />
+                  <el-button link type="danger" :icon="Delete" @click="deleteEvalField(field)"></el-button>
                 </div>
               </div>
             </div>
@@ -1307,34 +1365,23 @@ onBeforeUnmount(() => {
               <div class="card-header">
                 <div>
                   <h3>自评项目库</h3>
-                  <p>标准自评模板，添加后生成患者个人配置</p>
+                  <!-- <p>标准自评模板，添加后生成患者个人配置</p> -->
                 </div>
               </div>
             </template>
 
             <div class="library-filters">
-              <el-input v-model="evalKeyword" clearable :prefix-icon="Search" placeholder="搜索自评项目" />
+              <el-input class="mb-10" v-model="evalKeyword" clearable :prefix-icon="Search" placeholder="搜索自评项目" />
               <el-select v-model="evalType" placeholder="全部类型">
-                <el-option
-                  v-for="option in EVAL_TYPE_OPTIONS.filter((item) => item.value !== 'ALL')"
-                  :key="option.value"
-                  :label="option.label"
-                  :value="option.value"
-                />
+                <el-option v-for="option in EVAL_TYPE_OPTIONS.filter((item) => item.value !== 'ALL')"
+                  :key="option.value" :label="option.label" :value="option.value" />
               </el-select>
             </div>
 
-            <div class="template-list eval-template-list">
+            <div ref="evalLibraryRef" class="template-list eval-template-list">
               <el-empty v-if="!filteredEvalLibrary.length" description="暂无匹配自评项目" :image-size="82" />
-              <div
-                v-for="template in pagedEvalLibrary"
-                :key="template.id || template.localId"
-                class="template-card eval-template-card"
-                draggable="true"
-                @dragstart="setDragPayload('eval-library', template, $event)"
-                @dragover="handleDragOver($event, 'eval-template')"
-                @drop="handleEvalDrop($event)"
-              >
+              <div v-for="(template, libraryIndex) in pagedEvalLibrary" :key="template.id || template.localId"
+                class="template-card eval-template-card" :data-library-index="libraryIndex">
                 <div class="template-main">
                   <div class="template-title">
                     <h4>{{ template.name }}</h4>
@@ -1342,23 +1389,12 @@ onBeforeUnmount(() => {
                   </div>
                   <p>{{ template.prompt || '暂无提示语' }}</p>
                 </div>
-                <el-button
-                  circle
-                  type="primary"
-                  :icon="Plus"
-                  :disabled="hasEvalSource(template.id)"
-                  @click="addEvalField(template)"
-                />
+                <el-button circle type="primary" :icon="Plus" :disabled="hasEvalSource(template.id)"
+                  @click="addEvalField(template)" />
               </div>
               <div v-if="filteredEvalLibrary.length" class="library-pagination">
-                <el-pagination
-                  v-model:current-page="evalLibraryPage"
-                  :page-size="LIBRARY_PAGE_SIZE"
-                  :total="filteredEvalLibrary.length"
-                  layout="prev, pager, next"
-                  small
-                  background
-                />
+                <el-pagination v-model:current-page="evalLibraryPage" :page-size="LIBRARY_PAGE_SIZE"
+                  :total="filteredEvalLibrary.length" layout="prev, pager, next" small background />
               </div>
             </div>
           </el-card>
@@ -1366,34 +1402,29 @@ onBeforeUnmount(() => {
       </el-tab-pane>
     </el-tabs>
 
-    <el-dialog
-      v-model="planDialogVisible"
-      :title="planDialogIsCreate ? '新增训练条目' : '编辑训练条目'"
-      width="680px"
-      append-to-body
-      destroy-on-close
-    >
+    <el-dialog v-model="planDialogVisible" :title="planDialogIsCreate ? '新增训练条目' : '编辑训练条目'" width="680px"
+      append-to-body destroy-on-close>
       <el-form label-position="top" class="exercise-dialog-form">
         <el-form-item label="训练动作名称" required>
           <el-input v-model="editingPlanItem.name" maxlength="50" show-word-limit placeholder="请输入动作名称" />
         </el-form-item>
         <el-form-item label="所属训练库 / 手术类型">
           <el-select v-model="editingPlanItem.surgeryCategory" filterable allow-create placeholder="选择或输入分类">
-            <el-option v-for="category in categoryOptions.filter((item) => item !== 'ALL')" :key="category" :label="category" :value="category" />
+            <el-option v-for="category in categoryOptions.filter((item) => item !== 'ALL')" :key="category"
+              :label="category" :value="category" />
           </el-select>
         </el-form-item>
         <el-form-item label="图片 / 视频">
           <div class="upload-row">
             <el-input v-model="editingPlanItem.mediaUrl" clearable placeholder="上传后自动回填媒体地址">
               <template #prepend>
-                <el-icon><Picture v-if="editingPlanItem.mediaType !== 'VIDEO'" /><VideoCamera v-else /></el-icon>
+                <el-icon>
+                  <Picture v-if="editingPlanItem.mediaType !== 'VIDEO'" />
+                  <VideoCamera v-else />
+                </el-icon>
               </template>
             </el-input>
-            <el-upload
-              accept="image/*,video/*"
-              :show-file-list="false"
-              :http-request="handlePlanUpload"
-            >
+            <el-upload accept="image/*,video/*" :show-file-list="false" :http-request="handlePlanUpload">
               <el-button :loading="uploading" :icon="Upload">上传媒体</el-button>
             </el-upload>
           </div>
@@ -1413,7 +1444,8 @@ onBeforeUnmount(() => {
           </el-form-item>
           <template v-else>
             <el-form-item label="计时数值">
-              <el-input-number v-model="editingPlanItem.targetDurationSec" :min="1" :max="9999" controls-position="right" />
+              <el-input-number v-model="editingPlanItem.targetDurationSec" :min="1" :max="9999"
+                controls-position="right" />
             </el-form-item>
             <el-form-item label="单位">
               <el-select v-model="editingPlanItem.durationUnit">
@@ -1423,15 +1455,8 @@ onBeforeUnmount(() => {
           </template>
         </div>
         <el-form-item label="备注 / 训练说明">
-          <el-input
-            v-model="editingPlanItem.notes"
-            type="textarea"
-            :rows="4"
-            maxlength="300"
-            show-word-limit
-            resize="none"
-            placeholder="请输入训练说明、注意事项"
-          />
+          <el-input v-model="editingPlanItem.notes" type="textarea" :rows="4" maxlength="300" show-word-limit
+            resize="none" placeholder="请输入训练说明、注意事项" />
         </el-form-item>
         <el-alert type="info" :closable="false" show-icon title="修改后的数据仅影响当前患者方案，不会修改训练库原始模板。" />
       </el-form>
@@ -1441,34 +1466,25 @@ onBeforeUnmount(() => {
       </template>
     </el-dialog>
 
-    <el-dialog
-      v-model="evalDialogVisible"
-      :title="evalDialogIsCreate ? '新增自评项目' : '编辑自评项目'"
-      width="620px"
-      append-to-body
-      destroy-on-close
-      class="eval-option-dialog"
-    >
+    <el-dialog v-model="evalDialogVisible" :title="evalDialogIsCreate ? '新增自评项目' : '编辑自评项目'" width="620px"
+      append-to-body destroy-on-close class="eval-option-dialog">
       <el-form label-position="top">
         <el-form-item label="自评名称" required>
           <el-input v-model="editingEvalField.name" maxlength="40" show-word-limit placeholder="请输入自评名称" />
         </el-form-item>
         <el-form-item label="评估提示语">
-          <el-input v-model="editingEvalField.prompt" type="textarea" :rows="3" maxlength="200" show-word-limit resize="none" />
+          <el-input v-model="editingEvalField.prompt" type="textarea" :rows="3" maxlength="200" show-word-limit
+            resize="none" />
         </el-form-item>
         <div class="form-grid-2">
           <el-form-item label="自评类型">
             <el-select v-model="editingEvalField.evalType" @change="handleEvalTypeChange">
-              <el-option
-                v-for="option in EVAL_TYPE_OPTIONS.filter((item) => item.value !== 'ALL')"
-                :key="option.value"
-                :label="option.label"
-                :value="option.value"
-              />
+              <el-option v-for="option in EVAL_TYPE_OPTIONS.filter((item) => item.value !== 'ALL')" :key="option.value"
+                :label="option.label" :value="option.value" />
             </el-select>
           </el-form-item>
           <el-form-item label="是否必填">
-            <el-switch v-model="editingEvalField.required" active-text="必填" inactive-text="选填" inline-prompt />
+            <el-switch size="small" v-model="editingEvalField.required" inline-prompt />
           </el-form-item>
         </div>
         <div v-if="editingEvalField.evalType === 'NUMERIC'" class="form-grid-2">
@@ -1479,31 +1495,17 @@ onBeforeUnmount(() => {
             <el-input-number v-model="editingEvalField.maxValue" controls-position="right" />
           </el-form-item>
         </div>
-        <el-form-item
-          v-if="['SINGLE', 'MULTIPLE'].includes(editingEvalField.evalType)"
-          label="选项列表"
-        >
+        <el-form-item v-if="['SINGLE', 'MULTIPLE'].includes(editingEvalField.evalType)" label="选项列表">
           <div class="eval-option-editor">
             <div class="eval-option-tags">
-              <el-tag
-                v-for="(option, index) in editingEvalField.options"
-                :key="`${option.value}-${index}`"
-                class="eval-option-tag"
-                closable
-                disable-transitions
-                @close="removeEvalOption(index)"
-              >
+              <el-tag size="small" v-for="(option, index) in editingEvalField.options" :key="`${option.value}-${index}`"
+                class="eval-option-tag" closable disable-transitions @close="removeEvalOption(index)">
                 {{ option.label }}
               </el-tag>
               <span v-if="!editingEvalField.options?.length" class="eval-option-empty">暂无选项，请先添加</span>
             </div>
             <div class="eval-option-input-row">
-              <el-input
-                v-model="evalOptionInput"
-                clearable
-                placeholder="输入选项"
-                @keyup.enter="addEvalOption"
-              />
+              <el-input v-model="evalOptionInput" clearable placeholder="输入选项" @keyup.enter="addEvalOption" />
               <el-button @click="addEvalOption">添加</el-button>
             </div>
           </div>
@@ -1523,26 +1525,23 @@ onBeforeUnmount(() => {
             <template #label>{{ field.name }}</template>
             <p class="preview-prompt">{{ field.prompt }}</p>
             <el-radio-group v-if="field.evalType === 'NUMERIC'" v-model="previewForm[field.localId]">
-              <el-radio-button v-for="score in numericOptions(field)" :key="score" :label="score">{{ score }}</el-radio-button>
+              <el-radio-button v-for="score in numericOptions(field)" :key="score" :label="score">{{ score
+                }}</el-radio-button>
             </el-radio-group>
             <el-radio-group v-else-if="field.evalType === 'SINGLE'" v-model="previewForm[field.localId]">
-              <el-radio v-for="option in field.options" :key="option.value" :label="option.value">{{ option.label }}</el-radio>
+              <el-radio v-for="option in field.options" :key="option.value" :label="option.value">{{ option.label
+                }}</el-radio>
             </el-radio-group>
             <el-checkbox-group v-else-if="field.evalType === 'MULTIPLE'" v-model="previewForm[field.localId]">
-              <el-checkbox v-for="option in field.options" :key="option.value" :label="option.value">{{ option.label }}</el-checkbox>
+              <el-checkbox v-for="option in field.options" :key="option.value" :label="option.value">{{ option.label
+                }}</el-checkbox>
             </el-checkbox-group>
             <el-radio-group v-else-if="field.evalType === 'YESNO'" v-model="previewForm[field.localId]">
               <el-radio label="yes">是</el-radio>
               <el-radio label="no">否</el-radio>
             </el-radio-group>
-            <el-input
-              v-else
-              v-model="previewForm[field.localId]"
-              type="textarea"
-              :rows="3"
-              resize="none"
-              placeholder="请输入补充说明"
-            />
+            <el-input v-else v-model="previewForm[field.localId]" type="textarea" :rows="3" resize="none"
+              placeholder="请输入补充说明" />
           </el-form-item>
         </el-form>
       </div>
@@ -1565,14 +1564,12 @@ onBeforeUnmount(() => {
 }
 
 .weekly-card {
-  display: grid;
-  grid-template-columns: 320px minmax(0, 1fr);
-  gap: 24px;
+
   min-height: 190px;
   padding: 22px 24px;
   background: #fff;
   border: 1px solid #edf0f5;
-  border-radius: 14px;
+  border-radius: 10px;
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.04);
 }
 
@@ -1593,9 +1590,9 @@ onBeforeUnmount(() => {
 .section-heading h2,
 .card-header h3 {
   margin: 0;
-  font-size: 17px;
+  font-size: 15px;
   line-height: 1.35;
-  font-weight: 700;
+  font-weight: normal;
   color: #111827;
 }
 
@@ -1607,30 +1604,7 @@ onBeforeUnmount(() => {
   color: var(--exercise-muted);
 }
 
-.weekly-number {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-}
 
-.weekly-number strong {
-  font-size: 52px;
-  line-height: 1;
-  font-weight: 800;
-  color: var(--exercise-primary);
-  letter-spacing: -1px;
-}
-
-.weekly-number strong span {
-  margin-left: 2px;
-  font-size: 24px;
-}
-
-.weekly-number em {
-  font-style: normal;
-  font-size: 14px;
-  color: #64748b;
-}
 
 .trend-chart {
   width: 100%;
@@ -1640,14 +1614,14 @@ onBeforeUnmount(() => {
 
 .two-column-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(360px, 0.85fr);
+  grid-template-columns: minmax(0, 1fr) 250px;
   gap: 16px;
   align-items: start;
 }
 
 .config-card {
   border: 1px solid #e7eaf0;
-  border-radius: 14px;
+  border-radius: 10px;
   overflow: hidden;
 }
 
@@ -1661,6 +1635,8 @@ onBeforeUnmount(() => {
 .header-actions {
   display: flex;
   gap: 8px;
+  align-items: flex-end;
+  flex-direction: column;
   flex-wrap: wrap;
 }
 
@@ -1673,12 +1649,12 @@ onBeforeUnmount(() => {
   margin-bottom: 14px;
   background: linear-gradient(135deg, #f8faff 0%, #f5f3ff 100%);
   border: 1px solid #e0e7ff;
-  border-radius: 12px;
+  border-radius: 5px;
 }
 
 .loop-row strong {
   display: block;
-  font-size: 14px;
+  font-size: 13px;
   color: #1f2937;
 }
 
@@ -1691,11 +1667,15 @@ onBeforeUnmount(() => {
 
 .toolbar-grid,
 .library-filters {
-  display: grid;
+  /* display: grid;
   grid-template-columns: minmax(150px, 1.2fr) 120px auto auto auto;
-  gap: 8px;
+  gap: 8px; */
   align-items: center;
   margin-bottom: 14px;
+}
+
+.toolbar-grid .flex-between {
+  gap: 15px
 }
 
 .library-filters {
@@ -1710,13 +1690,8 @@ onBeforeUnmount(() => {
   max-height: 620px;
   padding: 4px;
   overflow-y: auto;
-  border-radius: 12px;
+  border-radius: 10px;
   transition: background 0.2s ease, box-shadow 0.2s ease;
-}
-
-.drop-zone.is-drag-over {
-  background: #eef2ff;
-  box-shadow: inset 0 0 0 1px #c7d2fe;
 }
 
 .action-card,
@@ -1724,7 +1699,7 @@ onBeforeUnmount(() => {
   padding: 13px 14px;
   background: #fff;
   border: 1px solid var(--exercise-border);
-  border-radius: 12px;
+  border-radius: 5px;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
@@ -1735,16 +1710,34 @@ onBeforeUnmount(() => {
   box-shadow: 0 8px 20px rgba(17, 24, 39, 0.06);
 }
 
-.action-card[draggable="true"],
-.eval-card[draggable="true"],
-.template-card[draggable="true"] {
+.action-card,
+.eval-card,
+.template-card {
   cursor: grab;
 }
 
-.action-card:active,
-.eval-card:active,
-.template-card:active {
+.action-card.sortable-chosen,
+.eval-card.sortable-chosen,
+.template-card.sortable-chosen,
+.sortable-drag {
   cursor: grabbing;
+}
+
+.sortable-ghost {
+  opacity: 0.55;
+  background: #eef2ff !important;
+  border-color: #a5b4fc !important;
+  box-shadow: inset 0 0 0 1px #c7d2fe;
+}
+
+.sortable-chosen {
+  border-color: #c7d2fe;
+  box-shadow: 0 8px 20px rgba(17, 24, 39, 0.08);
+}
+
+.sortable-drag {
+  opacity: 0.92;
+  box-shadow: 0 16px 32px rgba(15, 23, 42, 0.18);
 }
 
 .action-card-top,
@@ -1779,7 +1772,7 @@ onBeforeUnmount(() => {
 .eval-title-line h4,
 .template-title h4 {
   margin: 0;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
   color: #111827;
 }
@@ -1866,7 +1859,7 @@ onBeforeUnmount(() => {
   padding: 13px;
   background: #fff;
   border: 1px solid var(--exercise-border);
-  border-radius: 12px;
+  border-radius: 10px;
 }
 
 .template-icon {
@@ -1925,11 +1918,15 @@ onBeforeUnmount(() => {
 
 .eval-card {
   cursor: grab;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
 }
 
 .eval-title-line {
   flex: 1;
-  justify-content: space-between;
+  justify-content: flex-start;
+  gap: 15px;
 }
 
 .required-star {
@@ -1973,14 +1970,14 @@ onBeforeUnmount(() => {
 .phone-preview {
   padding: 12px;
   background: #f8fafc;
-  border-radius: 18px;
+  border-radius: 10px;
   border: 1px solid #e2e8f0;
 }
 
 .preview-form {
   padding: 14px;
   background: #fff;
-  border-radius: 14px;
+  border-radius: 10px;
 }
 
 .preview-prompt {
@@ -2003,11 +2000,11 @@ onBeforeUnmount(() => {
 }
 
 .eval-option-tag {
-  min-height: 32px;
+  /* min-height: 32px;
   padding: 0 14px;
   border-radius: 999px;
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 600; */
 }
 
 .eval-option-empty {
@@ -2049,12 +2046,13 @@ onBeforeUnmount(() => {
 :global(.exercise-panel .el-input__wrapper),
 :global(.exercise-panel .el-select__wrapper) {
   min-height: 34px;
-  border-radius: 9px;
+  border-radius: 5px;
+  font-size: 12px;
   box-shadow: 0 0 0 1px #dce2ec inset;
 }
 
 :global(.exercise-panel .el-button) {
-  border-radius: 9px;
+  border-radius: 10px;
 }
 
 :global(.exercise-panel .el-button--primary) {
@@ -2071,21 +2069,59 @@ onBeforeUnmount(() => {
 }
 
 :global(.exercise-panel .el-dialog) {
-  border-radius: 16px;
+  border-radius: 10px;
 }
 
 :global(.exercise-panel .el-dialog__body) {
   padding-top: 12px;
 }
 
-@media (max-width: 1280px) {
+
+.weekly-number strong {
+  font-size: 40px;
+  line-height: 1;
+  font-weight: 800;
+  color: #fe9a00;
+  letter-spacing: -1px;
+}
+
+.weekly-number strong span {
+  margin-left: 2px;
+  font-size: 24px;
+}
+
+.weekly-number em {
+  font-style: normal;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.weekly-number {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+   background: #fffbeb;
+  border:1px solid  #fde68a;
+  border-radius: 10px;
+  width: 100px;
+  height:100px;
+ 
+}
+
+.week-wrapper {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  gap: 24px;
+  align-items:center
+}
+
+@media (max-width: 900px) {
   .two-column-layout {
     grid-template-columns: 1fr;
   }
 
-  .weekly-card {
-    grid-template-columns: 1fr;
-  }
 
   .trend-chart {
     height: 190px;
@@ -2093,6 +2129,7 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 760px) {
+
   .toolbar-grid,
   .library-filters,
   .form-grid-3,

@@ -30,6 +30,7 @@ import {
   HEALTH_STATUS_SELECT_OPTIONS,
   displayText,
   formatTime,
+  normalizeHealthStatus,
   toPage
 } from '../../utils/index.js'
 import AlertCardList from './components/AlertCardList.vue'
@@ -37,6 +38,7 @@ import RecheckReminderList from './components/RecheckReminderList.vue'
 
 import CustomerFormDialog from './components/CustomerFormDialog.vue'
 import CustomerRowDetail from './components/CustomerRowDetail.vue'
+import EditPatientDoctorDialog from './components/EditPatientDoctorDialog.vue'
 import ChatHistoryDrawer from './components/ChatHistoryDrawer.vue'
 import ServiceRelationDrawer from './components/ServiceRelationDrawer.vue'
 import HealthGroupManage from './components/HealthGroupManage.vue'
@@ -69,7 +71,7 @@ const query = reactive({
   hospitalId: '',
   departmentId: '',
   doctorId: '',
-  disease: '',
+  diseaseIntro: '',
   healthStatus: '',
   dataScope: '',
   tag: '',
@@ -134,6 +136,8 @@ const expandedRow = computed(
 // 弹窗 / 抽屉状态
 const formVisible = ref(false)
 const formRecord = ref(null)
+const doctorDialogVisible = ref(false)
+const doctorDialogRecord = ref(null)
 const chatVisible = ref(false)
 const chatRecord = ref({})
 const relationVisible = ref(false)
@@ -149,8 +153,8 @@ const buildParams = () => {
   if (query.hospitalId) params.hospitalId = String(query.hospitalId)
   if (query.departmentId) params.departmentId = String(query.departmentId)
   if (query.doctorId) params.doctorId = String(query.doctorId)
-  const disease = query.disease.trim()
-  if (disease) params.disease = disease
+  const diseaseIntroVal = query.diseaseIntro?.trim()
+  if (diseaseIntroVal) params.diseaseIntro = diseaseIntroVal
   if (query.healthStatus) params.healthStatus = query.healthStatus
   if (query.dataScope) params.dataScope = query.dataScope
   if (query.tag) params.tag = query.tag
@@ -170,6 +174,12 @@ const toBoolLoose = (v) => {
 // 行内配置态：顶层 exercisePlanConfigured 优先，兜底 healthSnapshot 里的同名副本
 const rowPlanConfigured = (row) =>
   toBoolLoose(row?.exercisePlanConfigured ?? row?.healthSnapshot?.exercisePlanConfigured)
+
+const getRowHealthStatus = (row) =>
+  row?.healthStatus ??
+  row?.healthSnapshot?.healthStatus ??
+  row?.healthState ??
+  row?.health?.status
 
 // 仅记录「接口确认无方案」的患者 id；行内已有配置态时不发请求
 const noPlanIds = ref(new Set())
@@ -302,7 +312,7 @@ const handleReset = () => {
   query.hospitalId = ''
   query.departmentId = ''
   query.doctorId = ''
-  query.disease = ''
+  query.diseaseIntro = ''
   query.healthStatus = ''
   query.dataScope = ''
   query.tag = ''
@@ -363,18 +373,16 @@ const riskLevelMap = computed(() => {
   return map
 })
 
-// 健康状态码值：后端为 GOOD / ATTENTION / ABNORMAL，兼容旧中文值
-const ABNORMAL_STATUSES = ['ABNORMAL', '异常', '警告']
-const ATTENTION_STATUSES = ['ATTENTION', '关注']
-
-// 异常：风险提醒 HIGH 或健康状态为异常
+// 健康状态码值统一归一化，兼容 WARNING / 小写枚举 / 旧中文值
 const isAbnormal = (row) =>
-  riskLevelMap.value[String(row.id)] === 'HIGH' || ABNORMAL_STATUSES.includes(row.healthStatus)
+  riskLevelMap.value[String(row.id)] === 'HIGH' ||
+  normalizeHealthStatus(getRowHealthStatus(row)) === 'ABNORMAL'
 
-// 关注：排除已判异常的行，避免「异常 + 关注」重复挂标签
+// 关注：排除已判警告的行，避免重复挂标签
 const isAttention = (row) => {
   if (isAbnormal(row)) return false
-  return Boolean(riskLevelMap.value[String(row.id)]) || ATTENTION_STATUSES.includes(row.healthStatus)
+  return Boolean(riskLevelMap.value[String(row.id)]) ||
+    normalizeHealthStatus(getRowHealthStatus(row)) === 'ATTENTION'
 }
 
 // 运动方案未配置：行内有配置态就用行内值，否则看回退查询结果
@@ -383,7 +391,6 @@ const isExerciseMissing = (row) => {
   if (configured !== null) return configured === false
   return noPlanIds.value.has(String(row.id))
 }
-// 待复查提醒
 // 待复查提醒
 const isRecheckReminder = (row) => {
   // 未标记提醒，并且存在复查时间
@@ -435,7 +442,7 @@ const handleExportSelected = async () => {
   if (!selectedIds.value.length) return
   exporting.value = true
   try {
-    const response = await exportSelectedPatients([...selectedIds.value], buildParams())
+    const response = await exportSelectedPatients([...selectedIds.value])
     await downloadCsv(response, `患者列表_所选${selectedIds.value.length}条_${new Date().toISOString().slice(0, 10)}.csv`)
     ElMessage.success('导出成功')
   } catch {
@@ -506,6 +513,16 @@ const handleFormSaved = () => {
   fetchList()
 }
 
+const openEditDoctor = (row) => {
+  doctorDialogRecord.value = row || null
+  doctorDialogVisible.value = true
+}
+
+const handleDoctorSaved = () => {
+  doctorDialogVisible.value = false
+  fetchList()
+}
+
 const openChat = (row) => {
   chatRecord.value = row || {}
   chatVisible.value = true
@@ -564,7 +581,24 @@ const goDetail = (row) => {
     ElMessage.warning('未获取到用户 id，无法查看详情')
     return
   }
-  router.push({ path: '/userManagementDetail', query: { id: String(row.id),doctorName : String(row.doctorName),matchedCsName : String(row.matchedCsName),matchedCaregiverName: String(row.matchedCaregiverName)} })
+  router.push({ path: '/userManagementDetail', query: { id: String(row.id)} })
+}
+
+const goAttachment = (row) => {
+  if (!row?.id) {
+    ElMessage.warning('未获取到用户 id，无法打开附件管理')
+    return
+  }
+  router.push({
+    path: '/userManagementDetail',
+    query: {
+      id: String(row.id),
+      active: 'attachment',
+      doctorName: String(row.doctorName || ''),
+      matchedCsName: String(row.matchedCsName || ''),
+      matchedCaregiverName: String(row.matchedCaregiverName || '')
+    }
+  })
 }
 
 const onLocatePatient = (patientId) => {
@@ -659,6 +693,7 @@ watch(expandedId, () => {
 </script>
 
 
+
 <template>
   <div class="user-management-page">
     <div class="page-header">
@@ -674,7 +709,7 @@ watch(expandedId, () => {
         <el-button type="primary" :icon="Plus" @click="openCreate">新增用户</el-button>
       </div>
     </div>
-    <RecheckReminderList />
+    <RecheckReminderList @view-detail="goDetail" />
 
     <section class="panel health-overview">
       <div class="overview-head">
@@ -737,7 +772,7 @@ watch(expandedId, () => {
             <el-option v-for="item in doctorOptions" :key="String(item.id)" :label="item.name"
               :value="String(item.id)" />
           </el-select>
-          <el-select @change="handleSearch" class="filter-select" v-model="query.disease" placeholder="请选择疾病" clearable
+          <el-select @change="handleSearch" class="filter-select" v-model="query.diseaseIntro" placeholder="请选择疾病" clearable
             filterable>
             <el-option v-for="item in diseaseOptions" :key="item.id" :label="item.name" :value="String(item.id)" />
           </el-select>
@@ -795,9 +830,9 @@ watch(expandedId, () => {
         <el-table-column type="expand" width="30">
           <template #default="{ row }">
             <div class="row-detail-wrap">
-              <CustomerRowDetail :record="row" @view-detail="goDetail" @edit-doctor="openEdit"
+              <CustomerRowDetail :record="row" @view-detail="goDetail" @edit-doctor="openEditDoctor"
                 @group-manage="openHealthGroup" @service-relation="openRelation" @view-communications="openChat"
-                @attachment-manage="notReady('附件管理')" />
+                @attachment-manage="goAttachment" />
             </div>
           </template>
         </el-table-column>
@@ -810,7 +845,7 @@ watch(expandedId, () => {
               <div class="name-meta">
                 <span class="name-text">
                   {{ displayText(row.name) }}
-                  <el-tag v-if="isAbnormal(row)" type="danger" effect="dark" size="small" class="status-tag">异常</el-tag>
+                  <el-tag v-if="isAbnormal(row)" type="danger" effect="dark" size="small" class="status-tag">警告</el-tag>
                   <el-tag v-else-if="isAttention(row)" type="warning" size="small" class="status-tag">关注</el-tag>
                   <el-tag v-if="isExerciseMissing(row)" type="danger" effect="plain" size="small"
                     class="exercise-tag">运动方案未配置</el-tag>
@@ -823,9 +858,9 @@ watch(expandedId, () => {
         </el-table-column>
 
         <!-- 保险ID：接口未提供，患者列表/详情接口均无 insuranceId 字段，列内统一显示「接口未提供」 -->
-        <el-table-column label="保险ID" min-width="120">
-          <template #default>
-            <span class="not-provided">{{ NOT_PROVIDED }}</span>
+        <el-table-column label="保险ID" min-width="150">
+          <template #default="{ row }">
+            <span class="not-provided">{{ row.insuranceId }}</span>
           </template>
         </el-table-column>
         <el-table-column label="手机号" min-width="110">
@@ -887,6 +922,12 @@ watch(expandedId, () => {
 
     <CustomerFormDialog :visible="formVisible" :record="formRecord" @close="formVisible = false"
       @saved="handleFormSaved" />
+    <EditPatientDoctorDialog
+      :visible="doctorDialogVisible"
+      :record="doctorDialogRecord"
+      @close="doctorDialogVisible = false"
+      @saved="handleDoctorSaved"
+    />
     <BatchAssignCsDialog :visible="assignVisible" :ids="selectedIds" @close="assignVisible = false"
       @saved="handleAssignSaved" />
     <ChatHistoryDrawer v-model:visible="chatVisible" :record="chatRecord" />
@@ -898,10 +939,10 @@ watch(expandedId, () => {
     />
     <HealthGroupManage
       v-model="healthGroupVisible"
-      :patient-id="healthGroupRecord.id"
-      :patient-name="healthGroupRecord.name"
+      :patient-id="healthGroupRecord?.id"
+      :patient-name="healthGroupRecord?.name"
       :record="healthGroupRecord"
-      @view-records="openChat"
+      @saved="fetchList"
     />
   </div>
 </template>

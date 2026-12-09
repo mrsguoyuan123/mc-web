@@ -154,6 +154,19 @@ export function getPatientProfileById(id) {
 }
 
 /**
+ * 修改患者档案聚合（JWT 接口）
+ * 路径：PUT /patients/{id}/profile
+ * @param {string} id 患者 ID（必填，路径参数，雪花 ID 字符串）
+ * @param {Object} data 档案聚合内容
+ * @param {Object} [data.patient] 患者基础档案，含 recheckTime、precautions
+ * @param {Object} [data.medicalRecord] 病历样表，含 anticoagulantWeek、followupIndicators
+ * @returns {Promise<Object>} ApiResponse 的 data
+ */
+export function updatePatientProfileById(id, data = {}) {
+  return http.put(`/patients/${encodeURIComponent(String(id))}/profile`, data)
+}
+
+/**
  * 获取患者服务关系及变更记录（JWT 接口）
  * 路径：GET /patients/{id}/service-relations
  * @param {string} id 患者 ID（必填，路径参数，雪花 ID 字符串）
@@ -326,11 +339,12 @@ export function getPatientMedicalRecordOcrResultById(id, taskId) {
  * @param {Object} params 匹配参数
  * @param {string} [params.csId] 客服 ID，雪花 ID 字符串
  * @param {string} [params.stationId] 陪诊师 ID（遗留字段名 stationId），雪花 ID 字符串
+ * @param {string} [params.doctorId] 主诊医生 ID，雪花 ID 字符串
  * @returns {Promise<null>} ApiResponse 的 data，通常为空，成功看 code=0
  */
 export function updatePatientMatchById(id, params = {}) {
   const query = { ...params }
-  stringifyIdFields(query, ['csId', 'stationId'])
+  stringifyIdFields(query, ['csId', 'stationId', 'doctorId'])
   return http.put(`/patients/${encodeURIComponent(String(id))}/match`, undefined, { params: query })
 }
 
@@ -346,64 +360,66 @@ export function updatePatientTagsById(id, tags) {
 }
 
 /**
- * 配置陪诊次数（JWT 接口，PC 端配置，合法范围 0-999；参数走 query）
+ * 配置陪诊次数（JWT 接口，PC 端配置，合法范围 0-999；参数走 JSON 请求体）
  * 路径：PUT /patients/{id}/escort-quota
  * @param {string} id 患者 ID（必填，路径参数，雪花 ID 字符串）
  * @param {number} quota 陪诊次数（必填，整数 0-999）
+ * @param {string} reason 修改原因（必填）
  * @returns {Promise<null>} ApiResponse 的 data，通常为空，成功看 code=0；超范围返回 code=400
  */
-export function updatePatientEscortQuotaById(id, quota) {
-  return http.put(`/patients/${encodeURIComponent(String(id))}/escort-quota`, undefined, { params: { quota } })
+export function updatePatientEscortQuotaById(id, quota, reason = '') {
+  return http.put(`/patients/${encodeURIComponent(String(id))}/escort-quota`, {
+    quota,
+    reason: reason || ''
+  })
 }
 
 /* -------------------------------------------------------------------------- */
-/*  批量操作（路径待后端确认，先提供占位函数保证页面可正常调用）                  */
+/*  批量操作                                                                   */
 /* -------------------------------------------------------------------------- */
 
 /**
- * 批量分配客服（待后端补路径）
- * TODO: 路径待后端确认，预期 POST /patients/batch/assign-cs 或 PUT /patients/batch-match
- * 当前为占位空函数：直接 resolve(null)，页面按成功流程走提示/刷新/清空勾选；
- * 路径确认后替换为 http.post('/patients/batch/assign-cs', payload)
+ * 批量分配客服（JWT 接口）
+ * 路径：PUT /patients/batch-assign-cs
  * @param {Object} payload 请求体
  * @param {string[]} payload.patientIds 患者 ID 数组（雪花 ID 字符串，必填）
  * @param {string} payload.csId 客服 ID（雪花 ID 字符串，必填）
- * @returns {Promise<null>} 占位实现恒返回 null
+ * @param {string} payload.reason 分配原因
+ * @returns {Promise<null>} ApiResponse 的 data，通常为空，成功看 code=0
  */
 export function batchAssignPatientsCs(payload = {}) {
-  // 待后端补路径
-  // return http.post('/patients/batch/assign-cs', payload)
-  return Promise.resolve(null)
+  return http.put('/patients/batch-assign-cs', {
+    patientIds: (payload.patientIds || []).map((id) => String(id)),
+    csId: payload.csId === undefined || payload.csId === null ? '' : String(payload.csId),
+    reason: payload.reason || ''
+  })
 }
 
 /**
- * 批量归档患者（待后端补路径）
- * TODO: 路径待后端确认，预期 POST /patients/batch/archive 或 DELETE /patients/batch
- * 当前为占位空函数：直接 resolve(null)，页面按成功流程走移除/提示/清空勾选；
- * 路径确认后替换为 http.post('/patients/batch/archive', payload)
+ * 批量归档患者（JWT 接口）
+ * 路径：PUT /patients/batch-archive
  * @param {Object} payload 请求体
  * @param {string[]} payload.patientIds 患者 ID 数组（雪花 ID 字符串，必填）
- * @returns {Promise<null>} 占位实现恒返回 null
+ * @returns {Promise<null>} ApiResponse 的 data，通常为空，成功看 code=0
  */
 export function batchArchivePatients(payload = {}) {
-  // 待后端补路径
-  // return http.post('/patients/batch/archive', payload)
-  return Promise.resolve(null)
+  return http.put('/patients/batch-archive', {
+    patientIds: (payload.patientIds || []).map((id) => String(id))
+  })
 }
 
 /**
- * 导出勾选患者 CSV（所选导出的批量路径/参数待后端补路径确认）
- * TODO: 后端确认按 ID 导出的入参形态（预期 patientIds 数组或 ids 逗号串）后在此收敛；
- * 当前复用已确认的 GET /patients/export，透传 patientIds，未被后端识别时等价于按当前筛选条件导出
+ * 导出勾选患者 CSV（JWT 接口）
+ * 路径：POST /patients/batch-export
  * @param {string[]} patientIds 勾选患者 ID 数组（雪花 ID 字符串，必填）
- * @param {Object} [params] 其余筛选参数，结构同 exportPatients
+ * @param {string[]} fields 导出字段：姓名、保险 ID、手机号、医院、复查时间
  * @returns {Promise<Response>} text/csv 原始 Response，调用方自行 blob 下载
  */
-export function exportSelectedPatients(patientIds = [], params = {}) {
-  // 待后端补路径（若后端提供独立批量导出端点，切换为该端点并上送 patientIds）
-  const query = { ...params, patientIds: (patientIds || []).map((id) => String(id)) }
-  stringifyIdFields(query, ['areaId', 'hospitalId', 'departmentId', 'doctorId'])
-  return http.get('/patients/export', query)
+export function exportSelectedPatients(patientIds = []) {
+  return http.post('/patients/batch-export', {
+    patientIds: (patientIds || []).map((id) => String(id)),
+    fields: ['name', 'insuranceId', 'phone', 'hospital', 'recheckTime']
+  })
 }
 
 /* -------------------------------------------------------------------------- */
@@ -480,7 +496,7 @@ export async function recognizePatientAttachment(id, formData) {
     const result = await http.get(
       `/patients/${encodeURIComponent(patientId)}/medical-record/ocr/${encodeURIComponent(taskId)}`
     )
-    if (result && result.status === 'SUCCESS') return result
+    if (result && result.status === 'SUCCESS') return { ...result, fileUrl: url }
     if (result && result.status === 'FAILED') {
       throw new Error(result.failReason || '识别失败，请更换清晰附件后重试')
     }
@@ -502,6 +518,7 @@ export default {
   updatePatientById,
   deletePatientById,
   getPatientProfileById,
+  updatePatientProfileById,
   getPatientServiceRelationsById,
   getEscortQuotaRecordsById,
   getPatientCommunicationsById,
@@ -658,9 +675,9 @@ export function getPatientsServiceRelationsById(id) {
 export function updatePatientsTagsById(id, data) {
   return http.put(`/patients/${encodeURIComponent(String(id))}/tags`, data)
 }
-// GET /patients/recheck-reminders · 提醒复查
-export function getRecheckReminders(id, data) {
-  return http.get(`/patients/recheck-reminders`, data)
+// GET /patients/recheck-reminders · 用户管理仓待复查提醒
+export function getRecheckReminders(params = {}) {
+  return http.get(`/patients/recheck-reminders`, params)
 }
 // PUT /patients/{id} · 提醒复查
 export function updateRecheckRemindersById(id, data) {

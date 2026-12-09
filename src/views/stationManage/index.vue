@@ -8,7 +8,12 @@ import {
   getStaffCaregiverAreas,
   getStaffWorkloadById,
   updateStaffStatusById
+  
 } from '../../api/index.js'
+import {
+  
+  resolveFileUrl
+} from '../../utils/index.js'
 import ServiceRecords from './components/ServiceRecords.vue'
 import EscortBookingTab from './components/EscortBookingTab.vue'
 import EscortOrderTab from './components/EscortOrderTab.vue'
@@ -222,15 +227,19 @@ onMounted(() => {
           <el-table-column label="姓名" min-width="150">
             <template #default="{ row }">
               <div class="name-cell">
-                <!-- <el-avatar :size="32">{{ (row.name || '-').slice(0, 1) }}</el-avatar> -->
-                <span class="name-text">{{ row.name }}</span>
+                <el-avatar :size="35" :src="resolveFileUrl(row.avatar)">
+                  <el-icon>
+                    <User />
+                  </el-icon>
+                </el-avatar>
+                <span class="name-text">{{ row.name }}11</span>
               </div>
             </template>
           </el-table-column>
           <el-table-column label="所属驻点" min-width="140">
             <template #default="{ row }">
               <el-tag v-if="row.levelOrArea" type="warning" effect="plain" round size="small">{{ row.levelOrArea
-                }}</el-tag>
+              }}</el-tag>
               <span v-else class="text-muted">-</span>
             </template>
           </el-table-column>
@@ -291,43 +300,43 @@ onMounted(() => {
           <p>驻点归属、服务负载和近期记录</p>
         </div>
 
-      
-          <div class="detail-panel">
-    <div class="info-wrap">
-      <div class="info-row">
-        <div class="info-item">
-          <div class="info-label">所属驻点</div>
-          <div class="info-value">{{ detailRow.levelOrArea || '-' }}</div>
-        </div>
-        <div class="info-item">
-          <div class="info-label">手机号</div>
-          <div class="info-value">{{ detailRow.phone || '-' }}</div>
-        </div>
-      </div>
-      <div class="info-row">
-        <div class="info-item">
-          <div class="info-label">当前服务用户</div>
-          <div class="info-value">
-            <span class="link-text">{{ detailWorkload.userCount ?? 0 }} 人</span>
+
+        <div class="detail-panel">
+          <div class="info-wrap">
+            <div class="info-row">
+              <div class="info-item">
+                <div class="info-label">所属驻点</div>
+                <div class="info-value">{{ detailRow.levelOrArea || '-' }}</div>
+              </div>
+              <div class="info-item">
+                <div class="info-label">手机号</div>
+                <div class="info-value">{{ detailRow.phone || '-' }}</div>
+              </div>
+            </div>
+            <div class="info-row">
+              <div class="info-item">
+                <div class="info-label">当前服务用户</div>
+                <div class="info-value">
+                  <span class="link-text">{{ detailWorkload.userCount ?? 0 }} 人</span>
+                </div>
+              </div>
+              <div class="info-item">
+                <div class="info-label">账号状态</div>
+                <div class="info-value">{{ detailRow.status === 1 ? '启用' : '禁用' }}</div>
+              </div>
+            </div>
+            <div class="info-row">
+              <div class="info-item">
+                <div class="info-label">最近服务</div>
+                <div class="info-value sub-text">{{ formatTime(detailWorkload.latestCommunicationAt) || '-' }}</div>
+              </div>
+              <div class="info-item">
+                <div class="info-label">预约来源</div>
+                <div class="info-value sub-text">{{ detailWorkload.source || '-' }}</div>
+              </div>
+            </div>
           </div>
         </div>
-        <div class="info-item">
-          <div class="info-label">账号状态</div>
-          <div class="info-value">{{ detailRow.status === 1 ? '启用' : '禁用' }}</div>
-        </div>
-      </div>
-      <div class="info-row">
-        <div class="info-item">
-          <div class="info-label">最近服务</div>
-          <div class="info-value sub-text">{{ formatTime(detailWorkload.latestCommunicationAt) || '-' }}</div>
-        </div>
-        <div class="info-item">
-          <div class="info-label">预约来源</div>
-          <div class="info-value sub-text">{{ detailWorkload.source || '-' }}</div>
-        </div>
-      </div>
-    </div>
-  </div>
 
         <el-alert class="drawer-tip mini-alert" type="primary" :closable="false"
           title="陪诊/上门预约由驻点人员在小程序端与用户确认。管理员修改预约时间或状态后，会同步通知驻点人员和用户。" />
@@ -480,37 +489,45 @@ onMounted(() => {
 
 .detail-panel {
   margin-top: 24px;
-      background: #f5f6fa;
-    border-radius: 5px;
+  background: #f5f6fa;
+  border-radius: 5px;
 }
+
 .info-wrap {
   padding: 4px 0;
 }
+
 .info-row {
   display: flex;
 }
+
 .info-item {
   width: 50%;
   padding: 6px 14px;
 }
+
 .info-label {
   font-size: 13px;
   color: #909399;
   margin-bottom: 6px;
 }
+
 .info-value {
   font-size: 14px;
   color: #303133;
 }
+
 .sub-text {
   color: #909399;
   font-size: 13px;
 }
+
 .link-text {
   color: #1677ff;
   font-weight: 500;
   cursor: pointer;
 }
+
 .link-text:hover {
   text-decoration: underline;
 }

@@ -494,6 +494,11 @@ export function getDoctors(params = {}) {
   return http.get('/doctors', params)
 }
 
+// GET /doctors/stats · 医生统计指标
+export function getDoctorsStats() {
+  return http.get('/doctors/stats')
+}
+
 // POST /doctors · 录入医生（ADMIN/驻点）
 export function createDoctors(data) {
   return http.post('/doctors', data)

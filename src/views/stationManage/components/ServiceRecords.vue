@@ -8,6 +8,7 @@ import {
   getEscortServiceRecordsById,
   getStaffPage
 } from '../../../api/index.js'
+import { normalizePhotoList } from '@/utils/index.js'
 
 const loading = ref(false)
 const tableData = ref([])
@@ -121,22 +122,31 @@ const caregiverOf = (row) => {
 }
 
 const hasLocation = (row) => !!detailOf(row)?.locationCheck?.checked
-const hasPhoto = (row) => !!detailOf(row)?.photoCheck?.checked
 const isTraceComplete = (row) => !!detailOf(row)?.traceComplete
-const photoUrlOf = (photo) => (typeof photo === 'string' ? photo : photo?.url)
-const photosOf = (row) => (detailOf(row)?.photoCheck?.photos || [])
-  .map(photoUrlOf)
-  .filter(Boolean)
+
+const photoItemsOf = (row) => {
+  const detail = detailOf(row)
+  if (!detail) return []
+
+  const photoCheck = detail.photoCheck || {}
+  return normalizePhotoList(detail).map((url) => ({
+    url,
+    time: photoCheck.capturedAt
+  }))
+}
+
+const photosOf = (row) => photoItemsOf(row).map((item) => item.url)
+const hasPhoto = (row) => photosOf(row).length > 0
 
 const stats = computed(() => {
   return [
     { label: '服务记录总数', value: statsData.value.total, sub: '小程序提交后自动汇入' },
-    { label: '定位打卡齐全', value: statsData.value.withLocation, sub: 'locationCheck 校验通过' },
-    { label: '拍照留痕齐全', value: statsData.value.withPhotos, sub: 'photoCheck 校验通过' },
+    { label: '定位打卡齐全', value: statsData.value.withLocation, sub: '含开始打卡与结束时间' },
+    { label: '拍照留痕齐全', value: statsData.value.withPhotos, sub: '至少 1 张现场照片' },
     {
       label: '完整留痕率',
-      value: `${statsData.value.completeRate}%`,
-      sub: 'traceComplete 标记',
+      value: statsData.value.withPhotos+'/'+statsData.value.total,
+      sub: '定位 + 拍照 + 服务反馈',
       highlight: true
     }
   ]
@@ -195,12 +205,7 @@ const currentDetail = computed(() => detailOf(detailRow.value))
 const currentBooking = computed(() => currentDetail.value.booking || {})
 const arriveTime = computed(() => currentDetail.value.locationCheck?.checkedAt)
 const finishTime = computed(() => currentDetail.value.locationCheck?.checkOutAt)
-const allPhotos = computed(() => {
-  const pc = currentDetail.value.photoCheck || {}
-  return photosOf(currentDetail.value)
-    .map((url) => ({ url, time: pc.capturedAt }))
-    .filter((photo) => !!photo.url)
-})
+const allPhotos = computed(() => photoItemsOf(currentDetail.value))
 
 const photoViewerVisible = ref(false)
 const photoViewerIndex = ref(0)
@@ -289,7 +294,7 @@ onMounted(() => {
             <span v-else class="text-muted">未打卡</span>
           </template>
         </el-table-column>
-        <el-table-column label="拍照留痕" min-width="120">
+        <el-table-column label="拍照留痕" min-width="200">
           <template #default="{ row }">
             <span v-if="hasPhoto(row)" class="flex-start">
               <el-image v-for="(img, idx) in photosOf(row)" :key="idx" :src="img" fit="cover"

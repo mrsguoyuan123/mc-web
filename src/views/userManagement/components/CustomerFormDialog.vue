@@ -31,6 +31,8 @@ const createDefaultForm = () => ({
   diseaseIntro: '',
   surgeryType: '',
   surgeryDate: '',
+  recheckTime: '',
+  precautions: '',
   healthStatus: 'GOOD',
   enableHealthManage: true
 })
@@ -39,6 +41,12 @@ const form = reactive(createDefaultForm())
 
 const isEdit = computed(() => !!(props.record && props.record.id))
 
+const getRecordHealthStatus = (record) =>
+  record?.healthStatus ??
+  record?.healthSnapshot?.healthStatus ??
+  record?.healthState ??
+  record?.health?.status
+
 const rules = {
   name: [{ required: true, message: '请输入姓名', trigger: 'blur' }],
   age: [{ required: true, message: '请输入年龄', trigger: 'blur' }],
@@ -46,19 +54,11 @@ const rules = {
     { required: true, message: '请输入电话号码', trigger: 'blur' },
     { pattern: /^1\d{10}$/, message: '请输入 11 位手机号', trigger: 'blur' }
   ],
-  region: [{ required: true, message: '请选择区域', trigger: 'change' }],
+  region: [{ required: true, message: '请输入区域', trigger: 'blur' }],
   hospitalId: [{ required: true, message: '请选择医院', trigger: 'change' }],
   departmentId: [{ required: true, message: '请选择科室', trigger: 'change' }],
   attendingDoctorId: [{ required: true, message: '请选择主治医生', trigger: 'change' }]
 }
-
-const regionOptions = computed(() => {
-  const seen = new Map()
-  for (const area of dict.value.areas || []) {
-    if (area && area.name && !seen.has(area.name)) seen.set(area.name, area)
-  }
-  return Array.from(seen.values())
-})
 
 const hospitalOptions = computed(() => {
   const area = (dict.value.areas || []).find((item) => item.name === form.region)
@@ -106,6 +106,7 @@ watch(
     if (props.record) {
       const r = props.record
       const area = (dict.value.areas || []).find((item) => String(item.id) === String(r.areaId))
+      const healthStatus = getRecordHealthStatus(r)
       Object.assign(form, {
         name: r.name || '',
         age: r.age ?? '',
@@ -119,7 +120,9 @@ watch(
         diseaseIntro: r.diseaseIntro || '',
         surgeryType: r.surgeryType || '',
         surgeryDate: r.surgeryDate ? String(r.surgeryDate).slice(0, 10) : '',
-        healthStatus: normalizeHealthStatus(r.healthStatus || 'GOOD'),
+        recheckTime: r.recheckTime ? String(r.recheckTime).slice(0, 10) : '',
+        precautions: r.precautions || '',
+        healthStatus: normalizeHealthStatus(healthStatus || 'GOOD'),
         enableHealthManage: true
       })
     }
@@ -127,9 +130,6 @@ watch(
 )
 
 const onRegionChange = () => {
-  form.hospitalId = ''
-  form.departmentId = ''
-  form.attendingDoctorId = ''
   const area = (dict.value.areas || []).find((item) => item.name === form.region)
   form.areaId = area ? String(area.id) : ''
 }
@@ -141,6 +141,10 @@ const onHospitalChange = () => {
 
 const onDepartmentChange = () => {
   form.attendingDoctorId = ''
+}
+
+const setRecheckTimeNone = () => {
+  form.recheckTime = '无'
 }
 
 const handleClose = () => emit('close')
@@ -164,6 +168,8 @@ const handleSubmit = async () => {
     diseaseIntro: form.diseaseIntro || undefined,
     surgeryType: form.surgeryType || undefined,
     surgeryDate: form.surgeryDate || undefined,
+    recheckTime: form.recheckTime || undefined,
+    precautions: form.precautions?.trim() || undefined,
     healthStatus: normalizeHealthStatus(form.healthStatus)
     // 「启用健康管理」开关：Patient 暂无对应后端字段，当前不持久化
   }
@@ -192,7 +198,7 @@ const handleSubmit = async () => {
     @close="handleClose"
   >
     <div class="dialog-subtitle">请填写用户基本信息。</div>
-    <el-alert
+    <!-- <el-alert
       v-if="!dict.hospitals.length"
       type="warning"
       :closable="false"
@@ -200,7 +206,7 @@ const handleSubmit = async () => {
       title="机构字典暂无数据"
       description="区域/医院/科室/医生下拉来自 /dict/options，字典为空时无法选择，请先在机构管理中维护。"
       class="dict-tip"
-    />
+    /> -->
     <el-form ref="formRef" :model="form" :rules="rules" label-width="110px" label-position="top">
       <el-row :gutter="16">
         <el-col :span="12">
@@ -226,6 +232,11 @@ const handleSubmit = async () => {
             <el-input v-model="form.phone" placeholder="请输入电话号码" maxlength="11" clearable />
           </el-form-item>
         </el-col>
+        <el-col :span="12">
+          <el-form-item label="区域" prop="region">
+            <el-input v-model="form.region" placeholder="请输入区域" clearable @blur="onRegionChange" />
+          </el-form-item>
+        </el-col>
          <el-col :span="12">
           <el-form-item label="医院" prop="hospitalId">
             <el-select
@@ -235,13 +246,6 @@ const handleSubmit = async () => {
               @change="onHospitalChange"
             >
               <el-option v-for="item in hospitalOptions" :key="item.id" :label="item.name" :value="String(item.id)" />
-            </el-select>
-          </el-form-item>
-        </el-col>
-        <el-col :span="12">
-          <el-form-item label="区域" prop="region">
-            <el-select v-model="form.region" placeholder="请选择区域" class="full-width" @change="onRegionChange">
-              <el-option v-for="item in regionOptions" :key="item.id" :label="item.name" :value="item.name" />
             </el-select>
           </el-form-item>
         </el-col>
@@ -296,11 +300,43 @@ const handleSubmit = async () => {
           </el-form-item>
         </el-col>
         <el-col :span="12">
+          <el-form-item label="复查时间（无安排则填“无”）" prop="recheckTime">
+            <div class="recheck-time-row">
+              <el-date-picker
+                v-if="form.recheckTime !== '无'"
+                v-model="form.recheckTime"
+                type="date"
+                value-format="YYYY-MM-DD"
+                placeholder="请选择复查时间"
+                class="full-width"
+              />
+              <el-input v-else v-model="form.recheckTime" class="full-width" clearable />
+              <el-button @click="setRecheckTimeNone">填写无</el-button>
+            </div>
+          </el-form-item>
+        </el-col>
+        <el-col :span="12">
           <el-form-item label="健康状态">
             <el-select v-model="form.healthStatus" class="full-width">
-              <el-option v-for="item in HEALTH_STATUS_SELECT_OPTIONS" :key="item.value" :label="item.label"
-                :value="item.value" />
+              <el-option
+                v-for="item in HEALTH_STATUS_SELECT_OPTIONS"
+                :key="item.value"
+                :label="item.label"
+                :value="item.value"
+              />
             </el-select>
+          </el-form-item>
+        </el-col>
+        <el-col :span="24">
+          <el-form-item label="注意事项（陪诊/上门服务快速查看）" prop="precautions">
+            <el-input
+              v-model="form.precautions"
+              type="textarea"
+              :rows="4"
+              maxlength="1024"
+              show-word-limit
+              placeholder="请输入陪诊或上门服务时需要快速查看的注意事项"
+            />
           </el-form-item>
         </el-col>
         <el-col :span="24">
@@ -331,6 +367,16 @@ const handleSubmit = async () => {
 
 .full-width {
   width: 100%;
+}
+
+.recheck-time-row {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+}
+
+.recheck-time-row .el-button {
+  flex: 0 0 auto;
 }
 
 .field-hint {

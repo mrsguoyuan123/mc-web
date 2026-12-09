@@ -3,8 +3,10 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Search } from '@element-plus/icons-vue'
 import {
+  deleteDictDoctorsById,
   getDictOptions,
   getDoctors,
+  getDoctorsStats,
   updateDoctorsStatusById,
   createDoctors,
   getDoctorsById,
@@ -15,7 +17,6 @@ import {
   uploadFile
 } from '../../api/index.js'
 import {
-  buildDoctorStats,
   levelOf,
   toIdValue,
   splitExpertise,
@@ -31,8 +32,10 @@ import {
 const loading = ref(false)
 const doctors = ref([])
 const total = ref(0)
-const stats = ref(buildDoctorStats([]))
-const disablingId = ref('')
+const emptyStats = () => ({ total: 0, chief: 0, attending: 0, resident: 0, inactive: 0 })
+const stats = ref(emptyStats())
+const statusLoadingId = ref('')
+const deletingId = ref('')
 const dict = ref({ hospitals: [], areas: [], departments: [] })
 const dialogVisible = ref(false)
 const dialogMode = ref('create')
@@ -75,10 +78,10 @@ const tableRows = computed(() => {
 // 顶部统计卡片
 const STAT_CARDS = [
   { key: 'total', label: '全部医生', tone: '#111827' },
-  { key: 'main', label: '主诊', tone: '#2563eb' },
+  { key: 'chief', label: '主诊', tone: '#2563eb' },
   { key: 'attending', label: '主治', tone: '#16a34a' },
   { key: 'resident', label: '住院', tone: '#d97706' },
-  { key: 'stopped', label: '停用', tone: '#dc2626' }
+  { key: 'inactive', label: '停用', tone: '#dc2626' }
 ]
 const statValueOf = (key) => Number(stats.value?.[key] || 0)
 
@@ -123,12 +126,28 @@ const fetchList = async () => {
 
 const fetchStats = async () => {
   try {
-    const result = await getDoctors({ page: 1, pageSize: 1000 })
-    stats.value = buildDoctorStats(result?.list || [], result?.total)
+    const result = await getDoctorsStats()
+    const payload = result && typeof result === 'object' ? result : {}
+    const pickStat = (keys) => {
+      for (const key of keys) {
+        if (payload[key] !== undefined && payload[key] !== null && payload[key] !== '') {
+          return Number(payload[key]) || 0
+        }
+      }
+      return 0
+    }
+    stats.value = {
+      total: pickStat(['total', 'totalCount', 'doctorCount', 'count']),
+      chief: pickStat(['chief', 'main', 'chiefCount', 'mainCount', 'chiefDoctorCount']),
+      attending: pickStat(['attending', 'attendingCount', 'visitingCount']),
+      resident: pickStat(['resident', 'residentCount']),
+      inactive: pickStat(['inactive', 'stopped', 'inactiveCount', 'stoppedCount', 'suspendedCount', 'disabledCount'])
+    }
   } catch {
-    stats.value = buildDoctorStats([])
+    stats.value = emptyStats()
   }
 }
+
 
 const refreshAfterChange = () => Promise.all([fetchList(), fetchStats()])
 
@@ -179,28 +198,51 @@ const openEdit = (row) => {
   dialogVisible.value = true
 }
 
-const handleDisable = async (row) => {
+const handleStatusChange = async (row, value) => {
+  const nextStatus = value ? 'ACTIVE' : 'SUSPENDED'
   try {
     await ElMessageBox.confirm(
-      `确认停用医生「${row.name}」？\n删除后，其下级医生的归属将被清空，相关用户绑定关系需要重新配置。`,
+      `确认${value ? '启用' : '停用'}医生「${row.name}」？`,
       '提示',
-      { type: 'warning', confirmButtonText: '停用' }
+      { type: 'warning', confirmButtonText: value ? '启用' : '停用' }
     )
   } catch {
     return
   }
-  disablingId.value = String(row.id)
+  statusLoadingId.value = String(row.id)
   try {
     await updateDoctorsStatusById(String(row.id), {
-      doctorStatus: 'SUSPENDED',
-      reason: '管理端停用'
+      doctorStatus: nextStatus,
+      reason: value ? '管理端启用' : '管理端停用'
     })
-    ElMessage.success('已停用')
+    ElMessage.success(value ? '已启用' : '已停用')
     await refreshAfterChange()
   } catch (error) {
-    ElMessage.error(error?.message || '停用失败，请稍后重试')
+    ElMessage.error(error?.message || '状态更新失败，请稍后重试')
   } finally {
-    disablingId.value = ''
+    statusLoadingId.value = ''
+  }
+}
+
+const handleDelete = async (row) => {
+  try {
+    await ElMessageBox.confirm(
+      `确认删除医生「${row.name}」？\n删除后，其下级医生的归属将被清空，相关用户绑定关系需要重新配置。`,
+      '删除医生',
+      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  deletingId.value = String(row.id)
+  try {
+    await deleteDictDoctorsById(String(row.id))
+    ElMessage.success('医生已删除')
+    await refreshAfterChange()
+  } catch (error) {
+    ElMessage.error(error?.message || '删除失败，请稍后重试')
+  } finally {
+    deletingId.value = ''
   }
 }
 
@@ -585,8 +627,9 @@ onMounted(async () => {
             <el-tag :type="statusTag(row).type" size="small" effect="light">{{ statusTag(row).text }}</el-tag>
           </template>
         </el-table-column>
-         <el-table-column label="操作" width="110" fixed="right" align="center">
+         <el-table-column label="操作" width="160" fixed="right" align="center">
           <template #default="{ row }">
+            <div class="op-cell">
             <el-tooltip content="编辑" placement="top">
               <el-button class="mr-10" type="primary" link @click="openEdit(row)">
                 <el-icon>
@@ -594,35 +637,29 @@ onMounted(async () => {
                 </el-icon>
               </el-button>
             </el-tooltip>
-            <el-tooltip content="停用" placement="top">
-              <el-button type="danger" link @click="handleDisable(row)" :loading="String(disablingId) === String(row.id)"
-                  :disabled="row.doctorStatus === 'SUSPENDED'">
+            <el-tooltip :content="row.doctorStatus === 'ACTIVE' ? '停用' : '启用'" placement="top">
+              <el-switch
+                class="mr-10"
+                :model-value="row.doctorStatus === 'ACTIVE'"
+                :loading="String(statusLoadingId) === String(row.id)"
+                @change="(value) => handleStatusChange(row, value)"
+              />
+            </el-tooltip>
+            <el-tooltip content="删除" placement="top">
+              <el-button
+                type="danger"
+                link
+                :loading="String(deletingId) === String(row.id)"
+                @click="handleDelete(row)"
+              >
                 <el-icon>
                   <Delete />
                 </el-icon>
               </el-button>
             </el-tooltip>
-          </template>
-        </el-table-column>
-        <!-- <el-table-column label="操作" width="120" fixed="right" align="center">
-          <template #default="{ row }">
-            <div class="op-cell">
-              <el-tooltip content="编辑" placement="top">
-                <el-button link type="primary" :icon="Edit" @click="openEdit(row)" />
-              </el-tooltip>
-              <el-tooltip content="停用" placement="top">
-                <el-button
-                  link
-                  type="danger"
-                  :icon="Delete"
-                  :loading="String(disablingId) === String(row.id)"
-                  :disabled="row.doctorStatus === 'SUSPENDED'"
-                  @click="handleDisable(row)"
-                />
-              </el-tooltip>
             </div>
           </template>
-        </el-table-column> -->
+        </el-table-column>
         <template #empty>
           <el-empty description="暂无医生数据" :image-size="90" />
         </template>

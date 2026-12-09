@@ -168,7 +168,9 @@ export function getHospitalDashboardTrends(params = {}) {
  * 路径：GET /hospital/dashboard/departments
  * @param {Object} [params={}] 查询参数
  * @param {string} [params.hospitalId] 医院 ID，雪花 ID 字符串；HOSPITAL_ADMIN 不传时强制本院
- * @returns {Promise<Array<Object>>} DepartmentUserStat 数组：[{ departmentId 科室雪花 ID 字符串, users 该科室用户数 }]
+ * @returns {Promise<Array<Object>>} DepartmentUserStat 数组：[{ departmentId 科室雪花 ID 字符串,
+ *   department 科室名称, users 科室未删除患者数（去重）, count 科室累计未删除咨询会话数 }]
+ *   按 count 降序、departmentId 升序，不分页；含停用及零数据科室
  */
 export function getHospitalDepartmentDistribution(params = {}) {
   const query = stringifyIdFields({ ...params }, ['hospitalId'])
