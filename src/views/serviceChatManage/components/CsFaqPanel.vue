@@ -1,10 +1,11 @@
 <script setup>
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Search } from '@element-plus/icons-vue'
-import { getCsFaq } from '../../../api/index.js'
+import { getEnabledReplyTemplates } from '../../../api/index.js'
 import { isMissing, safeParseJson } from '../../../utils/index.js'
 
 const props = defineProps({
+  // 患者术式/疾病，映射到接口 disease 参数；为空时不带上，返回全部启用模板
   surgeryType: { type: String, default: '' }
 })
 
@@ -15,19 +16,38 @@ const list = ref([])
 const loading = ref(false)
 const error = ref(false)
 const activeId = ref('')
-let timer = null
 
-const fetchFaq = async () => {
+// GET /reply-templates 文档返回数组，防御式兼容分页包装 { list }
+const toArray = (res) => {
+  if (Array.isArray(res)) return res
+  if (Array.isArray(res?.list)) return res.list
+  if (Array.isArray(res?.records)) return res.records
+  return []
+}
+
+const parseQuestions = (raw) => {
+  const parsed = safeParseJson(raw, [])
+  return Array.isArray(parsed) ? parsed.filter((q) => !isMissing(q)) : []
+}
+
+const normalize = (raw) => ({
+  ...raw,
+  id: String(raw.id ?? ''),
+  // ReplyTemplate：name 模板名称（左侧问题）、content 模板正文（右侧答案）、
+  // questionsJson 触发问题、type（通用/按手术类型）、surgeryType 场景
+  questionList: parseQuestions(raw.questionsJson)
+})
+
+const fetchTemplates = async () => {
   loading.value = true
   error.value = false
   try {
+    // 暂不按终端/角色过滤，仅在有术式时带 disease；需要时再恢复 terminal=PC、role=CS
     const params = {}
-    if (keyword.value) params.keyword = keyword.value
-    // 术式取当前患者；不传时服务端返回通用问答
-    if (!isMissing(props.surgeryType)) params.surgeryType = props.surgeryType
-    const res = await getCsFaq(params)
-    list.value = Array.isArray(res) ? res : []
-    activeId.value = list.value[0]?.id ? String(list.value[0].id) : ''
+    if (!isMissing(props.surgeryType)) params.disease = props.surgeryType
+    const res = await getEnabledReplyTemplates(params)
+    list.value = toArray(res).map(normalize)
+    activeId.value = list.value[0]?.id || ''
   } catch {
     list.value = []
     error.value = true
@@ -36,25 +56,35 @@ const fetchFaq = async () => {
   }
 }
 
-watch(keyword, () => {
-  clearTimeout(timer)
-  timer = setTimeout(fetchFaq, 300)
-})
-
 watch(
   () => props.surgeryType,
-  () => fetchFaq(),
+  () => fetchTemplates(),
   { immediate: true }
 )
+
+// 接口不支持关键字检索，在已加载的启用模板内按名称/正文/触发问题前端过滤
+const filteredList = computed(() => {
+  const kw = keyword.value.trim().toLowerCase()
+  if (!kw) return list.value
+  return list.value.filter((item) => {
+    const hay = [item.name, item.content, ...(item.questionList || [])]
+      .join(' ')
+      .toLowerCase()
+    return hay.includes(kw)
+  })
+})
 
 const choose = (item) => {
   activeId.value = String(item.id)
 }
-const current = () => list.value.find((item) => String(item.id) === activeId) || null
-const similarQuestions = (item) => safeParseJson(item?.similarQuestionsJson, [])
+
+const current = computed(() => {
+  const hit = filteredList.value.find((item) => item.id === activeId.value)
+  return hit || filteredList.value[0] || null
+})
 
 const fillInput = (item) => {
-  if (!isMissing(item?.answer)) emit('fill', item.answer)
+  if (!isMissing(item?.content)) emit('fill', item.content)
 }
 </script>
 
@@ -65,35 +95,35 @@ const fillInput = (item) => {
       <input v-model.trim="keyword" type="text" placeholder="检索常用回复..." />
     </div>
 
-    <div v-if="error" class="block-error" @click="fetchFaq">FAQ 加载失败，点击重试</div>
+    <div v-if="error" class="block-error" @click="fetchTemplates">常用回复加载失败，点击重试</div>
 
     <template v-else>
-      <div v-if="list.length" class="faq-body">
+      <div v-if="filteredList.length" class="faq-body">
         <div class="faq-questions">
           <button
-            v-for="item in list"
-            :key="String(item.id)"
+            v-for="item in filteredList"
+            :key="item.id"
             type="button"
             class="faq-question"
-            :class="{ active: activeId === String(item.id) }"
+            :class="{ active: current()?.id === item.id }"
             @click="choose(item)"
           >
-            {{ item.question }}
+            {{ item.name }}
           </button>
         </div>
         <div class="faq-answer">
           <template v-if="current()">
             <div class="answer-tags">
-              <el-tag v-if="current().category" size="small" effect="plain">
-                {{ current().category }}
+              <el-tag v-if="current().type" size="small" effect="plain">
+                {{ current().type }}
               </el-tag>
-              <el-tag v-if="current().department" size="small" type="info" effect="plain">
-                {{ current().department }}
+              <el-tag v-if="current().surgeryType" size="small" type="info" effect="plain">
+                {{ current().surgeryType }}
               </el-tag>
             </div>
-            <p class="answer-text">{{ current().answer }}</p>
-            <ul v-if="similarQuestions(current()).length" class="similar-list">
-              <li v-for="(q, i) in similarQuestions(current())" :key="i">{{ q }}</li>
+            <p class="answer-text">{{ current().content }}</p>
+            <ul v-if="current().questionList.length" class="similar-list">
+              <li v-for="(q, i) in current().questionList" :key="i">{{ q }}</li>
             </ul>
             <el-button type="primary" size="small" class="fill-btn" @click="fillInput(current())">
               填入输入框

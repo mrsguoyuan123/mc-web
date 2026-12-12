@@ -452,6 +452,7 @@ const handleSwitchRole = async (roleItem) => {
   color: #64748b;
   width: 100%;
   justify-content: flex-start;
+  height: 40px;
 }
 
 .logout-bar :deep(.el-button:hover) {

@@ -1,14 +1,16 @@
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Clock, FullScreen, Phone, Promotion, ChatLineSquare } from '@element-plus/icons-vue'
+import { Clock, FullScreen, Phone, Promotion, ChatLineSquare, Paperclip, Picture, Sunny } from '@element-plus/icons-vue'
 import {
   getConversationPage,
+  getConversationWorkspaceById,
   getConversationMessagesById,
   markConversationReadById,
-  sendConversationMessageById
+  sendConversationMessageById,
+  uploadFile
 } from '../../../api/index.js'
-import { fieldText, isMissing } from '../../../utils/index.js'
+import { fieldText, isMissing, RISK_LEVEL_TEXT } from '../../../utils/index.js'
 import CsMessageList from './CsMessageList.vue'
 import CsFaqPanel from './CsFaqPanel.vue'
 
@@ -26,11 +28,35 @@ const messageLoading = ref(false)
 const locateError = ref(false)
 const noConversation = ref(false)
 const sending = ref(false)
+// GET /conversations/{id}/workspace 的 aiSummary（含 consultationCount 等，结构为自由 object）
+const aiSummary = ref(null)
 
 const draft = ref('')
 const historyVisible = ref(false)
 const enlargeVisible = ref(false)
 const faqVisible = ref(false)
+
+// 附件/图片上传与表情
+const fileInput = ref(null)
+const imageInput = ref(null)
+const uploading = ref(false)
+const uploadLabel = ref('')
+const emojiVisible = ref(false)
+const mainTextarea = ref(null)
+const enlargeTextarea = ref(null)
+let lastTextarea = null
+// 与 /files/upload 服务端白名单一致；单文件 ≤20MB
+const MAX_FILE_SIZE = 20 * 1024 * 1024
+const IMAGE_EXTS = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp']
+const ALLOWED_EXTS = [...IMAGE_EXTS, 'pdf', 'doc', 'docx', 'xls', 'xlsx']
+const EMOJI_LIST = [
+  '😀', '😄', '😁', '😊', '😍', '😘', '🤗', '😴',
+  '😅', '😂', '🤣', '😉', '😎', '🤔', '😋', '😜',
+  '😢', '😭', '😡', '😱', '😰', '😇', '🙂', '🙁',
+  '👍', '👎', '👌', '✌️', '🙏', '💪', '👏', '🤝',
+  '❤️', '💔', '💯', '✨', '🎉', '🎁', '☀️', '🌙',
+  '🔥', '💊', '🩺', '🏥', '🍎', '🥗', '💧', '😷'
+]
 
 const patientId = computed(() => (props.patient?.id ? String(props.patient.id) : ''))
 const patientName = computed(() =>
@@ -38,9 +64,9 @@ const patientName = computed(() =>
 )
 const surgeryType = computed(() => props.patient?.surgeryType || '')
 
-// 待联调：patientId → conversationId 的唯一查询口径未确认；
-// 当前按 getConversationPage 拉 ACTIVE 会话后以 conversation.patientId 匹配，匹配不到再查全部状态
-const locateConversation = async (id) => {
+// 会话定位优先用列表行已携带的 conversationId 调 workspace 一次取齐（会话+患者+医生团队+AI 总结+健康摘要）；
+// 无 conversationId 的入口（如异常提醒进入）再退回分页匹配，避免无会话 ID 时无法定位
+const locateByPage = async (id) => {
   const calls = [
     getConversationPage({ page: 1, pageSize: 100, status: 'ACTIVE' }),
     getConversationPage({ page: 1, pageSize: 100 })
@@ -54,13 +80,27 @@ const locateConversation = async (id) => {
   return null
 }
 
+const locateConversation = async (id) => {
+  const conversationId = props.patient?.conversationId
+  if (conversationId) {
+    try {
+      // GET /conversations/{id}/workspace：详情页一次取齐，直接拿其中的 conversation
+      const workspace = await getConversationWorkspaceById(String(conversationId))
+      if (workspace?.conversation) return workspace.conversation
+    } catch {
+      // workspace 失败不阻塞，继续走分页匹配兜底
+    }
+  }
+  return locateByPage(id)
+}
+
 const loadMessages = async (conversationId) => {
   messageLoading.value = true
   try {
     const res = await getConversationMessagesById(conversationId, { page: 1, pageSize: 100 })
     messages.value = Array.isArray(res) ? res : Array.isArray(res?.list) ? res.list : []
     // 打开会话后静默标记已读，失败不影响消息展示
-    markConversationReadById(conversationId).catch(() => {})
+    markConversationReadById(conversationId).catch(() => { })
   } catch {
     messages.value = []
   } finally {
@@ -71,6 +111,7 @@ const loadMessages = async (conversationId) => {
 const resetState = () => {
   conversation.value = null
   messages.value = []
+  aiSummary.value = null
   draft.value = ''
   noConversation.value = false
   locateError.value = false
@@ -90,6 +131,13 @@ watch(
       }
       conversation.value = hit
       await loadMessages(String(hit.id))
+      // AI 总结：用会话 ID 调 workspace 取 aiSummary，失败静默降级（卡片走占位）
+      try {
+        const workspace = await getConversationWorkspaceById(String(hit.id))
+        aiSummary.value = workspace?.aiSummary || null
+      } catch {
+        aiSummary.value = null
+      }
     } catch {
       locateError.value = true
     } finally {
@@ -99,33 +147,169 @@ watch(
   { immediate: true }
 )
 
-const sendMessage = async () => {
-  const content = draft.value.trim()
-  if (!content) return
+const ensureConversation = () => {
   if (!conversation.value) {
     ElMessage.warning('暂无进行中的会话，无法发送')
-    return
+    return false
   }
-  if (content.length > 2000) {
-    ElMessage.warning('单条消息不能超过 2000 字')
-    return
-  }
+  return true
+}
+
+// 通用发送：统一走会话消息接口，成功后把返回的 Message 追加到本地列表
+const pushMessage = async (payload) => {
+  if (!ensureConversation()) return false
   sending.value = true
   try {
-    const created = await sendConversationMessageById(String(conversation.value.id), {
-      type: 'TEXT',
-      content
-    })
+    const created = await sendConversationMessageById(String(conversation.value.id), payload)
     if (created && typeof created === 'object') messages.value.push(created)
-    draft.value = ''
     await nextTick()
+    return true
   } catch (err) {
-    // 发送失败保留输入内容，不清空
     ElMessage.error(err?.message || '发送失败，请重试')
+    return false
   } finally {
     sending.value = false
   }
 }
+
+const sendMessage = async () => {
+  const content = draft.value.trim()
+  if (!content) return
+  if (content.length > 2000) {
+    ElMessage.warning('单条消息不能超过 2000 字')
+    return
+  }
+  const ok = await pushMessage({ type: 'TEXT', content })
+  if (ok) draft.value = ''
+}
+
+const getExt = (fileName) => String(fileName || '').split('.').pop().toLowerCase()
+
+// 图片：上传到 chat 目录后发 IMAGE 消息（消息列表已支持图片渲染与预览）
+const sendImageMessage = async (url) => {
+  await pushMessage({ type: 'IMAGE', imageUrl: url, content: '' })
+}
+
+// 附件：消息类型无通用 FILE，仍走 TEXT，但把文件信息结构化存入 extraJson，
+// 消息列表据此渲染可点击附件卡片；content 仅保留兜底文案，兼容不解析 extraJson 的场景
+const sendFileMessage = async (file, url) => {
+  const content = `[附件] ${file.name}`
+  const extraJson = JSON.stringify({
+    kind: 'attachment',
+    fileName: file.name,
+    fileUrl: url,
+    fileSize: file.size
+  })
+  await pushMessage({ type: 'TEXT', content, extraJson })
+}
+
+const validateFile = (file) => {
+  const ext = getExt(file.name)
+  if (!ALLOWED_EXTS.includes(ext)) {
+    ElMessage.error('仅支持图片、PDF、Word、Excel 格式')
+    return false
+  }
+  if (file.size > MAX_FILE_SIZE) {
+    ElMessage.error('文件不能超过 20MB')
+    return false
+  }
+  return true
+}
+
+const handleFilePicked = async (event, asImage) => {
+  const file = event.target.files?.[0]
+  event.target.value = ''
+  if (!file || uploading.value) return
+  if (!validateFile(file)) return
+  uploading.value = true
+  uploadLabel.value = asImage ? '图片上传中...' : '附件上传中...'
+  try {
+    const url = await uploadFile(file, 'chat')
+    if (asImage) await sendImageMessage(url)
+    else await sendFileMessage(file, url)
+  } catch (err) {
+    ElMessage.error(err?.message || '上传失败，请重试')
+  } finally {
+    uploading.value = false
+    uploadLabel.value = ''
+  }
+}
+
+const triggerImage = () => imageInput.value?.click()
+const triggerAttachment = () => fileInput.value?.click()
+
+const rememberTextarea = (event) => {
+  lastTextarea = event.target
+}
+
+// 表情插入到当前聚焦输入框的光标处；未聚焦过则追加到主输入框末尾
+const insertEmoji = (emoji) => {
+  const target = lastTextarea || mainTextarea.value
+  emojiVisible.value = false
+  if (!target) {
+    draft.value += emoji
+    return
+  }
+  const start = target.selectionStart ?? draft.value.length
+  const end = target.selectionEnd ?? draft.value.length
+  draft.value = draft.value.slice(0, start) + emoji + draft.value.slice(end)
+  nextTick(() => {
+    const pos = start + emoji.length
+    target.focus()
+    target.setSelectionRange(pos, pos)
+  })
+}
+
+/* ---------------- AI 智能总结卡片（workspace.aiSummary + 列表行风险） ---------------- */
+
+// n 次咨询：取 aiSummary.consultationCount，缺失显示占位
+const consultCount = computed(() => {
+  const value = aiSummary.value?.consultationCount
+  return isMissing(value) ? '--' : Number(value) || 0
+})
+
+// 主要症状：优先 aiSummary.tags，其次 text 按顿号/逗号拆词，均无则占位
+const symptoms = computed(() => {
+  const summary = aiSummary.value
+  if (!summary) return []
+  if (Array.isArray(summary.tags)) {
+    return summary.tags.map((tag) => String(tag).trim()).filter(Boolean)
+  }
+  if (!isMissing(summary.text)) {
+    return String(summary.text)
+      .split(/[，,、；;\n]+/)
+      .map((tag) => tag.trim())
+      .filter(Boolean)
+      .slice(0, 6)
+  }
+  return []
+})
+
+// AI 建议行动：兼容 suggestions / actions / advice 多种字段
+const actionList = computed(() => {
+  const summary = aiSummary.value;
+  if (!summary) return []
+  const raw = summary.text ?? summary.actions ?? summary.advice ?? []
+  const list = Array.isArray(raw) ? raw : String(raw).split(/[\n；;]+/)
+  return list.map((item) => String(item).trim()).filter(Boolean)
+})
+
+// 风险等级：从左侧列表选中行带入，兼容 riskLevel/risk/level，枚举值或中文均可
+const RISK_TAG_TYPE = { HIGH: 'danger', MEDIUM: 'warning', LOW: 'success' }
+const riskLevel = computed(() => {
+  const raw = props.patient?.riskLevel ?? props.patient?.risk ?? props.patient?.level
+  if (isMissing(raw)) return ''
+  const value = String(raw).trim().toUpperCase()
+  if (RISK_LEVEL_TEXT[value]) return value
+  if (value.includes('高')) return 'HIGH'
+  if (value.includes('低')) return 'LOW'
+  if (value.includes('中')) return 'MEDIUM'
+  return ''
+})
+const riskText = computed(() =>
+  riskLevel.value ? RISK_LEVEL_TEXT[riskLevel.value] : '暂无风险评估'
+)
+const riskTagType = computed(() => RISK_TAG_TYPE[riskLevel.value] || 'info')
 
 const onKeydown = (event) => {
   // Enter 发送，Shift+Enter 换行
@@ -166,12 +350,7 @@ const retry = () => {
 <template>
   <section class="chat-panel">
     <!-- 未选择患者 -->
-    <el-empty
-      v-if="!patient"
-      description="请从左侧列表选择患者开始对话"
-      :image-size="120"
-      class="full-empty"
-    />
+    <el-empty v-if="!patient" description="请从左侧列表选择患者开始对话" :image-size="120" class="full-empty" />
 
     <template v-else>
       <header class="chat-header">
@@ -186,29 +365,79 @@ const retry = () => {
         </div>
         <div class="header-actions">
           <button type="button" class="action-btn" @click="historyVisible = true">
-            <el-icon><Clock /></el-icon>历史
+            <el-icon>
+              <Clock />
+            </el-icon>历史
           </button>
           <button type="button" class="action-btn" @click="enlargeVisible = true">
-            <el-icon><FullScreen /></el-icon>放大
+            <el-icon>
+              <FullScreen />
+            </el-icon>放大
           </button>
           <button type="button" class="action-btn" @click="emit('call', patient)">
-            <el-icon><Phone /></el-icon>虚拟电话
+            <el-icon>
+              <Phone />
+            </el-icon>虚拟电话
           </button>
         </div>
       </header>
+      <div v-if="aiSummary || riskLevel" class="ai-summary-card">
+        <div class="card-header">
+          <div class="header-left">
+            <el-icon class="brain-icon">
+              <DataAnalysis />
+            </el-icon>
+            <span class="title">AI智能总结</span>
+          </div>
+          <!-- 风险从左侧列表选中行带入，无风险字段时显示中性占位标签 -->
+          <el-tag :type="riskTagType" effect="light">{{ riskText }}</el-tag>
+        </div>
 
+        <div class="row-two">
+          <div class="block">
+            <div class="block-title">
+              <el-icon>
+                <Star />
+              </el-icon>
+              主要症状
+            </div>
+            <div v-if="symptoms.length" class="tag-group">
+              <el-tag v-for="text in symptoms" :key="text" effect="light">{{ text }}</el-tag>
+            </div>
+            <p v-else class="empty-text">暂无症状总结</p>
+          </div>
+          <div class="block">
+            <div class="block-title">
+              <el-icon>
+                <Clock />
+              </el-icon>
+              咨询历史
+            </div>
+            <div class="history-text">{{ consultCount }} 次咨询</div>
+          </div>
+        </div>
+
+        <div class="action-block">
+          <div class="block-title">
+            <el-icon>
+              <InfoFilled />
+            </el-icon>
+            AI建议行动
+          </div>
+          <ul v-if="actionList.length" class="action-list">
+            <li v-for="item in actionList" :key="item">{{ item }}</li>
+          </ul>
+          <p v-else class="empty-text">暂无 AI 建议</p>
+        </div>
+      </div>
       <div v-if="locating" v-loading="true" class="chat-loading"></div>
 
       <div v-else-if="locateError" class="state-error" @click="retry">
         会话加载失败，点击重试
       </div>
 
-      <el-empty
-        v-else-if="noConversation"
-        description="暂无进行中的会话"
-        :image-size="100"
-        class="full-empty"
-      />
+
+      <el-empty v-else-if="noConversation" description="暂无进行中的会话" :image-size="100" class="full-empty" />
 
       <template v-else>
         <div v-loading="messageLoading" class="chat-main">
@@ -217,32 +446,50 @@ const retry = () => {
 
         <footer class="chat-input">
           <div class="input-tools">
-            <el-tooltip content="附件能力待接入" placement="top">
-              <button type="button" class="tool-btn" disabled>附件</button>
+            <el-tooltip content="上传附件（文档/图片，≤20MB）" placement="top">
+              <button type="button" class="tool-btn" :disabled="uploading || sending" @click="triggerAttachment">
+                <el-icon>
+                  <Paperclip />
+                </el-icon>附件
+              </button>
             </el-tooltip>
-            <el-tooltip content="图片能力待接入" placement="top">
-              <button type="button" class="tool-btn" disabled>图片</button>
+            <el-tooltip content="发送图片（≤20MB）" placement="top">
+              <button type="button" class="tool-btn" :disabled="uploading || sending" @click="triggerImage">
+                <el-icon>
+                  <Picture />
+                </el-icon>图片
+              </button>
             </el-tooltip>
-            <el-tooltip content="表情能力待接入" placement="top">
-              <button type="button" class="tool-btn" disabled>表情</button>
-            </el-tooltip>
+            <el-popover placement="top-start" :width="300" trigger="click" :visible="emojiVisible"
+              @update:visible="emojiVisible = $event" popper-class="emoji-popper">
+              <template #reference>
+                <button type="button" class="tool-btn" :disabled="sending">
+                  <el-icon>
+                    <Sunny />
+                  </el-icon>表情
+                </button>
+              </template>
+              <div class="emoji-grid">
+                <button v-for="emoji in EMOJI_LIST" :key="emoji" type="button" class="emoji-item"
+                  @click="insertEmoji(emoji)">{{ emoji
+                  }}</button>
+              </div>
+            </el-popover>
             <button type="button" class="tool-btn primary" @click="faqVisible = true">
-              <el-icon><ChatLineSquare /></el-icon>常用回复
+              <el-icon>
+                <ChatLineSquare />
+              </el-icon>常用回复
             </button>
+            <span v-if="uploading" class="upload-hint">{{ uploadLabel }}</span>
+            <input ref="fileInput" type="file" class="hidden-input"
+              :accept="ALLOWED_EXTS.map((ext) => '.' + ext).join(',')" @change="handleFilePicked($event, false)" />
+            <input ref="imageInput" type="file" class="hidden-input"
+              :accept="IMAGE_EXTS.map((ext) => '.' + ext).join(',')" @change="handleFilePicked($event, true)" />
           </div>
           <div class="input-row">
-            <textarea
-              v-model="draft"
-              rows="3"
-              placeholder="输入回复内容..."
-              @keydown="onKeydown"
-            ></textarea>
-            <el-button
-              type="primary"
-              :icon="Promotion"
-              :loading="sending"
-              @click="sendMessage"
-            >
+            <textarea ref="mainTextarea" v-model="draft" rows="3" placeholder="输入回复内容..." @keydown="onKeydown"
+              @focus="rememberTextarea" @click="rememberTextarea"></textarea>
+            <el-button type="primary" :icon="Promotion" :loading="sending" @click="sendMessage">
               发送
             </el-button>
           </div>
@@ -252,34 +499,19 @@ const retry = () => {
     </template>
 
     <!-- 历史记录弹窗：复用同一消息流，不新增接口 -->
-    <el-dialog
-      v-model="historyVisible"
-      :title="`历史记录 - ${patientName}`"
-      width="640px"
-      append-to-body
-    >
+    <el-dialog v-model="historyVisible" :title="`历史记录 - ${patientName}`" width="640px" append-to-body>
       <div class="dialog-message-wrap">
         <CsMessageList :messages="messages" />
       </div>
     </el-dialog>
 
     <!-- 放大聊天：全屏覆盖，保留输入与发送 -->
-    <el-dialog
-      v-model="enlargeVisible"
-      :title="patientName"
-      fullscreen
-      append-to-body
-      class="enlarge-dialog"
-    >
+    <el-dialog v-model="enlargeVisible" :title="patientName" fullscreen append-to-body class="enlarge-dialog">
       <div class="enlarge-body">
         <CsMessageList :messages="messages" />
         <div class="enlarge-input">
-          <textarea
-            v-model="draft"
-            rows="3"
-            placeholder="输入回复内容..."
-            @keydown="onKeydown"
-          ></textarea>
+          <textarea ref="enlargeTextarea" v-model="draft" rows="3" placeholder="输入回复内容..." @keydown="onKeydown"
+            @focus="rememberTextarea" @click="rememberTextarea"></textarea>
           <el-button type="primary" :icon="Promotion" :loading="sending" @click="sendMessage">
             发送
           </el-button>
@@ -402,6 +634,10 @@ const retry = () => {
   font-size: 12px;
   color: #475569;
   cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap:3px
 }
 
 .tool-btn.primary {
@@ -418,6 +654,23 @@ const retry = () => {
   cursor: not-allowed;
   background: #f8fafc;
 }
+
+.tool-btn .el-icon {
+  margin-right: 2px;
+}
+
+.hidden-input {
+  display: none;
+}
+
+.upload-hint {
+  align-self: center;
+  margin-left: auto;
+  font-size: 12px;
+  color: #2563eb;
+}
+
+
 
 .input-row {
   display: flex;
@@ -472,5 +725,127 @@ const retry = () => {
   gap: 10px;
   padding: 12px 16px;
   border-top: 1px solid #edf1f7;
+}
+
+.ai-summary-card {
+  background: linear-gradient(135deg, #f8f4ff, #f0f7ff);
+  /* border-radius: 18px; */
+  padding: 15px;
+}
+
+.card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.brain-icon {
+  width: 44px;
+  height: 44px;
+  background: linear-gradient(135deg, #8b5cf6, #3b82f6);
+  color: #fff;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+}
+
+.title {
+  font-size: 14px;
+  font-weight: bold;
+  color: #4b2099;
+}
+
+.row-two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+
+.block {
+  background: #fff;
+  border-radius: 10px;
+  padding: 10px;
+  border: 1px solid #e9edf7;
+}
+
+.block-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #64748b;
+  font-size: 13px;
+  margin-bottom: 10px;
+}
+
+.tag-group {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.history-text {
+  font-size: 15px;
+  font-weight: 600;
+  color: #1e40af;
+}
+
+.empty-text {
+  margin: 0;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.action-block {
+  background: #fff;
+  border-radius: 10px;
+  padding: 16px;
+  border: 1px solid #e9edf7;
+}
+
+.action-list {
+  padding-left: 20px;
+  margin: 0;
+}
+
+.action-list li {
+  color: #222;
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 6px 0;
+}
+</style>
+
+<style>
+.emoji-popper .emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 4px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.emoji-popper .emoji-item {
+  border: none;
+  background: transparent;
+  font-size: 20px;
+  line-height: 1;
+  padding: 6px 0;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.emoji-popper .emoji-item:hover {
+  background: #eff6ff;
 }
 </style>

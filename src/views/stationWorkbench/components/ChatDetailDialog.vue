@@ -630,7 +630,7 @@ watch(
 }
 
 .health-card-title {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
   color: #fff;
 }

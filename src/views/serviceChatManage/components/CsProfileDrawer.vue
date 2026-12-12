@@ -23,6 +23,8 @@ import AttachmentTab from './profile/AttachmentTab.vue'
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
   patientId: { type: [String, Number], default: '' },
+  // 健康管理页签的 workspace 按会话 ID 取数，由工作台选中行透传
+  conversationId: { type: [String, Number], default: '' },
   // 列表行数据，用于打开瞬间渲染头部；详情接口返回后补全
   patient: { type: Object, default: null }
 })
@@ -170,7 +172,7 @@ const genderAge = computed(() => {
         <el-tab-pane v-for="tab in tabs" :key="tab.key" :name="tab.key" :label="tab.label">
           <BasicInfoTab v-if="loadedTabs.includes('basic') && tab.key === 'basic'" :patient-id="patientId" />
           <MedicalRecordTab v-if="loadedTabs.includes('medical') && tab.key === 'medical'" :patient-id="patientId" />
-          <HealthManageTab v-if="loadedTabs.includes('health') && tab.key === 'health'" :patient-id="patientId" />
+          <HealthManageTab v-if="loadedTabs.includes('health') && tab.key === 'health'" :patient-id="patientId" :conversation-id="conversationId" />
           <ServiceRelationTab v-if="loadedTabs.includes('relation') && tab.key === 'relation'" :patient-id="patientId" />
           <CommunicationTab v-if="loadedTabs.includes('communication') && tab.key === 'communication'" :patient-id="patientId" />
           <AttachmentTab v-if="loadedTabs.includes('attachment') && tab.key === 'attachment'" :patient-id="patientId" />

@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 健康数据模块接口（api/swagger.json 中 tag = health 的全部接口，共 54 个）
  *
  * 基于 ../frontApikit.js 的 http 封装：
@@ -212,6 +212,48 @@ export function regenerateSleepAssessmentAdviceById(patientId, assessmentId) {
 return http.post(
 `/patients/${encodeURIComponent(String(patientId))}/sleep/assessments/${encodeURIComponent(String(assessmentId))}/advice/regenerate`
 )
+}
+
+/**
+ * 查询患者最新一条 PSQI 睡眠评估（JWT 接口）
+ * 路径：GET /patients/{patientId}/sleep/assessments/latest
+ * 注意：该端点未在 swagger 注册（swagger 仅有分页 GET /sleep/assessments），
+ *   部分后端可能把 latest 当成 assessmentId 匹配导致取不到数据；
+ *   调用方应优先用 getSleepAssessmentsByPatientId 取首页第一条，本接口仅作兜底。
+ * @param {string} patientId 患者 ID（必填，路径参数，雪花 ID 字符串）
+ * @returns {Promise<Object|null>} 最新一条 ScaleSubmission；无评估记录时返回 null，
+ *   字段同 getSleepAssessmentsByPatientId 的 list 元素（id/patientId 为雪花 ID 字符串）
+ */
+export function getLatestSleepAssessmentByPatientId(patientId) {
+  return http.get(`/patients/${encodeURIComponent(String(patientId))}/sleep/assessments/latest`)
+}
+
+/**
+ * 查询患者 PSQI 睡眠评估方案题目配置（JWT 接口）
+ * 路径：GET /patients/{patientId}/sleep/psqi/question-config
+ * @param {string} patientId 患者 ID（必填，路径参数，雪花 ID 字符串）
+ * @returns {Promise<Object>} { questions: PsqiQuestionConfig[] }，
+ *   题目含 id（雪花 ID 字符串）、content 题目、dimension 评估维度、type 题型（SINGLE/MULTIPLE/NUMBER）、
+ *   active 是否启用、sortNo 排序号等
+ */
+export function getSleepPsqiQuestionConfigByPatientId(patientId) {
+  return http.get(`/patients/${encodeURIComponent(String(patientId))}/sleep/psqi/question-config`)
+}
+
+/**
+ * 全量保存患者 PSQI 睡眠评估方案题目配置（JWT 接口，新增/编辑/启停/排序共用）
+ * 路径：PUT /patients/{patientId}/sleep/psqi/question-config
+ * @param {string} patientId 患者 ID（必填，路径参数，雪花 ID 字符串）
+ * @param {Object} data 完整配置
+ * @param {Array<Object>} data.questions 完整题目数组（全量替换；数组顺序即排序），
+ *   元素含 id（每题必填非空：已有题目回传雪花 ID 字符串；新增题目由前端生成 18 位临时数字 ID 字符串，保存后被后端权威 id 覆盖）、content、dimension、type、active、required（布尔，非 null）等
+ * @returns {Promise<Object>} { questions: PsqiQuestionConfig[] }，落库后的完整题目列表，用其刷新界面
+ */
+export function saveSleepPsqiQuestionConfigByPatientId(patientId, data) {
+  return http.put(
+    `/patients/${encodeURIComponent(String(patientId))}/sleep/psqi/question-config`,
+    data
+  )
 }
 
 /* -------------------------------------------------------------------------- */
@@ -793,6 +835,9 @@ export default {
   saveSleepAssessmentAdviceById,
   getSleepDeviceByPatientId,
   regenerateSleepAssessmentAdviceById,
+  getLatestSleepAssessmentByPatientId,
+  getSleepPsqiQuestionConfigByPatientId,
+  saveSleepPsqiQuestionConfigByPatientId,
   getExerciseWeeklyCompletionById,
   getExercisePlanById,
   saveExercisePlanById,

@@ -141,7 +141,7 @@ defineExpose({ refresh: () => props.patientId && fetchAll(String(props.patientId
         <div class="info-row">
           <dt>保险单号</dt>
           <dd>
-            {{ fieldText(pickArchive('surgeryRegion')) }}
+            {{ fieldText(pickArchive('insuranceId')) }}
           </dd>
         </div>
          <div class="info-row">
@@ -153,7 +153,7 @@ defineExpose({ refresh: () => props.patientId && fetchAll(String(props.patientId
          <div class="info-row">
           <dt>绑定日期</dt>
           <dd>
-            {{ fieldText(pickArchive('surgeryRegion')) }}
+            {{ fieldText(pickArchive('registerDate')) }}
           </dd>
         </div>
          <div class="info-row">

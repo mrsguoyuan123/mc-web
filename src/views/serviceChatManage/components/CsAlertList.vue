@@ -1,39 +1,88 @@
 <script setup>
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { ArrowDown, ArrowUp, InfoFilled } from '@element-plus/icons-vue'
-import { MISSING_TEXT, isEmptyValue, isFieldMissing } from '../../../utils/index.js'
+import { getConversationPage } from '../../../api/index.js'
+import { MISSING_TEXT, isEmptyValue, isFieldMissing, isMissing, toPage } from '../../../utils/index.js'
+import { normalizeConversationRow } from '../utils.js'
 
-// 待后端补：提醒明细随预期 GET /cs/health-overview 一并返回，端点未补前为空数组，不渲染示例患者
-const alerts = ref([])
-// 待后端补：待跟进人数取健康总览端点。端点未接入前字段不存在（undefined）→「接口未提供」；
-// 端点就绪后明确给 null/空 → 普通「-」，0 为有效值正常展示
-const pendingCount = ref(undefined)
+// 待跟进人数由健康总览端点 /patients/health-overview 的 pendingAlerts 透传：
+// 字段不存在（undefined）→「接口未提供」；明确给 null/空 → 普通「-」；0 为有效值正常展示
+const props = defineProps({
+  pendingCount: { type: [Number, String], default: undefined }
+})
 
 const expanded = ref(false)
 const toggle = () => {
   expanded.value = !expanded.value
 }
 
-const emit = defineEmits(['enter-session'])
-const enterSession = (patientId) => {
-  if (patientId) emit('enter-session', String(patientId))
+// 异常数据提醒：GET /conversations 按优先级取 URGENT（紧急）/ ATTENTION（关注）两档
+const ALERT_PRIORITIES = ['URGENT', 'ATTENTION']
+const ALERT_PAGE_SIZE = 50
+
+const alerts = ref([])
+const loading = ref(false)
+const error = ref(false)
+
+const fetchAlerts = async () => {
+  loading.value = true
+  error.value = false
+  try {
+    // 单值优先级枚举不支持多值查询，两个优先级各拉一页再按会话 ID 去重合并
+    const results = await Promise.all(
+      ALERT_PRIORITIES.map((priority) =>
+        getConversationPage({ page: 1, pageSize: ALERT_PAGE_SIZE, priority })
+          .then((res) => toPage(res).list.map(normalizeConversationRow))
+          .catch(() => [])
+      )
+    )
+    const merged = new Map()
+    results.flat().forEach((row) => {
+      if (!row.conversationId) return
+      if (!merged.has(row.conversationId)) merged.set(row.conversationId, row)
+    })
+    alerts.value = Array.from(merged.values())
+  } catch {
+    alerts.value = []
+    error.value = true
+  } finally {
+    loading.value = false
+  }
 }
 
-// 预留：端点就绪后的等级字典，与全局健康状态口径对齐（ABNORMAL 异常红 / ATTENTION 关注黄）
-const LEVEL_TEXT = { ABNORMAL: '异常', ATTENTION: '关注' }
+onMounted(fetchAlerts)
+
+const emit = defineEmits(['enter-session'])
+// 回传整行（含 conversationId/patientId），父级选中后会话列表按患者 ID 高亮并可定位
+const enterSession = (row) => {
+  if (row?.patientId) emit('enter-session', row)
+}
+
+// 等级与全局健康状态口径对齐：URGENT 异常红 / ATTENTION 关注黄
+const LEVEL_TEXT = { URGENT: '紧急', ATTENTION: '关注' }
+const levelOf = (row) => (String(row.priority).toUpperCase() === 'ATTENTION' ? 'ATTENTION' : 'URGENT')
+
+const summaryOf = (row) => {
+  if (!isMissing(row.lastMessage)) return row.lastMessage
+  if (!isMissing(row.healthStatus)) return `健康数据：${row.healthStatus === 'ABNORMAL' ? '数据异常' : row.healthStatus === 'ATTENTION' ? '需要关注' : row.healthStatus}`
+  return '暂无最新消息'
+}
 </script>
 
 <template>
-  <div class="alert-block">
+  <div v-loading="loading" class="alert-block">
     <button type="button" class="alert-header" @click="toggle">
       <span class="alert-title">
         <el-icon class="title-icon"><InfoFilled /></el-icon>
         <strong>异常数据提醒</strong>
         <span class="alert-badge">
-          <template v-if="!isFieldMissing(pendingCount) && !isEmptyValue(pendingCount)">
-            {{ pendingCount }} 位待跟进
+          <template v-if="alerts.length">
+            {{ alerts.length }} 条待跟进
           </template>
-          <span v-else-if="isFieldMissing(pendingCount)" class="missing">{{ MISSING_TEXT }}</span>
+          <template v-else-if="!isFieldMissing(props.pendingCount) && !isEmptyValue(props.pendingCount)">
+            {{ props.pendingCount }} 位待跟进
+          </template>
+          <span v-else-if="isFieldMissing(props.pendingCount)" class="missing">{{ MISSING_TEXT }}</span>
           <span v-else>-</span>
         </span>
       </span>
@@ -44,32 +93,33 @@ const LEVEL_TEXT = { ABNORMAL: '异常', ATTENTION: '关注' }
     </button>
 
     <div v-show="expanded" class="alert-body">
-      <div v-if="alerts.length" class="alert-list">
+      <div v-if="error" class="alert-retry" @click="fetchAlerts">异常提醒加载失败，点击重试</div>
+      <div v-else-if="alerts.length" class="alert-list">
         <div
           v-for="item in alerts"
-          :key="item.patientId ?? item.name"
+          :key="item.conversationId"
           class="alert-item"
-          :class="item.level === 'ATTENTION' ? 'level-attention' : 'level-abnormal'"
+          :class="levelOf(item) === 'ATTENTION' ? 'level-attention' : 'level-abnormal'"
         >
           <div class="alert-main">
             <div class="alert-name-row">
-              <strong>{{ item.patientName || item.name }}</strong>
+              <strong>{{ item.name || MISSING_TEXT }}</strong>
               <el-tag
                 size="small"
-                :type="item.level === 'ATTENTION' ? 'warning' : 'danger'"
+                :type="levelOf(item) === 'ATTENTION' ? 'warning' : 'danger'"
                 effect="dark"
               >
-                {{ LEVEL_TEXT[item.level] || item.level }}
+                {{ LEVEL_TEXT[levelOf(item)] || item.priority }}
               </el-tag>
             </div>
-            <p class="alert-summary">{{ item.summary }}</p>
+            <p class="alert-summary">{{ summaryOf(item) }}</p>
           </div>
-          <button type="button" class="enter-link" @click="enterSession(item.patientId)">
+          <button type="button" class="enter-link" @click="enterSession(item)">
             进入会话
           </button>
         </div>
       </div>
-      <el-empty v-else description="暂无异常数据提醒" :image-size="70" class="alert-empty" />
+      <el-empty v-else-if="!loading" description="暂无异常数据提醒" :image-size="70" class="alert-empty" />
     </div>
   </div>
 </template>
@@ -167,6 +217,21 @@ const LEVEL_TEXT = { ABNORMAL: '异常', ATTENTION: '关注' }
   background: transparent;
   font-size: 12px;
   color: #2563eb;
+  cursor: pointer;
+}
+
+.enter-link:hover {
+  color: #1d4ed8;
+  text-decoration: underline;
+}
+
+.alert-retry {
+  padding: 14px;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  font-size: 13px;
+  color: #ef4444;
+  text-align: center;
   cursor: pointer;
 }
 

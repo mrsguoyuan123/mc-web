@@ -1,4 +1,4 @@
-<script setup>
+﻿<script setup>
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -12,27 +12,29 @@ import {
   Moon,
   Refresh,
   RefreshRight,
-  Timer,
-  Rank
+  Timer
 } from '@element-plus/icons-vue'
 import {
-  getMyPsqiQuestions,
+  getLatestSleepAssessmentByPatientId,
   getSleepAssessmentsByPatientId,
   getSleepDeviceByPatientId,
   saveSleepAssessmentAdviceById,
-  regenerateSleepAssessmentAdviceById
+  regenerateSleepAssessmentAdviceById,
+  getSleepPsqiQuestionConfigByPatientId,
+  saveSleepPsqiQuestionConfigByPatientId
 } from '../../../api/index.js'
-import { displayText, formatTime, safeParseJson } from '../../../utils/index.js'
+import { MISSING_TEXT, displayText, formatTime, safeParseJson } from '../../../utils/index.js'
 
 const props = defineProps({
   patientId: { type: [String, Number], default: '' }
 })
 
 const DIMENSION_OPTIONS = ['睡眠质量', '入睡时间', '睡眠时间', '睡眠效率', '睡眠障碍', '催眠药物', '日间功能']
+// value 与后端题类型正则 single|multi|number 对齐（注意多选用 multi）
 const QUESTION_TYPE_OPTIONS = [
-  { label: '单选', value: 'SINGLE' },
-  { label: '多选', value: 'MULTIPLE' },
-  { label: '数值输入', value: 'NUMBER' }
+  { label: '单选', value: 'single' },
+  { label: '多选', value: 'multi' },
+  { label: '数值输入', value: 'number' }
 ]
 
 const loading = ref(false)
@@ -56,6 +58,8 @@ const adviceEditing = ref(false)
 const adviceDraft = ref('')
 const draggingQuestionId = ref('')
 const dragOverQuestionId = ref('')
+// 题目配置全量保存（新增/编辑/启停/排序）进行中，期间禁用所有题目操作
+const questionSaving = ref(false)
 
 const selectedAssessment = computed(() =>
   assessments.value.find((item) => item.localId === selectedAssessmentId.value) || assessments.value[0] || null
@@ -78,6 +82,16 @@ function asId(value) {
   return value === undefined || value === null || value === '' ? '' : String(value)
 }
 
+// 新增题目的临时业务 ID：全量 PUT 后端要求每题 id 非空且可解析为 Long，又无独立新增接口。
+// 生成 18 位纯数字串（13 位毫秒时间戳 + 4 位随机 + 1 位序列），全程按字符串传递、不参与数值运算，
+// 数值范围远小于 Long 上限且不与 19 位雪花 ID 冲突；保存成功后由后端返回的权威 id 覆盖。
+let questionIdSeq = 0
+function genTempQuestionId() {
+  const random = Math.floor(Math.random() * 10000).toString().padStart(4, '0')
+  questionIdSeq = (questionIdSeq + 1) % 10
+  return `${Date.now()}${random}${questionIdSeq}`
+}
+
 function pickFirst(source, keys) {
   for (const key of keys) {
     const value = source?.[key]
@@ -97,7 +111,7 @@ function toArray(response) {
 }
 
 function createDefaultQuestionForm() {
-  return { localId: '', id: '', content: '', dimension: DIMENSION_OPTIONS[0], type: 'SINGLE', enabled: true }
+  return { localId: '', id: '', content: '', dimension: DIMENSION_OPTIONS[0], type: 'single', active: true }
 }
 
 function scoreTierText(score) {
@@ -191,8 +205,13 @@ function normalizeDevice(response) {
   const status = String(raw.status || '').toUpperCase()
   const disconnected = ['DISCONNECTED', 'UNBOUND', 'OFFLINE', '0', 'INACTIVE'].includes(status)
   const connected = typeof raw.connected === 'boolean' ? raw.connected : !disconnected
-  const lastConnected = pickFirst(raw, ['lastConnectedAt', 'lastConnectedTime', 'lastConnectTime', 'connectedAt', 'lastActiveAt', 'updateTime'])
-  const lastSynced = pickFirst(raw, ['lastSyncedAt', 'lastSyncTime', 'syncedAt', 'syncTime', 'updateTime', 'createTime'])
+  // DeviceBinding 只有 lastSyncedAt（同步时间），没有连接时间字段；
+  // 连接时间保留对未来字段的兼容，后端不返回时按「接口未提供」处理，不再拿 updateTime/lastActiveAt 冒充
+  const connectedKeys = ['lastConnectedAt', 'lastConnectedTime', 'lastConnectTime', 'connectedAt']
+  const syncedKeys = ['lastSyncedAt', 'lastSyncTime', 'syncedAt', 'syncTime']
+  const hasAnyField = (source, keys) => keys.some((key) => source?.[key] !== undefined)
+  const lastConnected = pickFirst(raw, connectedKeys)
+  const lastSynced = pickFirst(raw, syncedKeys)
   const id = asId(raw.id) || 'local-sleep-device'
   return {
     ...raw,
@@ -204,6 +223,8 @@ function normalizeDevice(response) {
     deviceNo: pickFirst(raw, ['deviceNo', 'deviceCode', 'serialNumber', 'sn', 'mac', 'id']) || '-',
     lastConnected,
     lastSynced,
+    lastConnectedMissing: !hasAnyField(raw, connectedKeys),
+    lastSyncedMissing: !hasAnyField(raw, syncedKeys),
     lastConnectedText: formatTime(lastConnected),
     lastSyncedText: formatTime(lastSynced),
     syncProgress: normalizePercent(raw.syncProgress ?? raw.progress ?? raw.percent, 100)
@@ -211,15 +232,55 @@ function normalizeDevice(response) {
 }
 
 function normalizeQuestionType(value) {
+  // 输入按大写比较以兼容历史大写/别名，输出统一为后端要求的小写 single|multi|number
   const raw = String(value || '').toUpperCase()
-  if (['MULTIPLE', 'MULTI', 'CHECKBOX'].includes(raw)) return 'MULTIPLE'
-  if (['NUMBER', 'NUMERIC', 'INTEGER', 'DECIMAL'].includes(raw)) return 'NUMBER'
-  if (['SINGLE', 'RADIO', 'FREQ', 'FREQ8', 'FREQ9', 'TIME', ''].includes(raw)) return 'SINGLE'
-  return 'SINGLE'
+  if (['MULTIPLE', 'MULTI', 'CHECKBOX'].includes(raw)) return 'multi'
+  if (['NUMBER', 'NUMERIC', 'INTEGER', 'DECIMAL'].includes(raw)) return 'number'
+  if (['SINGLE', 'RADIO', 'FREQ', 'FREQ8', 'FREQ9', 'TIME', ''].includes(raw)) return 'single'
+  return 'single'
 }
 
 function questionTypeText(type) {
   return QUESTION_TYPE_OPTIONS.find((item) => item.value === type)?.label || '单选'
+}
+
+// 选项防御式解析：兼容 ["文字"]、[{label,value/score}]、[{text/name,score/value}]、选项 JSON 字符串等形态
+function normalizeQuestionOptions(item) {
+  let raw = pickFirst(item, [
+    'options',
+    'optionsJson',
+    'choices',
+    'choicesJson',
+    'answerOptions',
+    'selectOptions',
+    'items'
+  ])
+  if (raw === undefined || raw === null || raw === '') return []
+  if (typeof raw === 'string') raw = safeParseJson(raw, raw)
+  if (!Array.isArray(raw)) return []
+  return raw.map((entry) => {
+    if (entry === null || entry === undefined) return { label: '', score: null }
+    if (['string', 'number'].includes(typeof entry)) return { label: String(entry), score: null }
+    const label = pickFirst(entry, ['label', 'text', 'name', 'content', 'title', 'optionText']) || ''
+    const scoreRaw = pickFirst(entry, ['score', 'value', 'points', 'grade'])
+    const score = scoreRaw === '' || scoreRaw === undefined || scoreRaw === null ? null : Number(scoreRaw)
+    return { label: String(label), score: Number.isFinite(score) ? score : null }
+  }).filter((entry) => entry.label !== '')
+}
+
+// 选项文案：有分值显示「标签 (分值)」，无分值仅显示标签
+function formatQuestionOption(option) {
+  if (!option) return ''
+  return option.score === null || option.score === undefined ? option.label : option.label + ' (' + option.score + '分)'
+}
+
+// 必填防御式解析：PSQI 标准题默认必填；仅当后端明确标注非必填时为 false
+function normalizeQuestionRequired(item) {
+  const value = pickFirst(item, ['required', 'isRequired', 'mustAnswer', 'needAnswer', 'compulsory'])
+  if (value === undefined || value === null || value === '') return true
+  if (typeof value === 'boolean') return value
+  if (typeof value === 'number') return value !== 0
+  return !['FALSE', '0', 'NO', 'N', 'OPTIONAL'].includes(String(value).toUpperCase())
 }
 
 function inferDimension(item, content) {
@@ -233,10 +294,13 @@ function normalizeQuestion(item, index) {
   const content = pickFirst(item, ['content', 'title', 'questionText', 'label', 'name']) || `PSQI 题目 ${index + 1}`
   const type = normalizeQuestionType(item.type || item.questionType || item.inputType || item.answerType)
   const id = asId(item.id ?? item.questionId ?? item.key) || `local-question-${index}-${Date.now()}`
-  const status = String(item.status ?? item.enabled ?? item.statusEnabled ?? '').toUpperCase()
-  const enabled = item.enabled === undefined && item.statusEnabled === undefined
-    ? !['DISABLED', 'OFF', '0', 'FALSE'].includes(status)
-    : Number(item.enabled ?? item.statusEnabled ?? 1) !== 0
+  // 启停字段以后端 active 为准，兼容 enabled/statusEnabled/status 历史口径
+  const activeSource = item.active ?? item.enabled ?? item.statusEnabled
+  const status = String(item.status ?? '').toUpperCase()
+  const active =
+    activeSource === undefined || activeSource === null || activeSource === ''
+      ? !['DISABLED', 'OFF', '0', 'FALSE'].includes(status)
+      : ![0, '0', false, 'false', 'FALSE', 'OFF', 'DISABLED'].includes(activeSource)
   return {
     ...item,
     id,
@@ -245,7 +309,9 @@ function normalizeQuestion(item, index) {
     dimension: inferDimension(item, String(content)),
     type,
     typeText: questionTypeText(type),
-    enabled
+    active,
+    viewOptions: normalizeQuestionOptions(item),
+    viewRequired: normalizeQuestionRequired(item)
   }
 }
 
@@ -254,13 +320,54 @@ function normalizeQuestions(response) {
   return toArray(source).map((item, index) => normalizeQuestion(item, index))
 }
 
+// 评估结果可能是分页对象 {list}、数组、单对象或 null，统一安全展开
+function unwrapAssessmentList(data) {
+  if (data === null || data === undefined || data === '') return []
+  const list = toArray(data)
+  if (list.length) return list
+  const isSubmission =
+    data && typeof data === 'object' && !Array.isArray(data) &&
+    ('id' in data || 'scaleCode' in data || 'score' in data || 'dimensionsJson' in data)
+  return isSubmission ? [data] : []
+}
+
+// 只保留有效且已提交的评估（valid 缺省按有效处理；草稿不进最新结果）
+function pickValidAssessments(list) {
+  const submissions = list.filter((item) => {
+    const status = String(item?.status || '').toUpperCase()
+    if (status && status !== 'SUBMITTED' && status !== 'COMPLETED') return false
+    return item?.valid === undefined || item?.valid === null || Number(item.valid) !== 0
+  })
+  return submissions.length ? submissions : list
+}
+
 async function fetchAssessments() {
   if (!props.patientId) return
-  const data = await getSleepAssessmentsByPatientId(String(props.patientId), { page: 1, pageSize: 100 })
-  assessments.value = normalizeAssessments(toArray(data))
-  if (assessments.value.length) {
-    selectedAssessmentId.value = assessments.value[0].localId
-    adviceDraft.value = assessments.value[0].aiSuggestion
+  let list = []
+  // 优先用分页接口（swagger 中实际存在的端点）取第一页，按时间倒序后首条即最新；
+  // /assessments/latest 未在 swagger 注册，仅作为后端补齐后的兜底
+  try {
+    const pageData = await getSleepAssessmentsByPatientId(String(props.patientId), {
+      page: 1,
+      pageSize: 20
+    })
+    list = unwrapAssessmentList(pageData)
+  } catch {
+    list = []
+  }
+  if (!list.length) {
+    try {
+      const latest = await getLatestSleepAssessmentByPatientId(String(props.patientId))
+      list = unwrapAssessmentList(latest)
+    } catch {
+      list = []
+    }
+  }
+  const normalized = normalizeAssessments(pickValidAssessments(list))
+  assessments.value = normalized
+  if (normalized.length) {
+    selectedAssessmentId.value = normalized[0].localId
+    adviceDraft.value = normalized[0].aiSuggestion
   } else {
     selectedAssessmentId.value = ''
   }
@@ -273,7 +380,9 @@ async function fetchDevice() {
 }
 
 async function fetchQuestions() {
-  // const data = await getMyPsqiQuestions()
+  if (!props.patientId) return
+  // 睡眠评估方案配置：GET /patients/{patientId}/sleep/psqi/question-config
+  const data = await getSleepPsqiQuestionConfigByPatientId(String(props.patientId))
   questions.value = normalizeQuestions(data)
 }
 
@@ -287,7 +396,7 @@ async function loadAll() {
 
   const results = await Promise.allSettled([fetchAssessments(), fetchDevice(), fetchQuestions()])
   if (results[0].status === 'rejected') {
-    ElMessage.error(results[0].reason?.message || '睡眠评估历史加载失败')
+    ElMessage.error(results[0].reason?.message || '最新睡眠评估加载失败')
   }
   if (results[1].status === 'rejected') {
     ElMessage.error(results[1].reason?.message || '睡眠设备信息加载失败')
@@ -407,37 +516,85 @@ function openEditQuestion(row) {
     content: row.content,
     dimension: row.dimension,
     type: row.type,
-    enabled: row.enabled
+    active: row.active
   })
   questionDialogVisible.value = true
   nextTick(() => questionFormRef.value?.clearValidate?.())
 }
 
+// 组装上送题目：保留服务端字段与真实 id，剔除本地占位 id 与纯展示字段；数组顺序即排序
+function buildQuestionPayloads(list) {
+  return list.map((item) => {
+    const payload = { ...item }
+    delete payload.localId
+    delete payload.typeText
+    delete payload.viewOptions
+    delete payload.viewRequired
+    // 后端要求 required 非 null：统一按必填归一化口径转布尔（PSQI 标准题默认必填）
+    payload.required = normalizeQuestionRequired(item)
+    // 后端要求每题 id 非空：历史 local- 占位或缺失时补临时 Long 型数字 ID（保存后由权威 id 覆盖）
+    if (!asId(payload.id) || String(payload.id).startsWith('local-')) {
+      payload.id = genTempQuestionId()
+    }
+    return payload
+  })
+}
+
+// 全量保存题目配置（新增/编辑/启停/排序共用），成功后用返回的 data.questions 刷新列表
+async function persistQuestions(nextList, successMessage) {
+  if (!props.patientId) {
+    ElMessage.warning('缺少患者 ID，无法保存题目配置')
+    return false
+  }
+  if (questionSaving.value) return false
+  const snapshot = questions.value
+  questionSaving.value = true
+  // 乐观更新，接口返回权威列表后覆盖
+  questions.value = nextList
+  try {
+    const data = await saveSleepPsqiQuestionConfigByPatientId(String(props.patientId), {
+      questions: buildQuestionPayloads(nextList)
+    })
+    questions.value = normalizeQuestions(data)
+    ElMessage.success(successMessage)
+    return true
+  } catch (error) {
+    // 失败回滚，避免界面与服务端不一致
+    questions.value = snapshot
+    ElMessage.error(error?.message || '题目配置保存失败，已恢复原配置')
+    return false
+  } finally {
+    questionSaving.value = false
+  }
+}
+
 async function submitQuestion() {
   const valid = await questionFormRef.value?.validate?.().catch(() => false)
   if (!valid) return
-  const payload = {
+  const fields = {
     content: questionForm.content.trim(),
     dimension: questionForm.dimension,
     type: questionForm.type,
     typeText: questionTypeText(questionForm.type),
-    enabled: questionForm.enabled
+    active: questionForm.active
   }
   if (questionDialogIsCreate.value) {
     const localId = `local-question-${Date.now()}`
-    questions.value.unshift({ ...payload, id: localId, localId })
-    ElMessage.success('题目已新增，当前为本地维护状态')
+    const nextList = [{ ...fields, id: genTempQuestionId(), localId }, ...questions.value]
+    const ok = await persistQuestions(nextList, '题目已新增')
+    if (ok) questionDialogVisible.value = false
   } else {
-    const index = questions.value.findIndex((item) => item.localId === questionForm.localId)
-    if (index !== -1) questions.value[index] = { ...questions.value[index], ...payload }
-    ElMessage.success('题目已更新，当前为本地维护状态')
+    const nextList = questions.value.map((item) =>
+      item.localId === questionForm.localId ? { ...item, ...fields } : item
+    )
+    const ok = await persistQuestions(nextList, '题目已更新')
+    if (ok) questionDialogVisible.value = false
   }
-  questionDialogVisible.value = false
 }
 
 async function deleteQuestion(row) {
   try {
-    await ElMessageBox.confirm(`确认删除题目“${row.content}”吗？删除后仅影响当前本地配置。`, '删除确认', {
+    await ElMessageBox.confirm(`确认删除题目“${row.content}”吗？保存后将全量更新当前方案。`, '删除确认', {
       type: 'warning',
       confirmButtonText: '确认删除',
       cancelButtonText: '取消',
@@ -446,11 +603,23 @@ async function deleteQuestion(row) {
   } catch {
     return
   }
-  questions.value = questions.value.filter((item) => item.localId !== row.localId)
-  ElMessage.success('题目已删除，当前为本地维护状态')
+  const nextList = questions.value.filter((item) => item.localId !== row.localId)
+  await persistQuestions(nextList, '题目已删除')
+}
+
+// 启停：开关切换即全量保存，失败由 persistQuestions 回滚
+async function toggleQuestionEnabled(row, active) {
+  const nextList = questions.value.map((item) =>
+    item.localId === row.localId ? { ...item, active } : item
+  )
+  await persistQuestions(nextList, active ? '题目已启用' : '题目已停用')
 }
 
 function onQuestionDragStart(event, row) {
+  if (questionSaving.value) {
+    event.preventDefault()
+    return
+  }
   draggingQuestionId.value = row.localId
   event.dataTransfer.effectAllowed = 'move'
 }
@@ -460,17 +629,25 @@ function onQuestionDragOver(event, row) {
   dragOverQuestionId.value = row.localId
 }
 
-function onQuestionDrop(event, targetRow) {
+async function onQuestionDrop(event, targetRow) {
   event.preventDefault()
   const sourceId = draggingQuestionId.value
   const targetId = targetRow.localId
-  if (!sourceId || sourceId === targetId) return
+  if (!sourceId || sourceId === targetId) {
+    onQuestionDragEnd()
+    return
+  }
   const sourceIndex = questions.value.findIndex((item) => item.localId === sourceId)
   const targetIndex = questions.value.findIndex((item) => item.localId === targetId)
-  if (sourceIndex === -1 || targetIndex === -1) return
-  const [moved] = questions.value.splice(sourceIndex, 1)
-  questions.value.splice(targetIndex, 0, moved)
-  ElMessage.success('题目顺序已调整，当前为本地维护状态')
+  if (sourceIndex === -1 || targetIndex === -1) {
+    onQuestionDragEnd()
+    return
+  }
+  const nextList = [...questions.value]
+  const [moved] = nextList.splice(sourceIndex, 1)
+  nextList.splice(targetIndex, 0, moved)
+  onQuestionDragEnd()
+  await persistQuestions(nextList, '题目顺序已调整')
 }
 
 function onQuestionDragEnd() {
@@ -482,6 +659,14 @@ const dimensionBarClass = (dimension) => {
   const threshold = dimension.maxScore / 2
   return dimension.score > threshold ? 'orange' : 'green'
 }
+
+// 切换患者（同路由不同 query.id）时重新加载，与其他健康面板行为对齐
+watch(
+  () => props.patientId,
+  (id, oldId) => {
+    if (id && id !== oldId) loadAll()
+  }
+)
 
 onMounted(loadAll)
 </script>
@@ -537,13 +722,19 @@ onMounted(loadAll)
             <div v-for="dimension in selectedDimensions" :key="dimension.label" class="dimension-item">
               <div class="dimension-head">
                 <span>{{ dimension.label }}</span>
-                <strong>{{ dimension.score }}/{{ dimension.maxScore }}</strong>
+                <div class="progress-track">
+
+                  <div class="progress-bar" :class="dimensionBarClass(dimension)"
+                    :style="{ width: `${Math.min(100, (dimension.score / dimension.maxScore) * 100)}%` }" />
+
+                </div>
+                <div class="flex-end">
+                  <strong>{{ dimension.score }}/{{ dimension.maxScore }}</strong>
+                  <p class="dimension-result">{{ dimension.result }}</p>
+                </div>
+
               </div>
-              <div class="progress-track">
-                <div class="progress-bar" :class="dimensionBarClass(dimension)"
-                  :style="{ width: `${Math.min(100, (dimension.score / dimension.maxScore) * 100)}%` }" />
-              </div>
-              <p class="dimension-result">{{ dimension.result }}</p>
+
             </div>
           </div>
 
@@ -600,7 +791,7 @@ onMounted(loadAll)
           </div>
         </template>
         <div v-if="device && Object.keys(device).length">
-          <div class="device-hero" :class="{ disconnected: !device.connected }">
+          <!-- <div class="device-hero" :class="{ disconnected: !device.connected }">
             <div class="device-icon">
               <el-icon>
                 <Timer />
@@ -610,32 +801,34 @@ onMounted(loadAll)
               <h4>{{ device.deviceName }}</h4>
               <p>设备编号：{{ displayText(device.deviceNo) }}</p>
             </div>
-          </div>
+          </div> -->
           <div class="device-info-grid">
             <div>
+              <span>设备名称</span>
+              <strong>{{ device.name || displayText(device.name) }}</strong>
+            </div>
+            <div>
+              <span>设备编号</span>
+              <strong>{{ device.id || displayText(device.id) }}</strong>
+            </div>
+            <div>
               <span>最近连接时间</span>
-              <strong>{{ device.lastConnectedText || displayText(device.lastConnected) }}</strong>
+              <strong v-if="device.lastConnectedMissing" class="missing">{{ MISSING_TEXT }}</strong>
+              <strong v-else>{{ device.lastConnectedText || displayText(device.lastConnected) }}</strong>
             </div>
             <div>
               <span>最近同步时间</span>
-              <strong>{{ device.lastSyncedText || displayText(device.lastSynced) }}</strong>
+              <strong v-if="device.lastSyncedMissing" class="missing">{{ MISSING_TEXT }}</strong>
+              <strong v-else>{{ device.lastSyncedText || displayText(device.lastSynced) }}</strong>
             </div>
-            <div>
-              <span>设备电量</span>
-              <strong>{{ device.battery ?? '-' }}<em
-                  v-if="device.battery !== undefined && device.battery !== null">%</em></strong>
-            </div>
-            <div>
-              <span>连接状态</span>
-              <strong :class="device.connected ? 'success-text' : 'muted-text'">{{ device.statusText }}</strong>
-            </div>
+           
           </div>
           <div class="sync-block">
             <div class="sync-head">
-              <span>同步进度</span>
-              <strong>{{ device.syncProgress }}%</strong>
+              <span>电量</span>
+              <strong>{{ device.battery }}%</strong>
             </div>
-            <el-progress :percentage="Number(device.syncProgress) || 0" :stroke-width="9" :show-text="false" />
+            <el-progress :percentage="Number(device.battery) || 0" :stroke-width="9" :show-text="false" />
             <el-button class="refresh-device" type="primary" plain :icon="Refresh" :loading="deviceRefreshing"
               @click="refreshDevice">
               刷新设备状态
@@ -653,42 +846,46 @@ onMounted(loadAll)
             <h3>睡眠评估方案配置</h3>
             <p>当前方案：匹兹堡睡眠质量指数（PSQI）标准模板</p>
           </div>
-          <el-button type="primary" :icon="Plus" @click="openCreateQuestion">新增题目</el-button>
+          <el-button type="primary" :icon="Plus" :disabled="questionSaving" @click="openCreateQuestion">新增题目</el-button>
         </div>
       </template>
-      <el-table :data="questions" class="question-table" empty-text="暂无评估题目" row-key="localId">
-        <el-table-column label="拖拽" width="70" align="center">
-          <template #default="{ row }">
-            <span class="drag-handle"
-              :class="{ dragging: draggingQuestionId === row.localId, 'drag-over': dragOverQuestionId === row.localId }"
-              draggable="true" @dragstart="onQuestionDragStart($event, row)" @dragover="onQuestionDragOver($event, row)"
-              @drop="onQuestionDrop($event, row)" @dragend="onQuestionDragEnd">
-              <el-icon>
-                <Rank />
-              </el-icon>
-            </span>
-          </template>
-        </el-table-column>
-        <el-table-column type="index" label="序号" width="72" align="center" />
-        <el-table-column prop="content" label="题目内容" min-width="280" show-overflow-tooltip />
-        <el-table-column prop="dimension" label="评估维度" width="130" />
-        <el-table-column prop="typeText" label="题目类型" width="120" />
-        <el-table-column label="启用状态" width="110" align="center">
-          <template #default="{ row }">
-            <el-tag :type="row.enabled ? 'success' : 'info'" effect="light">
-              {{ row.enabled ? '启用' : '停用' }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="150" fixed="right">
-          <template #default="{ row }">
-            <div class="table-actions">
-              <el-button type="primary" link :icon="Edit" @click="openEditQuestion(row)">编辑</el-button>
-              <el-button type="danger" link :icon="Delete" @click="deleteQuestion(row)">删除</el-button>
+      <div v-loading="questionSaving" element-loading-text="题目配置保存中..." class="question-list">
+        <div v-for="(row, index) in questions" :key="row.localId" class="question-item"
+          :class="{ dragging: draggingQuestionId === row.localId, 'drag-over': dragOverQuestionId === row.localId }"
+          @dragover="onQuestionDragOver($event, row)" @drop="onQuestionDrop($event, row)">
+          <el-tooltip content="按住拖拽调整顺序" placement="top">
+            <span class="q-badge" draggable="true" @dragstart="onQuestionDragStart($event, row)"
+              @dragend="onQuestionDragEnd">Q{{ index + 1 }}</span>
+          </el-tooltip>
+
+          <div class="question-body">
+            <p class="question-title">{{ row.content }}</p>
+            <div class="question-tags">
+              <span class="q-tag q-tag-dim">{{ row.dimension }}</span>
+              <span v-if="row.viewRequired" class="q-tag q-tag-required">必填</span>
+              <span class="q-tag q-tag-type">{{ row.typeText }}</span>
             </div>
-          </template>
-        </el-table-column>
-      </el-table>
+            <div v-if="row.viewOptions && row.viewOptions.length" class="question-options">
+              <span v-for="(option, optIndex) in row.viewOptions" :key="optIndex" class="option-chip">
+                {{ formatQuestionOption(option) }}
+              </span>
+            </div>
+            <p v-else class="question-no-options">暂无可选项</p>
+          </div>
+
+          <div class="question-side">
+            <el-switch size="small" :model-value="row.active" :loading="questionSaving" inline-prompt
+              @change="(value) => toggleQuestionEnabled(row, value)" />
+            <el-button type="primary" link :icon="Edit" :disabled="questionSaving"
+              @click="openEditQuestion(row)">编辑</el-button>
+            <el-button type="danger" link :icon="Delete" :disabled="questionSaving"
+              @click="deleteQuestion(row)">删除</el-button>
+
+
+          </div>
+        </div>
+        <el-empty v-if="!questions.length" description="暂无评估题目" :image-size="90" />
+      </div>
     </el-card>
 
     <el-dialog v-model="questionDialogVisible" :title="questionDialogIsCreate ? '新增题目' : '编辑题目'" width="620px"
@@ -713,12 +910,12 @@ onMounted(loadAll)
           </el-form-item>
         </div>
         <el-form-item>
-          <el-switch v-model="questionForm.enabled" active-text="启用" inactive-text="停用" />
+          <el-switch v-model="questionForm.active" active-text="启用" inactive-text="停用" />
         </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="questionDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="submitQuestion">
+        <el-button type="primary" :loading="questionSaving" @click="submitQuestion">
           {{ questionDialogIsCreate ? '确认新增' : '确认保存' }}
         </el-button>
       </template>
@@ -879,6 +1076,11 @@ onMounted(loadAll)
   margin-top: 14px;
 }
 
+.device-info-grid strong.missing {
+  color: #ef4444;
+  font-weight: 400;
+}
+
 .device-info-grid div {
   padding: 12px;
   background: #fff;
@@ -896,6 +1098,7 @@ onMounted(loadAll)
 .device-info-grid strong {
   font-size: 13px;
   color: #334155;
+  font-weight: normal;
   word-break: break-all;
 }
 
@@ -936,38 +1139,140 @@ onMounted(loadAll)
   margin-top: 14px;
 }
 
-.question-table {
-  width: 100%;
-}
-
-.table-actions {
+.question-list {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
+  flex-direction: column;
+  gap: 14px;
 }
 
-.drag-handle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  color: #64748b;
-  background: #f8fafc;
-  border: 1px solid #e5e7eb;
-  border-radius: 5px;
-  cursor: move;
+.question-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 16px 18px;
+  border: 1px solid var(--sleep-border);
+  border-radius: 12px;
+  background: var(--sleep-bg);
+  transition: border-color 0.2s, box-shadow 0.2s;
 }
 
-.drag-handle.dragging {
-  color: var(--sleep-primary);
+.question-item:hover {
+  border-color: #bfdbfe;
+  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.08);
+}
+
+.question-item.dragging {
+  opacity: 0.5;
   border-color: #bfdbfe;
 }
 
-.drag-handle.drag-over {
-  background: var(--sleep-primary-light);
+.question-item.drag-over {
   border-color: #60a5fa;
+  background: var(--sleep-primary-light);
+}
+
+.q-badge {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 26px;
+  border-radius: 8px;
+  background: #e0e7ff;
+  color: #4338ca;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: move;
+  user-select: none;
+}
+
+.question-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.question-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--sleep-text);
+  line-height: 1.5;
+}
+
+.question-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.q-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.6;
+  border: 1px solid transparent;
+}
+
+.q-tag-dim {
+  color: #475569;
+  background: #f1f5f9;
+  border-color: #e2e8f0;
+}
+
+.q-tag-required {
+  color: #dc2626;
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+.q-tag-type {
+  color: #2563eb;
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+
+.question-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.option-chip {
+  padding: 5px 12px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #fff;
+  font-size: 13px;
+  color: #334155;
+}
+
+.question-no-options {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--sleep-muted);
+}
+
+.question-side {
+  flex-shrink: 0;
+  display: flex;
+  /* flex-direction: column; */
+  align-items: center;
+  gap: 12px;
+}
+
+.question-side .el-button+.el-button {
+  margin-left: 0;
+}
+
+.question-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .dialog-form-grid {
@@ -984,16 +1289,16 @@ onMounted(loadAll)
 .score-overview {
   display: flex;
   gap: 20px;
-  align-items: flex-start;
+  align-items: center;
   margin-bottom: 20px;
 }
 
 .score-main {
   flex-shrink: 0;
-  width: 120px;
-  height: 120px;
+  width: 80px;
+  height: 80px;
   background: #f0f4ff;
-  border-radius: 16px;
+  border-radius: 10px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1001,7 +1306,7 @@ onMounted(loadAll)
 }
 
 .score-main strong {
-  font-size: 48px;
+  font-size: 30px;
   color: #2b5bdb;
   line-height: 1;
 }
@@ -1011,7 +1316,11 @@ onMounted(loadAll)
   color: #666;
   margin-top: 8px;
 }
-
+.tier-desc{
+  line-height: 1.5;
+  margin:5px 0;
+  color:#9ca3af
+}
 .score-meta {
   flex: 1;
 }
@@ -1042,6 +1351,15 @@ onMounted(loadAll)
   margin-bottom: 6px;
   font-size: 14px;
   color: #333;
+  display: grid;
+  grid-template-columns: 90px 1fr 90px;
+}
+
+.dimension-head .flex-end {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 5px;
 }
 
 .progress-track {

@@ -1,27 +1,51 @@
 <script setup>
+import { onMounted, ref } from 'vue'
 import { Bell, CircleCheckFilled, FirstAidKit, User, WarningFilled } from '@element-plus/icons-vue'
+import { getPatientsHealthOverview } from '../../../api/index.js'
 import { MISSING_TEXT } from '../../../utils/index.js'
 import CsAlertList from './CsAlertList.vue'
 
-defineEmits(['enter-session'])
+const emit = defineEmits(['enter-session'])
 
-// TODO 待后端补：预期 GET /cs/health-overview，返回 { total, abnormal, attention, normal, alerts }
-// 预估取数函数（端点确认前不发起请求，四卡主数值统一显示「接口未提供」，禁止写死 6/3/1/2）：
-// async function loadHealthOverview() {
-//   const res = await getCsHealthOverview()
-// }
+const overview = ref(null)
+const loading = ref(false)
+const error = ref(false)
 
-// 四卡配置：主数值位全部缺口占位，副文案为静态指标说明
+// 四卡配置：key 对齐 PatientHealthOverview 字段 total/abnormal/attention/normal
 const cards = [
-  { label: '负责用户', icon: User, tone: 'blue', sub: '当前客服服务范围' },
-  { label: '数据异常', icon: WarningFilled, tone: 'red', sub: '需要优先回访' },
-  { label: '需要关注', icon: Bell, tone: 'orange', sub: '用药或训练待确认' },
-  { label: '数据正常', icon: CircleCheckFilled, tone: 'green', sub: '近期数据平稳' }
+  { key: 'total', label: '负责用户', icon: User, tone: 'blue', sub: '当前客服服务范围' },
+  { key: 'abnormal', label: '数据异常', icon: WarningFilled, tone: 'red', sub: '需要优先回访' },
+  { key: 'attention', label: '需要关注', icon: Bell, tone: 'orange', sub: '用药或训练待确认' },
+  { key: 'normal', label: '数据正常', icon: CircleCheckFilled, tone: 'green', sub: '近期数据平稳' }
 ]
+
+// 计数类字段：0 为有效值正常展示；字段缺失或请求失败返回 null，按「接口未提供」红色兜底
+const countValue = (key) => {
+  const raw = overview.value?.[key]
+  if (raw === undefined || raw === null || raw === '') return null
+  const num = Number(raw)
+  return Number.isFinite(num) ? num : null
+}
+
+const fetchOverview = async () => {
+  loading.value = true
+  error.value = false
+  try {
+    // GET /patients/health-overview：按当前账号数据范围统计（CS 仅本人可访问患者）
+    overview.value = await getPatientsHealthOverview()
+  } catch {
+    overview.value = null
+    error.value = true
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(fetchOverview)
 </script>
 
 <template>
-  <section class="health-panel">
+  <section v-loading="loading" class="health-panel">
     <div class="health-header">
       <div class="health-titles">
         <h2>
@@ -30,26 +54,40 @@ const cards = [
         </h2>
         <p>仅统计当前客服负责的用户，异常数据可直接进入对应会话跟进。</p>
       </div>
-      <!-- 负责用户总数待健康总览端点下发，未就绪显示红色「接口未提供」 -->
+      <!-- 负责用户总数取健康总览 total；未加载/失败显示红色「接口未提供」 -->
       <span class="owner-tag">
-        负责用户 <em class="missing">{{ MISSING_TEXT }}</em> 人
+        负责用户
+        <em v-if="countValue('total') !== null">{{ countValue('total') }}</em>
+        <em v-else class="missing">{{ MISSING_TEXT }}</em>
+        人
       </span>
     </div>
 
+    <div v-if="error" class="overview-error" @click="fetchOverview">
+      健康总览加载失败，点击重试
+    </div>
+
     <div class="health-cards">
-      <div v-for="card in cards" :key="card.label" class="health-card">
+      <div v-for="card in cards" :key="card.key" class="health-card">
         <div class="health-card-head">
           <span class="health-label">{{ card.label }}</span>
           <el-icon class="health-icon" :class="`tone-${card.tone}`">
             <component :is="card.icon" />
           </el-icon>
         </div>
-        <strong class="health-value missing">{{ MISSING_TEXT }}</strong>
+        <strong v-if="countValue(card.key) !== null" class="health-value">
+          {{ countValue(card.key) }}
+        </strong>
+        <strong v-else class="health-value missing">{{ MISSING_TEXT }}</strong>
         <span class="health-sub">{{ card.sub }}</span>
       </div>
     </div>
 
-    <CsAlertList @enter-session="(patientId) => $emit('enter-session', patientId)" />
+    <!-- pendingAlerts 同来自健康总览端点，透传给提醒区做待跟进人数 -->
+    <CsAlertList
+      :pending-count="countValue('pendingAlerts')"
+      @enter-session="(row) => emit('enter-session', row)"
+    />
   </section>
 </template>
 
@@ -98,6 +136,17 @@ const cards = [
   color: #2563eb;
   background: #eff6ff;
   white-space: nowrap;
+}
+
+.overview-error {
+  margin-top: 14px;
+  padding: 10px 14px;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  font-size: 13px;
+  color: #ef4444;
+  background: #fef2f2;
+  cursor: pointer;
 }
 
 .health-cards {

@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 沟通会话模块接口（api/swagger.json 中 tag = conversation 的全部接口，共 28 个）
  *
  * 基于 ../frontApikit.js 的 http 封装：
@@ -40,11 +40,14 @@ function stringifyIdArray(ids) {
  * @param {string} [params.status] 会话状态，枚举：ACTIVE 进行中 / CLOSED 已关闭
  * @param {string} [params.priority] 优先级，枚举：NORMAL 普通 / URGENT 紧急
  * @param {string} [params.keyword] 患者姓名/手机号关键字
+ * @param {string} [params.healthStatus] 健康数据筛选，枚举：ABNORMAL 数据异常 / ATTENTION 需要关注 / NORMAL 数据正常；
+ *   选「全部健康数据」时省略该参数
  * @param {number} [params.page=1] 页码，从 1 开始
  * @param {number} [params.pageSize=20] 每页条数，默认 20，服务端上限 100
  * @returns {Promise<Object>} PageResult<Conversation>：{ list, total, page, pageSize }；
  *   list 元素含 id/patientId/serviceAgentId（雪花 ID 字符串）、status（ACTIVE/CLOSED）、priority（NORMAL/URGENT）、
- *   aiEnabled、membersJson 成员 JSON、acceptedAt/closedAt、lastMessage、lastSenderType、lastMsgAt、createTime、updateTime
+ *   aiEnabled、membersJson 成员 JSON、acceptedAt/closedAt、lastMessage、lastSenderType、lastMsgAt、createTime、updateTime、
+ *   healthStatus 实时健康状态（ABNORMAL/ATTENTION/NORMAL）；客服仅有会话权限时该字段为 null
  */
 export function getConversationPage(params = {}) {
   return http.get('/conversations', params)
@@ -59,6 +62,17 @@ export function getConversationPage(params = {}) {
  */
 export function getConversationWorkspaceById(id) {
   return http.get(`/conversations/${encodeURIComponent(String(id))}/workspace`)
+}
+
+/**
+ * 获取会话 AI 详细分析（JWT 接口：咨询历史记录 / AI 建议询问 / AI 建议行动）
+ * 路径：GET /conversations/{id}/ai-analysis
+ * @param {string} id 会话 ID（必填，路径参数，雪花 ID 字符串）
+ * @returns {Promise<Object>} AiAnalysis：{ consultHistory 咨询历史记录数组,
+ *   suggestedQuestions 建议询问数组, suggestedActions 建议行动数组, source 来源 AI/MOCK }
+ */
+export function getConversationAiAnalysisById(id) {
+  return http.get(`/conversations/${encodeURIComponent(String(id))}/ai-analysis`)
 }
 
 /**

@@ -1,5 +1,5 @@
 // 客服工作台模块私有字典与展示工具（SC1 约定：不进全局 utils）
-import { MISSING_TEXT, isMissing } from '../../utils/index.js'
+import { MISSING_TEXT, isMissing, safeParseJson } from '../../utils/index.js'
 
 // 沟通状态：PENDING 待沟通 / FOLLOWED 已沟通 / FOLLOW_UP 待跟进 / PURCHASED 已购买
 export const COMMUNICATE_STATUS_TEXT = {
@@ -112,4 +112,43 @@ export const COMMUNICATION_TYPE_TEXT = {
 export const COMMUNICATION_TYPE_TAG = {
   MESSAGE: 'primary',
   CALL: 'success'
+}
+
+// 从 membersJson 兜底解析患者姓名（成员结构未在 schema 固定，按常见形态防御式取值）
+export function pickConversationMemberName(raw) {
+  const parsed = safeParseJson(raw?.membersJson, null)
+  if (Array.isArray(parsed)) {
+    const member = parsed.find(
+      (item) => item && (item.role === 'PATIENT' || item.memberType === 'PATIENT' || item.isPatient)
+    )
+    if (member?.name) return String(member.name)
+  }
+  if (parsed && typeof parsed === 'object' && parsed.patient?.name) {
+    return String(parsed.patient.name)
+  }
+  return ''
+}
+
+// 会话行归一化：/conversations 的 id 是会话 ID、patientId 才是患者 ID；
+// 下游右侧组件统一把选中行 id 当 patientId 用，故输出行 id 对齐 patientId，并保留 conversationId
+export function normalizeConversationRow(raw) {
+  const patient = raw?.patient && typeof raw.patient === 'object' ? raw.patient : {}
+  const patientId = String(raw?.patientId ?? patient.id ?? raw?.id ?? '')
+  const conversationId = String(raw?.id ?? '')
+  const name = raw?.patientName || patient.name || pickConversationMemberName(raw) || ''
+  const healthStatus = isMissing(raw?.healthStatus) ? '' : String(raw.healthStatus).toUpperCase()
+  return {
+    ...raw,
+    ...patient,
+    id: patientId,
+    patientId,
+    conversationId,
+    name,
+    phone: patient.phone || raw?.phone || '',
+    healthStatus,
+    status: raw?.status || '',
+    priority: raw?.priority || '',
+    lastMessage: raw?.lastMessage || '',
+    lastMsgAt: raw?.lastMsgAt || raw?.updateTime || ''
+  }
 }

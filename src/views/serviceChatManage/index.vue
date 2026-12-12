@@ -5,24 +5,39 @@ import CsStatsBar from './components/CsStatsBar.vue'
 import CsPatientList from './components/CsPatientList.vue'
 import CsChatPanel from './components/CsChatPanel.vue'
 import CsUserInfoCard from './components/CsUserInfoCard.vue'
+import CsAiAnalysisCard from './components/CsAiAnalysisCard.vue'
 import CsAiSummaryCard from './components/CsAiSummaryCard.vue'
 import CsAiPredictionCard from './components/CsAiPredictionCard.vue'
 import CsProfileDrawer from './components/CsProfileDrawer.vue'
 import CsCallPanel from './components/CsCallPanel.vue'
+import CsDoctors from './components/CsDoctors.vue'
+
+
 
 // 当前选中患者（SC1 列表回传整行）；SC2 各组件按 id 独立取数，切换即清空重拉
 const currentPatient = ref(null)
 const userInfoCardRef = ref(null)
+const patientListRef = ref(null)
 
 const currentPatientId = computed(() => (currentPatient.value?.id ? String(currentPatient.value.id) : ''))
+
+// AI 详细分析按会话 ID 取数（列表归一化行保留 conversationId）
+const currentConversationId = computed(() =>
+  currentPatient.value?.conversationId ? String(currentPatient.value.conversationId) : ''
+)
 
 const handleSelect = (row) => {
   currentPatient.value = row
 }
 
-// 异常提醒「进入会话」：健康总览端点补齐后按 patientId 定位（SC1-B 预留）
-const handleEnterSession = (patientId) => {
-  currentPatient.value = { id: String(patientId) }
+// 异常提醒「进入会话」：提醒行整行选中，并让左侧会话列表高亮定位
+const handleEnterSession = (payload) => {
+  if (payload && typeof payload === 'object' && payload.patientId) {
+    currentPatient.value = payload
+    patientListRef.value?.locate?.(payload)
+  } else {
+    currentPatient.value = { id: String(payload ?? '') }
+  }
 }
 
 // SC3 资料抽屉
@@ -65,6 +80,7 @@ const handleRecorded = () => {
     <!-- 三栏工作区 -->
     <main class="workspace">
       <CsPatientList
+        ref="patientListRef"
         class="col-left"
         :current-patient-id="currentPatientId"
         @select="handleSelect"
@@ -80,8 +96,12 @@ const handleRecorded = () => {
             @open-profile="handleOpenProfile"
             @call="handleCall"
           />
-          <CsAiSummaryCard :patient-id="currentPatientId" />
-          <CsAiPredictionCard :patient-id="currentPatientId" />
+           
+          <CsDoctors :patient-id="currentPatientId" />
+          
+          <CsAiAnalysisCard :conversation-id="currentConversationId" />
+          <!-- <CsAiSummaryCard :patient-id="currentPatientId" />
+          <CsAiPredictionCard :patient-id="currentPatientId" /> -->
         </template>
         <div v-else class="right-empty panel">
           <el-empty description="选择患者后展示用户信息与 AI 分析" :image-size="100" />
@@ -93,6 +113,7 @@ const handleRecorded = () => {
     <CsProfileDrawer
       v-model="profileVisible"
       :patient-id="String(profilePatient?.id || '')"
+      :conversation-id="currentConversationId"
       :patient="profilePatient"
     />
 
@@ -140,24 +161,40 @@ const handleRecorded = () => {
 
 
 .col-left {
-  min-height: 640px;
-  max-height: calc(100vh - 220px);
+  height: 840px;
+  /* max-height: calc(100vh - 220px); */
 }
 
 .col-center {
-  min-height: 640px;
+  height: 840px;
 }
 
 .col-right {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  min-height: 640px;
-  max-height: calc(100vh - 220px);
+  height: 840px;
+  /* max-height: calc(100vh - 220px); */
   overflow-y: auto;
   padding-right: 2px;
 }
 
+.col-right::-webkit-scrollbar {
+  width: 6px;
+}
+.col-right::-webkit-scrollbar-track {
+  background: transparent;
+  border-radius: 3px;
+}
+
+.col-right::-webkit-scrollbar-thumb {
+  background: #d8dee8;
+  border-radius: 3px;
+}
+
+.col-right::-webkit-scrollbar-thumb:hover {
+  background: #b6bcc8;
+}
 .right-empty {
   flex: 1;
   display: flex;

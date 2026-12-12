@@ -31,6 +31,7 @@ const loading = ref(false)
 const error = ref(false)
 const profile = ref(null)
 const patient = ref(null)
+const medicalRecord = ref(null)
 
 const fetchData = async () => {
   if (!props.patientId) return
@@ -41,6 +42,7 @@ const fetchData = async () => {
     const res = await getPatientProfileById(String(props.patientId))
     profile.value = res
     patient.value = res?.patient || null
+    medicalRecord.value= res?.medicalRecord || null
   } catch {
     // 聚合端点失败时兜底基础患者详情
     try {
@@ -97,7 +99,7 @@ const sales = () => profile.value?.sales || {}
           <div class="cell">
             <!-- 接口未提供：Patient 无用户编号字段，待后端补 patientCode -->
             <label>用户编号</label>
-            <p class="missing">{{ MISSING_TEXT }}</p>
+            <p class="missing">{{ patient.id }}</p>
           </div>
 
           <div class="cell">
@@ -168,9 +170,9 @@ const sales = () => profile.value?.sales || {}
         <h4>联系与服务摘要</h4>
         <div class="info-card">
           <!-- 接口未提供：紧急联系人/详细地址/最近登录/健康管理群/同步状态均无对应字段 -->
-          <div class="cell cell-wide">
+          <div class="cell">
             <label>联系地址</label>
-            <p :class="missingClass(patient.region)">{{ fieldText(patient.region) }}</p>
+            <p :class="missingClass(medicalRecord.address)">{{ fieldText(medicalRecord.address) }}</p>
           </div>
           <div class="cell">
             <label>紧急联系人</label>
@@ -186,7 +188,7 @@ const sales = () => profile.value?.sales || {}
             <p class="missing">{{ MISSING_TEXT }}</p>
           </div>
           <div class="cell">
-            <label>沟通状态</label>
+            <label>健康管理群</label>
             <p :class="missingClass(patient.communicateStatus)">
               {{ formatFieldText(patient.communicateStatus, (v) => COMMUNICATE_STATUS_TEXT[v] || v) }}
             </p>
@@ -196,7 +198,7 @@ const sales = () => profile.value?.sales || {}
             <p class="missing">{{ MISSING_TEXT }}</p>
           </div>
 
-          <div class="cell">
+          <!-- <div class="cell">
             <label>服务包</label>
             <p :class="missingClass(patient.servicePackage)">
               {{ val(patient.servicePackage) }}
@@ -213,7 +215,7 @@ const sales = () => profile.value?.sales || {}
             <p :class="missingClass(patient.registerDate)">
               {{ formatFieldText(patient.registerDate, (v) => formatTime(v, true)) }}
             </p>
-          </div>
+          </div> -->
         </div>
       </section>
 
@@ -302,7 +304,9 @@ const sales = () => profile.value?.sales || {}
   font-size: 13px;
   cursor: pointer;
 }
-
+.cell .el-tag{
+  width: min-content;
+}
 @media (max-width: 1200px) {
   .info-card {
     grid-template-columns: repeat(4, minmax(0, 1fr));
