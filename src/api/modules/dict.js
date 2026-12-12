@@ -50,6 +50,20 @@ export function getDictOptions() {
   return http.get('/dict/options')
 }
 
+/**
+ * 分页查询城市字典（JWT 接口，常用于远程搜索下拉）
+ * 路径：GET /dict/cities
+ * @param {Object} [params] 查询与分页参数
+ * @param {string} [params.keyword] 城市名称模糊关键字
+ * @param {number} [params.page=1] 页码，从 1 开始
+ * @param {number} [params.pageSize=20] 每页条数，默认 20
+ * @returns {Promise<Object>} PageResult<Object>：{ list, total, page, pageSize }；
+ *   list 元素通常含 name / cityName 等城市名称字段
+ */
+export function getDictCities(params = {}) {
+  return http.get('/dict/cities', params)
+}
+
 /* -------------------------------------------------------------------------- */
 /*  医院字典                                                                    */
 /* -------------------------------------------------------------------------- */
@@ -472,6 +486,7 @@ export function createDictDisease(data) {
 export default {
   getDictOverview,
   getDictOptions,
+  getDictCities,
   getDictHospitalPage,
   createDictHospital,
   getDictHospitalById,

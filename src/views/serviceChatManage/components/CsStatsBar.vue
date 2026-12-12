@@ -63,30 +63,12 @@ const formatStatValue = (value) => {
 // 真实三项 + 设计稿四项缺口（缺口主数值显示红色「接口未提供」，禁止伪造）
 const cards = computed(() => {
   const data = stats.value || {}
+  console.log(data)
   const conv = convStats.value || {}
+  console.log(conv)
+
   return [
-    {
-      label: '高意向患者',
-      value: data.highIntent,
-      icon: Star,
-      tone: 'blue',
-      sub: '购买意向为高'
-    },
-    {
-      label: '待沟通患者',
-      value: data.pendingCall,
-      icon: Clock,
-      tone: 'orange',
-      sub: '沟通状态待沟通'
-    },
-    {
-      label: '待回复会话',
-      value: data.pendingReply,
-      icon: ChatLineRound,
-      tone: 'red',
-      sub: '患者末条消息未读'
-    },
-    {
+      {
       // 总会话数：取 conversation 统计端点（/cs/stats 未覆盖）
       label: '总会话数',
       value: conv.total,
@@ -95,6 +77,13 @@ const cards = computed(() => {
       sub: '当前活跃会话'
     },
     {
+      label: '待回复会话',
+      value: conv.pendingReply,
+      icon: ChatLineRound,
+      tone: 'red',
+      sub: '患者末条消息未读'
+    },
+      {
       // 紧急消息：取 conversation 统计的 urgent 会话数
       label: '紧急消息',
       value: conv.urgent,
@@ -102,7 +91,7 @@ const cards = computed(() => {
       tone: 'red',
       sub: '优先处理'
     },
-    {
+     {
       // 答复率：replyRate 0-100（接口注释标明当前为占位口径，以后端正式统计为准）
       label: '答复率',
       value: conv.replyRate,
@@ -111,6 +100,7 @@ const cards = computed(() => {
       sub: '待后端补字段',
       suffix: '%'
     },
+  
     {
       // 平均答复时间：avgResponseSeconds 由秒换算分/秒
       label: '平均答复时间',
@@ -174,10 +164,14 @@ const cards = computed(() => {
 .stat-label {
   font-size: 13px;
   color: #64748b;
+  margin-bottom: 0;
 }
 
 .stat-icon {
-  font-size: 18px;
+  font-size: 14px;
+      width: 20px;
+    height: 20px;
+    margin-left: 10px;
 }
 
 .stat-value {
@@ -241,7 +235,7 @@ const cards = computed(() => {
   cursor: pointer;
 }
 
-@media (max-width: 1280px) {
+@media (max-width: 900px) {
   .stats-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }

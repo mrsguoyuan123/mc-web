@@ -112,7 +112,7 @@ const genderAge = computed(() => {
           <p class="title-sub">
             {{ fieldText(summary.name) }}
             · 用户编号
-            <span class="missing">{{ MISSING_TEXT }}</span>
+            <span >{{ summary.id }}</span>
           </p>
         </div>
         <div class="header-actions">

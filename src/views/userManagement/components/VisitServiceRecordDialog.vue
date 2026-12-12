@@ -53,6 +53,7 @@ const CHECKIN_TYPE_TEXT = {
   CHECK_OUT: '完成打卡'
 }
 
+
 const props = defineProps({
   visible: { type: Boolean, default: false },
   record: { type: Object, default: () => ({}) }
@@ -150,12 +151,12 @@ const checkinTypeText = (type) => enumText(CHECKIN_TYPE_TEXT, type, '现场打�
 
 const checkinNeedText = (item) => {
   const latest = latestCheckin(item)
-  return latest ? `需要现场打卡（${checkinTypeText(latest.type)}）` : '无需现场打卡'
+  return latest ? `打卡记录：${checkinTypeText(latest.type)}` : '打卡记录：无需现场打卡'
 }
 
 const checkinTimeText = (item) => {
   const latest = latestCheckin(item)
-  if (!latest) return '-'
+  if (!latest) return ''
   return formatTime(firstValue(latest.capturedAt, latest.createTime, latest.checkedAt), true)
 }
 
@@ -163,7 +164,13 @@ const callPhotos = (item) => normalizePhotoList({ checkins: checkinsOf(item) })
 const visitPhotos = (item) => normalizePhotoList(item)
 const recordNo = (item) => String(item.id ?? '-')
 const callSummary = (item) =>
-  pickText(item.recoveryDescription, item.recordRemark, item.content, item.remark)
+  pickText(
+    item.recoveryDescription,
+    item.recordRemark,
+    item.followUpDemand,
+    item.content,
+    item.remark
+  )
 const callTime = (item) =>
   formatTime(firstValue(item.createTime, item.callTime, item.recoveryTime, item.updateTime))
 
@@ -188,6 +195,7 @@ const serviceTypeText = (item) => {
 
 const visitCaregiver = (item) =>
   pickText(
+    item.csName,
     item.caregiverName,
     item.operatorName,
     item.caregiverInfo?.name,
@@ -224,6 +232,26 @@ const visitServiceContent = (item) =>
     item.booking?.remark
   )
 
+// 区分类型标签颜色
+const tagTypeByRecord = (typeKey) => {
+  if (typeKey === 'CALL') return 'success'
+  if (typeKey === 'ESCORT') return 'primary'
+  if (typeKey === 'HOME') return 'warning'
+  return 'info'
+}
+const tagLabelByRecord = (item) => {
+  if (item._isCall) return '电话回访'
+  const st = serviceTypeText(item)
+  if (st.includes('陪诊')) return '陪诊服务'
+  return '上门服务'
+}
+const recordTypeKey = (item, isCall) => {
+  if (isCall) return 'CALL'
+  const st = serviceTypeText(item)
+  if (st.includes('陪诊')) return 'ESCORT'
+  return 'HOME'
+}
+
 async function loadPatientDetail(id) {
   try {
     const detail = await getPatientById(id)
@@ -250,7 +278,7 @@ async function loadRecords(page = 1) {
     const callData = toPage(res?.callRecords)
     const visitData = toPage(res?.visitRecords)
     callPage.value = {
-      list: callData.list,
+      list: callData.list.map(i => ({ ...i, _isCall: true })),
       total: callData.total,
       page: callData.page || page,
       pageSize: Number(callData.pageSize) || PAGE_SIZE
@@ -319,28 +347,17 @@ watch(
 </script>
 
 <template>
-  <el-dialog
-    v-model="dialogVisible"
-    class="service-record-dialog visit-record-dialog"
-    :title="`服务记录 · ${patientName}`"
-    width="620px"
-    append-to-body
-    @close="resetDialog"
-  >
+  <el-dialog v-model="dialogVisible" class="service-record-dialog visit-record-dialog"
+    :title="`陪诊 / 上门服务记录 · ${patientName}`" width="620px" append-to-body @close="resetDialog">
     <div class="visit-notice">
       <div class="visit-notice-main">
-        <el-icon class="notice-icon"><WarningFilled /></el-icon>
+        <el-icon class="notice-icon">
+          <WarningFilled />
+        </el-icon>
         <div class="notice-content">
-          <h4>注意事项（陪诊/上门服务快速查看）</h4>
-          <el-input
-            v-model="precautionsDraft"
-            type="textarea"
-            :rows="3"
-            :disabled="!editing"
-            maxlength="500"
-            show-word-limit
-            placeholder="请输入注意事项"
-          />
+          <h4>注意事项（陪诊 / 上门服务前必读）</h4>
+          <el-input v-model="precautionsDraft" type="textarea" :rows="3" :disabled="!editing" maxlength="500"
+            show-word-limit placeholder="请输入注意事项" />
         </div>
       </div>
       <div class="notice-actions">
@@ -357,158 +374,99 @@ watch(
     <el-tabs v-model="activeTab" class="record-tabs">
       <el-tab-pane label="电话回访" name="CALL">
         <div class="visit-scroll" v-loading="loading">
-          <article
-            v-for="item in callPage.list"
-            :key="`call-${String(item.id)}`"
-            class="dialog-record-card"
-          >
+          <article v-for="item in callPage.list" :key="`call-${String(item.id)}`" class="dialog-record-card">
             <div class="dialog-card-head">
-              <div class="dialog-title-wrap">
-                <el-icon class="dialog-title-icon call-icon"><Phone /></el-icon>
-                <div>
-                  <h4>电话回访</h4>
-                  <p>{{ callTime(item) }}</p>
-                </div>
+              <div class="head-left">
+                <el-tag :type="tagTypeByRecord(recordTypeKey(item, true))" size="small" effect="light">
+                  {{ tagLabelByRecord(item) }}
+                </el-tag>
+                <span class="staff-name">{{ visitCaregiver(item) }}</span>
               </div>
-              <el-tag type="success" effect="light" size="small">已记录</el-tag>
+              <el-tag type="success" effect="light" size="small">已完成</el-tag>
             </div>
-
-            <div class="record-info-list">
-              <div><span>记录编号</span><strong>{{ recordNo(item) }}</strong></div>
-              <div>
-                <span>业务摘要 / 回访主内容</span>
-                <strong>{{ callSummary(item) }}</strong>
-              </div>
-              <div><span>打卡类型标识</span><strong>{{ checkinNeedText(item) }}</strong></div>
-              <div><span>最新打卡时间</span><strong>{{ checkinTimeText(item) }}</strong></div>
-              <div><span>位置 / 结果文本</span><strong>电话回访已记录</strong></div>
+            <p class="card-desc">{{ callSummary(item) }}</p>
+            <div class="card-row">
+              <span>{{ checkinNeedText(item) }}</span>
+              <span>位置 / 结果：电话回访已记录</span>
             </div>
-
-            <div class="record-section">
-              <h5><el-icon><Camera /></el-icon>现场照片（{{ callPhotos(item).length }} 张）</h5>
-              <div v-if="callPhotos(item).length" class="photo-grid">
-                <el-image
-                  v-for="(photo, index) in callPhotos(item)"
-                  :key="`${String(item.id)}-${index}`"
-                  :src="photo"
-                  fit="cover"
-                  class="record-photo"
-                  :preview-src-list="callPhotos(item)"
-                  :initial-index="index"
-                  preview-teleported
-                />
-              </div>
-              <p v-else class="sub-empty">暂无现场照片</p>
+            <div class="card-row">
+              <span>现场照片：{{ callPhotos(item).length }} 张留痕</span>
+              <span>{{ callTime(item) }}</span>
             </div>
+            <div class="card-footer">记录编号：{{ recordNo(item) }}</div>
           </article>
-          <el-empty
-            v-if="!callPage.list.length"
-            description="暂无电话回访记录"
-            :image-size="80"
-          />
+
+          <el-empty v-if="!callPage.list.length" description="暂无电话回访记录" :image-size="80" />
         </div>
       </el-tab-pane>
 
       <el-tab-pane label="陪诊 / 上门" name="VISIT">
         <div class="visit-scroll" v-loading="loading">
-          <article
-            v-for="item in visitPage.list"
-            :key="`visit-${String(item.id)}`"
-            class="dialog-record-card"
-          >
+          <article v-for="item in visitPage.list" :key="`visit-${String(item.id)}`" class="dialog-record-card">
             <div class="dialog-card-head">
-              <div class="dialog-title-wrap">
-                <el-icon class="dialog-title-icon visit-icon"><Location /></el-icon>
-                <div>
-                  <h4>{{ serviceTypeText(item) }}</h4>
-                  <p>{{ visitServiceTime(item) }}</p>
-                </div>
+              
+              <div class="head-left">
+                <el-tag :type="tagTypeByRecord(recordTypeKey(item, false))" size="small" effect="light">
+                  {{ tagLabelByRecord(item) }}
+                </el-tag>
+                <span class="staff-name">{{ visitCaregiver(item) }}</span>
               </div>
               <el-tag :type="visitStatusType(item.taskCompleted)" effect="light" size="small">
                 {{ visitStatusText(item.taskCompleted) }}
               </el-tag>
             </div>
-
-            <div class="record-info-grid">
-              <div><span>记录编号</span><strong>{{ recordNo(item) }}</strong></div>
-              <div><span>服务人员</span><strong>{{ visitCaregiver(item) }}</strong></div>
-              <div><span>服务位置</span><strong>{{ visitLocation(item) }}</strong></div>
-              <div><span>订单状态</span><strong>{{ bookingStatusText(item) }}</strong></div>
+            <p class="card-desc">{{ visitServiceContent(item) }}</p>
+            <div class="card-row">
+              <span>{{ checkinNeedText(item) }} {{ checkinTimeText(item) }}</span>
+              <span>位置 / 结果：{{ visitLocation(item) }}</span>
+            </div>
+            <div class="card-row">
+              <span>现场照片：{{ visitPhotos(item).length }} 张留痕</span>
+              <span>{{ visitServiceTime(item) }}</span>
+            </div>
+            <div  v-show="tagLabelByRecord(item)=='陪诊服务'">
+              <div class="card-row" v-if="item.booking">
+              <span>就诊科室：
+                <el-tag type="primary" effect="light" size="small">
+                  {{ item.booking.departmentName || '暂无' }}
+                </el-tag>
+              </span>
+            </div>
+            </div>
+            <div class="flex-between" v-show="tagLabelByRecord(item)=='上门服务'">
+               <div class="card-row" v-if="item.content">
+              <span>辅导内容：
+                <el-tag type="primary" effect="light" size="small">{{ item.content }}</el-tag>
+              </span>
+            </div>
+            <div class="card-row" v-if="item.otherSituation">
+              <span>现场情况：
+                <el-tag type="primary" effect="light" size="small">
+                  {{ OTHER_SITUATION_TEXT[item.otherSituation] ?? item.otherSituation }}
+                </el-tag>
+              </span>
+            </div>
             </div>
 
-            <div class="record-section">
-              <h5>服务内容</h5>
-              <p>{{ visitServiceContent(item) }}</p>
-            </div>
 
-            <div class="record-section">
-              <h5>
-                <el-icon><CircleCheckFilled /></el-icon>
-                最新打卡（{{ checkinTypeText(latestCheckin(item)?.type) }}）
-              </h5>
-              <template v-if="latestCheckin(item)">
-                <p class="checkin-time">{{ checkinTimeText(item) }}</p>
-                <p class="checkin-address">{{ visitLocation(item) }}</p>
-              </template>
-              <p v-else class="sub-empty">暂无打卡记录</p>
-            </div>
-
-            <div class="record-section">
-              <h5><el-icon><Camera /></el-icon>现场照片（{{ visitPhotos(item).length }} 张）</h5>
-              <div v-if="visitPhotos(item).length" class="photo-grid">
-                <el-image
-                  v-for="(photo, index) in visitPhotos(item)"
-                  :key="`${String(item.id)}-${index}`"
-                  :src="photo"
-                  fit="cover"
-                  class="record-photo"
-                  :preview-src-list="visitPhotos(item)"
-                  :initial-index="index"
-                  preview-teleported
-                />
-              </div>
-              <p v-else class="sub-empty">暂无现场照片</p>
-            </div>
-
-            <div class="record-section">
-              <h5>反馈信息</h5>
-              <div class="record-info-grid">
-                <div>
-                  <span>身体恢复情况</span>
-                  <strong>{{ displayText(item.recoveryDescription) }}</strong>
-                </div>
-                <div><span>其他情况</span><strong>{{ otherSituationText(item) }}</strong></div>
-                <div>
-                  <span>特殊情况反馈</span>
-                  <strong>{{ displayText(item.specialFeedback) }}</strong>
-                </div>
-                <div><span>来源</span><strong>{{ sourceText(item) }}</strong></div>
-              </div>
-            </div>
+            <!-- <div class="card-row" v-if="item.specialFeedback">
+              <span>现场情况：
+                <el-tag  type="primary" effect="light" size="small">{{ item.specialFeedback }}</el-tag>
+              </span>
+            </div> -->
+            <div class="card-footer">记录编号：{{ recordNo(item) }}</div>
           </article>
-          <el-empty
-            v-if="!visitPage.list.length"
-            description="暂无驻点陪诊 / 上门服务记录"
-            :image-size="80"
-          />
+          <el-empty v-if="!visitPage.list.length" description="暂无驻点陪诊 / 上门服务记录" :image-size="80" />
         </div>
       </el-tab-pane>
     </el-tabs>
 
     <template #footer>
       <div class="dialog-footer-bar">
-        <el-pagination
-          v-if="currentPage.total > currentPage.pageSize"
-          small
-          background
-          layout="total, prev, pager, next"
-          :total="currentPage.total"
-          :current-page="currentPage.page"
-          :page-size="currentPage.pageSize"
-          :pager-count="5"
-          @current-change="loadRecords"
-        />
-        <el-button  @click="dialogVisible = false">关闭</el-button>
+        <el-pagination v-if="currentPage.total > currentPage.pageSize" small background
+          layout="total, prev, pager, next" :total="currentPage.total" :current-page="currentPage.page"
+          :page-size="currentPage.pageSize" :pager-count="5" @current-change="loadRecords" />
+        <el-button @click="dialogVisible = false">关闭</el-button>
       </div>
     </template>
   </el-dialog>
@@ -602,145 +560,49 @@ watch(
   border: 1px solid #e5e7eb;
   border-radius: 10px;
   background: #fff;
-  padding: 14px;
+  padding: 16px;
 }
 
-.service-record-dialog.visit-record-dialog .dialog-record-card + .dialog-record-card {
+.service-record-dialog.visit-record-dialog .dialog-record-card+.dialog-record-card {
   margin-top: 14px;
 }
 
 .service-record-dialog.visit-record-dialog .dialog-card-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 12px;
+  gap: 10px;
+  margin-bottom: 10px;
 }
 
-.service-record-dialog.visit-record-dialog .dialog-title-wrap {
+.service-record-dialog.visit-record-dialog .head-left {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-width: 0;
+  gap: 8px;
 }
 
-.service-record-dialog.visit-record-dialog .dialog-title-icon {
-  flex: 0 0 auto;
-  width: 34px;
-  height: 34px;
-  border-radius: 8px;
-  background: #eff6ff;
-  color: #2563eb;
-  font-size: 18px;
+.service-record-dialog.visit-record-dialog .staff-name {
+  font-weight: 500;
 }
 
-.service-record-dialog.visit-record-dialog .call-icon {
-  background: #ecfdf5;
-  color: #059669;
-}
-
-.service-record-dialog.visit-record-dialog .visit-icon {
-  background: #f5f3ff;
-  color: #7c3aed;
-}
-
-.service-record-dialog.visit-record-dialog .dialog-title-wrap h4 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 700;
-  color: #111827;
-}
-
-.service-record-dialog.visit-record-dialog .dialog-title-wrap p {
-  margin: 3px 0 0;
-  font-size: 12px;
-  color: #6b7280;
-}
-
-.service-record-dialog.visit-record-dialog .record-info-list,
-.service-record-dialog.visit-record-dialog .record-info-grid {
-  display: grid;
-  gap: 10px;
-}
-
-.service-record-dialog.visit-record-dialog .record-info-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.service-record-dialog.visit-record-dialog .record-info-list > div,
-.service-record-dialog.visit-record-dialog .record-info-grid > div {
-  min-width: 0;
-  border: 1px solid #e5e7eb;
-  border-radius: 8px;
-  background: #f9fafb;
-  padding: 10px;
-}
-
-.service-record-dialog.visit-record-dialog .record-info-list span,
-.service-record-dialog.visit-record-dialog .record-info-grid span {
-  display: block;
-  margin-bottom: 6px;
-  font-size: 12px;
-  color: #6b7280;
-}
-
-.service-record-dialog.visit-record-dialog .record-info-list strong,
-.service-record-dialog.visit-record-dialog .record-info-grid strong {
-  display: block;
-  font-size: 13px;
-  font-weight: 600;
+.service-record-dialog.visit-record-dialog .card-desc {
+  margin: 0 0 10px;
+  color: #333;
   line-height: 1.5;
-  color: #111827;
-  word-break: break-all;
 }
 
-.service-record-dialog.visit-record-dialog .record-section {
-  margin-top: 14px;
-}
-
-.service-record-dialog.visit-record-dialog .record-section h5 {
+.service-record-dialog.visit-record-dialog .card-row {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0 0 8px;
+  justify-content: space-between;
   font-size: 13px;
-  font-weight: 700;
-  color: #111827;
+  color: #555;
+  margin-bottom: 6px;
 }
 
-.service-record-dialog.visit-record-dialog .record-section p {
-  margin: 0;
+.service-record-dialog.visit-record-dialog .card-footer {
+  margin-top: 10px;
   font-size: 13px;
-  line-height: 1.6;
-  color: #374151;
-  word-break: break-all;
-}
-
-.service-record-dialog.visit-record-dialog .checkin-time {
-  font-weight: 600;
-}
-
-.service-record-dialog.visit-record-dialog .checkin-address {
-  margin-top: 4px !important;
-  color: #6b7280 !important;
-}
-
-.service-record-dialog.visit-record-dialog .photo-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
-  gap: 10px;
-}
-
-.service-record-dialog.visit-record-dialog .record-photo {
-  width: 96px;
-  height: 72px;
-  border-radius: 6px;
-  border: 1px solid #e5e7eb;
-  background: #f9fafb;
-}
-
-.service-record-dialog.visit-record-dialog .sub-empty {
-  color: #9ca3af !important;
+  color: #888;
 }
 
 .service-record-dialog.visit-record-dialog .dialog-footer-bar {
@@ -748,19 +610,6 @@ watch(
   align-items: center;
   justify-content: flex-end;
   gap: 12px;
-}
-
-.service-record-dialog.visit-record-dialog .black-close {
-  border-color: #111827;
-  background: #111827;
-  color: #fff;
-}
-
-.service-record-dialog.visit-record-dialog .black-close:hover,
-.service-record-dialog.visit-record-dialog .black-close:focus {
-  border-color: #374151;
-  background: #374151;
-  color: #fff;
 }
 
 @media (max-width: 768px) {
@@ -777,16 +626,10 @@ watch(
     width: 100%;
     padding-top: 0;
   }
-}
 
-@media (max-width: 560px) {
-  .service-record-dialog.visit-record-dialog .record-info-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .service-record-dialog.visit-record-dialog .record-photo {
-    width: 100%;
-    height: 150px;
+  .service-record-dialog.visit-record-dialog .card-row {
+    flex-direction: column;
+    gap: 4px;
   }
 }
 </style>

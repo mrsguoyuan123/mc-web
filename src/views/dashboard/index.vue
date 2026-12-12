@@ -1171,6 +1171,7 @@ onBeforeUnmount(() => {
   gap: 16px;
   min-height: 100%;
   padding: 4px;
+  min-width:1000px;
   color: var(--db-text);
   background: var(--db-bg);
   transition: background 0.25s ease, color 0.25s ease;
@@ -1332,7 +1333,7 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 12px;
   padding: 18px;
-  min-height: 132px;
+  /* min-height: 132px; */
 }
 
 .kpi-label {
@@ -1409,9 +1410,10 @@ onBeforeUnmount(() => {
 /* 主体三栏 */
 .db-grid {
   display: grid;
-  grid-template-columns: minmax(300px, 3fr) minmax(0, 5fr) minmax(280px, 3fr);
+grid-template-columns: 1fr 400px 1fr;
+ /* grid-template-columns: minmax(300px, 1fr) 400px minmax(280px, 1fr); */
   gap: 16px;
-  align-items: start;
+  align-items: stretch;
 }
 
 .col {
@@ -1419,6 +1421,9 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 16px;
   min-width: 0;
+  /* padding:20px 10px;
+  border-radius:10px;
+  border:1px solid red; */
 }
 
 .card-head {
@@ -1431,7 +1436,7 @@ onBeforeUnmount(() => {
 
 .card-head h3 {
   margin: 0;
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 700;
   color: var(--db-text);
 }
@@ -1450,9 +1455,11 @@ onBeforeUnmount(() => {
 
 .trend-card {
   padding: 18px 20px;
-  min-height: 380px;
+  min-height: 344px;
 }
-
+.panel{
+  margin-bottom:0
+}
 .trend-total {
   display: flex;
   align-items: baseline;
@@ -1473,7 +1480,7 @@ onBeforeUnmount(() => {
 
 .trend-chart {
   width: 100%;
-  height: 280px;
+  height: 230px;
 }
 
 .chart-empty {
@@ -1492,7 +1499,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   padding: 18px 20px;
-  min-height: 520px;
+  height: 520px;
 }
 
 .graph-title {
@@ -1635,13 +1642,13 @@ onBeforeUnmount(() => {
 
 .focus-name-row {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   flex-wrap: wrap;
   gap: 10px;
 }
 
 .focus-name {
-  font-size: 22px;
+  font-size: 14px;
   font-weight: 700;
   color: var(--db-text);
 }
@@ -1737,13 +1744,13 @@ onBeforeUnmount(() => {
 }
 
 .care-step {
-  padding: 4px 10px;
+  /* padding: 4px 10px;
   border: 1px solid rgba(6, 182, 212, 0.25);
-  border-radius: 8px;
+  border-radius: 8px; */
   font-size: 12px;
-  color: #0e7490;
+  /* color: #0e7490;
   background: rgba(6, 182, 212, 0.1);
-  white-space: nowrap;
+  white-space: nowrap; */
 }
 
 .care-arrow {
@@ -1876,6 +1883,7 @@ onBeforeUnmount(() => {
 /* DB3 服务项目活跃度 */
 .activity-card {
   padding: 18px 20px;
+  height:316px
 }
 
 .activity-overall {
@@ -1953,8 +1961,24 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 14px;
   padding: 16px 18px;
+  height:140px;
+  overflow:auto;
 }
-
+.live-bar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.live-bar::-webkit-scrollbar-track {
+  background: transparent;
+  border-radius: 3px;
+}
+.live-bar::-webkit-scrollbar-thumb {
+  background: #d8dee8;
+  border-radius: 3px;
+}
+.live-bar::-webkit-scrollbar-thumb:hover {
+  background: #b6bcc8;
+}
 .live-intro {
   display: flex;
   flex-direction: column;
@@ -2156,4 +2180,11 @@ onBeforeUnmount(() => {
   scrollbar-width: thin;
   scrollbar-color: #33507a transparent;
 }
+.focus-card{
+  height:448px
+}
+.anomaly-card{
+  height:212px
+}
+
 </style>

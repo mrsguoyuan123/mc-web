@@ -111,6 +111,7 @@ const handleRecorded = () => {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  min-width: 1000px;
   min-height: 100%;
 }
 
@@ -129,7 +130,8 @@ const handleRecorded = () => {
 
 .workspace {
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr) 300px;
+  /* grid-template-columns: 300px minmax(0, 1fr) 300px; */
+  grid-template-columns: 1fr 400px 1fr;
   gap: 16px;
   align-items: stretch;
   min-height: 640px;

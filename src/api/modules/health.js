@@ -128,6 +128,16 @@ export function getMedicationRecordsByPatientId(patientId, params = {}) {
 }
 
 /**
+ * 查询患者今日用药统计（JWT 接口，用药面板顶部统计卡片）
+ * 路径：GET /patients/{patientId}/medication/today-summary
+ * @param {string} patientId 患者 ID（必填，路径参数，雪花 ID 字符串）
+ * @returns {Promise<Object>} 今日用药统计：待用药 / 已完成 / 已逾期 / 已跳过数量
+ */
+export function getMedicationTodaySummaryByPatientId(patientId) {
+  return http.get(`/patients/${encodeURIComponent(String(patientId))}/medication/today-summary`)
+}
+
+/**
  * 客服代录患者服药状态（JWT 接口）
  * 路径：PUT /patients/{patientId}/medication/records/{logId}
  * @param {string} patientId 患者 ID（必填，路径参数，雪花 ID 字符串）
@@ -189,6 +199,19 @@ export function saveSleepAssessmentAdviceById(patientId, assessmentId, aiSuggest
  */
 export function getSleepDeviceByPatientId(patientId) {
   return http.get(`/patients/${encodeURIComponent(String(patientId))}/sleep/device`)
+}
+
+/**
+ * 重新生成睡眠评估 AI 建议（JWT 接口）
+ * 路径：POST /patients/{patientId}/sleep/assessments/{assessmentId}/advice/regenerate
+ * @param {string} patientId 患者 ID（必填，路径参数，雪花 ID 字符串）
+ * @param {string} assessmentId 评估记录 ID（必填，路径参数，雪花 ID 字符串）
+ * @returns {Promise<Object|string>} ApiResponse 的 data；可能是建议字符串或含 aiSuggestion/advice 的对象
+ */
+export function regenerateSleepAssessmentAdviceById(patientId, assessmentId) {
+return http.post(
+`/patients/${encodeURIComponent(String(patientId))}/sleep/assessments/${encodeURIComponent(String(assessmentId))}/advice/regenerate`
+)
 }
 
 /* -------------------------------------------------------------------------- */
@@ -301,6 +324,15 @@ export function unlockExercisePlanItemById(id, itemId) {
  */
 export function getExerciseLibrary(params = {}) {
   return http.get('/exercise/library', params)
+}
+
+/**
+ * 查询运动动作库术式分类列表（JWT 接口，方案配置下拉框）
+ * 路径：GET /exercise/library/categories
+ * @returns {Promise<Array<string>>} 术式分类名称数组
+ */
+export function getExerciseLibraryCategories() {
+  return http.get('/exercise/library/categories')
 }
 
 /**
@@ -755,10 +787,12 @@ export default {
   deleteMedicationReminderById,
   updateMedicationReminderPushById,
   getMedicationRecordsByPatientId,
+  getMedicationTodaySummaryByPatientId,
   updateMedicationRecordByLogId,
   getSleepAssessmentsByPatientId,
   saveSleepAssessmentAdviceById,
   getSleepDeviceByPatientId,
+  regenerateSleepAssessmentAdviceById,
   getExerciseWeeklyCompletionById,
   getExercisePlanById,
   saveExercisePlanById,
@@ -767,6 +801,7 @@ export default {
   archiveExercisePlanItemsById,
   unlockExercisePlanItemById,
   getExerciseLibrary,
+  getExerciseLibraryCategories,
   getExerciseSelfEvalLibrary,
   getExerciseSelfEvalConfigById,
   saveExerciseSelfEvalConfigById,
@@ -916,6 +951,11 @@ export function getMeScalesPsqi() {
   return http.get('/me/scales/psqi')
 }
 
+// GET /patients/{patientId}/sleep/assessments/{assessmentId}/advice/regenerate
+//  · PSQI 睡眠评估题目（近1个月，18题）
+export function getwebScalesPsqi() {
+  return http.post('/patients/{patientId}/sleep/assessments/{assessmentId}/advice/regenerate')
+}
 // POST /me/scales/psqi/draft · PSQI 断点暂存（upsert 唯一草稿）
 export function createMeScalesPsqiDraft(data) {
   return http.post('/me/scales/psqi/draft', data)

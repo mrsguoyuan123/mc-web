@@ -15,6 +15,8 @@ import {
   MISSING_TEXT,
   formatDate,
   formatTime,
+  formatDuration,
+  formatSecToMinSec,
   isEmptyValue,
   isFieldMissing,
   normalizePhotoList,
@@ -36,7 +38,7 @@ const CALL_STATUS_TEXT = {
   NO_ANSWER: '未接通'
 }
 
-const TASK_STATUS_TEXT = {
+const TASK_COMPLETED_TEXT = {
   COMPLETED: '服务完成',
   INCOMPLETE: '服务未完成'
 }
@@ -109,17 +111,6 @@ const visitStatusType = (status) => {
   return 'info'
 }
 
-const formatDuration = (value) => {
-  if (isFieldMissing(value)) return MISSING_TEXT
-  if (isEmptyValue(value)) return '暂无'
-  const totalSeconds = Number(value)
-  if (!Number.isFinite(totalSeconds)) return String(value)
-  if (totalSeconds < 60) return `${totalSeconds}秒`
-  const minutes = Math.floor(totalSeconds / 60)
-  const seconds = totalSeconds % 60
-  return seconds ? `${minutes}分${seconds}秒` : `${minutes}分钟`
-}
-
 const checkinTimeValue = (checkin) => {
   const raw = firstPresent(
     checkin?.capturedAt,
@@ -167,24 +158,6 @@ const latestCheckin = (item) => {
 
 const checkinTypeText = (type) => enumText(CHECKIN_TYPE_TEXT, type, '现场打卡')
 
-const checkinNeedText = (item) => {
-  const checkin = latestCheckin(item)
-  if (!checkin) return '无需现场打卡'
-  return `需要现场打卡（${checkinTypeText(checkin.type)}）`
-}
-
-const latestCheckinText = (item) => {
-  const checkin = latestCheckin(item)
-  if (!checkin) return '暂无'
-  const timeValue = firstPresent(
-    checkin.capturedAt,
-    checkin.createTime,
-    checkin.checkinTime,
-    checkin.checkedAt
-  )
-  return `${checkinTypeText(checkin.type)} · ${fieldText(timeValue, (value) => formatTime(value, true))}`
-}
-
 const visitPhotos = (item) => {
   const checkin = latestCheckin(item)
   return checkin ? normalizePhotoList(checkin.photos || []) : []
@@ -193,6 +166,10 @@ const visitPhotos = (item) => {
 const visitLocationValue = (item) => {
   const checkin = latestCheckin(item)
   return firstDefined(checkin?.address, item.locationCheck?.address)
+}
+
+const visitAreaValue = (item) => {
+  return firstDefined(item.serviceAreaName, item.areaName, item.locationCheck?.address)
 }
 
 const visitCaregiverValue = (item) =>
@@ -215,7 +192,11 @@ const visitTimeValue = (item) => {
   )
 }
 
-const serviceDurationValue = (item) => {
+const visitContentValue = (item) => firstDefined(item.content, item.remark, item.note)
+
+const hasLeftTrace = (item) => !!item.leftTrace
+
+const calcServiceDurationMin = (item) => {
   const checkins = checkinsOf(item)
   const arrive = checkins
     .filter((checkin) => ['ARRIVE', 'CHECK_IN'].includes(checkin.type))
@@ -225,7 +206,7 @@ const serviceDurationValue = (item) => {
     .sort((a, b) => checkinTimeValue(b) - checkinTimeValue(a))[0]
 
   if (arrive && finish) {
-    return Math.max(0, Math.floor((checkinTimeValue(finish) - checkinTimeValue(arrive)) / 1000))
+    return Math.max(0, Math.floor((checkinTimeValue(finish) - checkinTimeValue(arrive)) / 60000))
   }
 
   const checkedAt = firstPresent(item.locationCheck?.checkedAt)
@@ -234,11 +215,10 @@ const serviceDurationValue = (item) => {
     const start = new Date(String(checkedAt).replace(' ', 'T')).getTime()
     const end = new Date(String(checkOutAt).replace(' ', 'T')).getTime()
     if (Number.isFinite(start) && Number.isFinite(end)) {
-      return Math.max(0, Math.floor((end - start) / 1000))
+      return Math.max(0, Math.floor((end - start) / 60000))
     }
   }
-
-  return firstDefined(item.serviceDurationSec, item.durationSec, item.serviceDuration)
+  return firstDefined(item.serviceDurationMin, item.serviceDuration)
 }
 
 const callNameValue = (item) => firstDefined(item.csName, item.operatorName, item.staffName)
@@ -299,3 +279,328 @@ watch(() => props.patientId, () => loadRecords())
 watch(activeType, () => loadRecords())
 onMounted(loadRecords)
 </script>
+
+<template>
+  <div class="service-record-panel">
+    <div class="record-header">
+      <div class="title-wrap">
+        <span class="title">服务记录</span>
+        <span class="tip">超级管理员可查看全部记录；客服和驻点仅能看到其负责用户的记录。</span>
+      </div>
+      <el-radio-group v-model="activeType" size="small">
+        <el-radio-button v-for="opt in FILTER_OPTIONS" :key="opt.value" :label="opt.value">
+          {{ opt.label }}
+        </el-radio-button>
+      </el-radio-group>
+    </div>
+
+    <!-- <el-skeleton v-loading="loading" :rows="6" animated /> -->
+
+    <!-- 空状态 -->
+    <div v-if="unifiedEmpty" class="empty-wrap">
+      <el-empty description="暂无服务记录" :image-size="90" />
+    </div>
+
+    <!-- 电话回访列表 -->
+    <section v-if="showCallSection && callList.length" class="record-section">
+      <div class="section-title">
+        <el-icon>
+          <Phone />
+        </el-icon>
+        <span>客服电话回访记录</span>
+        <span class="count">（{{ callTotal }} 条）</span>
+      </div>
+      <div class="record-card-list">
+        <div v-for="item in callList" :key="recordId(item)" class="record-card call-card">
+          <div class="card-head">
+            <div class="head-left">
+              <div>
+                <el-icon class="icon-phone">
+                  <Phone />
+                </el-icon>
+                <span class="staff-name">{{ callNameValue(item) }}</span>
+                <el-tag :type="callStatusType(item.callStatus)" size="small">
+                  {{ enumText(CALL_STATUS_TEXT, item.callStatus) }}
+                </el-tag>
+              </div>
+              <div class="font-info">
+                <span>{{ formatTime(item.createTime) }}</span>
+
+                <span v-if="callDurationValue(item)">通话 {{ formatSecToMinSec(item.durationSec) }}</span>
+              </div>
+            </div>
+            <div class="head-right">
+              <span class="time">{{ fieldText(callTimeValue(item), formatDate) }}</span>
+
+              <el-tag v-if="item.reviewed" size="small" type="info" effect="plain">已回访</el-tag>
+            </div>
+          </div>
+          <div class="card-body">
+            <p class="content">{{ fieldText(item.recordRemark) }}</p>
+            <div class="flex-start">
+              <p v-if="nextFollowValue(item)" class="follow">
+                <el-icon>
+                  <Clock />
+                </el-icon>
+                下次跟进：{{ fieldText(nextFollowValue(item)) }}
+              </p>
+              <p>
+                {{ fieldText(item.followUpDemand) }}
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 上门服务列表 -->
+    <section v-if="showVisitSection && visitList.length" class="record-section">
+      <div class="section-title">
+        <el-icon>
+          <Location />
+        </el-icon>
+        <span>驻点上门服务记录</span>
+        <span class="count">（{{ visitTotal }} 条）</span>
+      </div>
+      <div class="record-card-list">
+        <div v-for="item in visitList" :key="recordId(item)" class="record-card visit-card">
+          <div class="card-head">
+            <div class="head-left">
+              <div>
+                <el-icon class="icon-visit">
+                  <Location />
+                </el-icon>
+                <span class="staff-name">{{ fieldText(visitCaregiverValue(item)) }}</span>
+                <el-tag :type="visitStatusType(item.taskCompleted)" size="small">
+                  {{ enumText(TASK_COMPLETED_TEXT, item.taskCompleted) }}
+                </el-tag>
+              </div>
+              <div class="font-info">
+                <span>{{ formatTime(item.createTime) }}</span>
+                <span>{{ item.serviceAreaName }}</span>
+                <span v-show="calcServiceDurationMin(item) !== null && calcServiceDurationMin(item) !== undefined">
+                  服务 {{ formatDuration(calcServiceDurationMin(item)) }}
+                </span>
+
+              </div>
+            </div>
+            <div class="head-right">
+              <span class="time">{{ fieldText(visitTimeValue(item), formatTime) }}</span>
+              <span v-if="visitAreaValue(item)" class="area">· {{ fieldText(visitAreaValue(item)) }}</span>
+
+              <el-tag v-if="item.traceComplete" size="small" type="warning" effect="plain">已留痕</el-tag>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="visit-row">
+              <div class="checkin-block">
+                <div class="checkin-title">打卡记录</div>
+                <div v-for="ck in checkinsOf(item)" :key="ck.id ?? ck.capturedAt" class="checkin-item">
+                  <span>{{ fieldText(ck.capturedAt, formatTime) }}</span>
+                  <span>{{ fieldText(ck.address) }}</span>
+                </div>
+              </div>
+              <div class="photo-block" v-if="visitPhotos(item).length">
+                <div class="photo-title">现场拍照</div>
+                <div class="photo-action" @click="openPhotos(visitPhotos(item))">
+                  {{ visitPhotos(item).length }} 张照片已归档
+                  <el-icon>
+                    <Picture />
+                  </el-icon>
+                </div>
+              </div>
+            </div>
+            <p class="content">{{ fieldText(visitContentValue(item)) }}</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 图片预览 -->
+    <el-image-viewer v-if="viewerVisible" :url-list="viewerUrls" :initial-index="viewerIndex"
+      @close="viewerVisible = false" />
+  </div>
+</template>
+
+<style scoped>
+.service-record-panel {
+  padding: 16px;
+  background: #fff;
+  border-radius: 12px;
+}
+
+.record-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 16px;
+  gap: 12px;
+}
+
+.title-wrap .title {
+  display: block;
+  font-size: 15px;
+  font-weight: 500;
+  color: #333;
+  margin-bottom: 5px;
+}
+
+.title-wrap .tip {
+  font-size: 12px;
+  color: #888;
+  margin-top: 4px;
+}
+
+.record-section {
+  margin-bottom: 20px;
+}
+
+.section-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+  font-weight: 500;
+  color: #333;
+  margin-bottom: 10px;
+}
+
+.section-title .count {
+  color: #999;
+  font-weight: normal;
+}
+
+.record-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.record-card {
+  border: 1px solid #eee;
+  border-radius: 10px;
+  padding: 14px;
+  background: #fcfcfc;
+}
+
+/* .call-card {
+  border-left: 3px solid #409eff;
+} */
+
+/* .visit-card {
+  border-left: 3px solid #9368e9;
+} */
+
+.card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.head-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  flex-direction: column
+}
+
+.head-left>div {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 5px;
+}
+
+.icon-phone {
+  color: #409eff;
+}
+
+.icon-visit {
+  color: #9368e9;
+  margin-right: 5px;
+}
+
+.staff-name {
+  font-weight: 500;
+}
+
+.head-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #666;
+}
+
+.card-body {
+  font-size: 14px;
+}
+
+.content {
+  color: #444;
+  line-height: 1.6;
+  margin: 6px 0;
+}
+
+.follow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #666;
+  font-size: 13px;
+  /* margin-top: 4px; */
+}
+
+.visit-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+
+.checkin-block,
+.photo-block {
+  padding: 8px 10px;
+  background: #f5f3fb;
+  border-radius: 8px;
+  min-width: 180px;
+  flex: 1;
+}
+
+.checkin-title,
+.photo-title {
+  font-size: 12px;
+  color: #7755aa;
+  margin-bottom: 4px;
+}
+
+.checkin-item {
+  font-size: 13px;
+  color: #444;
+  display: flex;
+  gap: 8px;
+}
+
+.photo-action {
+  font-size: 13px;
+  color: #409eff;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.empty-wrap {
+  padding: 30px 0;
+}
+
+.card-body .flex-start {
+  gap: 10px;
+  color: #666;
+  font-size: 13px;
+}
+</style>

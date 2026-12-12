@@ -175,22 +175,28 @@ defineExpose({ refresh: fetchList })
             </el-tag>
           </span>
           <span class="patient-meta">
-            <template v-if="!isMissing(row.phone)">{{ maskPhone(row.phone) }}</template>
+            <template v-if="!isMissing(row.id)">{{ maskPhone(row.id) }}</template>
             <template v-else>
               <em class="missing-text">{{ MISSING_TEXT }}</em>
             </template>
           </span>
-          <span class="patient-meta">
+          <!-- <span class="patient-meta">
+            <template v-if="!isMissing(row.phone)">{{ maskPhone(row.phone) }}</template>
+            <template v-else>
+              <em class="missing-text">{{ MISSING_TEXT }}</em>
+            </template>
+          </span> -->
+          <!-- <span class="patient-meta">
             <template v-if="!isMissing(row.surgeryType)">{{ row.surgeryType }}</template>
             <template v-else>
               <em class="missing-text">{{ MISSING_TEXT }}</em>
             </template>
             <template v-if="!isMissing(row.hospitalName)"> · {{ row.hospitalName }}</template>
-          </span>
-          <span v-if="!isMissing(row.surgeon)" class="patient-meta">主治：{{ row.surgeon }}</span>
-          <span class="patient-foot">
+          </span> -->
+          <!-- <span v-if="!isMissing(row.surgeon)" class="patient-meta">主治：{{ row.surgeon }}</span> -->
+          <!-- <span class="patient-foot">
             <em>最近通话：{{ formatTime(row.latestCallTime) }}</em>
-          </span>
+          </span> -->
         </span>
       </button>
     </div>
@@ -283,6 +289,24 @@ defineExpose({ refresh: fetchList })
   overflow-y: auto;
   padding: 0 12px;
 }
+.patient-list::-webkit-scrollbar {
+  width: 6px;
+}
+.patient-list::-webkit-scrollbar-track {
+  background: transparent;
+  border-radius: 3px;
+}
+
+.patient-list::-webkit-scrollbar-thumb {
+  background: #d8dee8;
+  border-radius: 3px;
+}
+
+.patient-list::-webkit-scrollbar-thumb:hover {
+  background: #b6bcc8;
+}
+
+
 
 .patient-item {
   display: flex;
@@ -336,8 +360,9 @@ defineExpose({ refresh: fetchList })
 }
 
 .patient-row strong {
-  font-size: 14px;
+  font-size: 13px;
   color: #1f2937;
+  font-weight: normal;
 }
 
 .patient-tags {

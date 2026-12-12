@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
   createDoctors,
@@ -281,7 +281,10 @@ const resetForm = () => {
   areaOptions.value = []
   departmentOptions.value = []
   managerOptions.value = []
-  formRef.value?.clearValidate?.()
+  // 清空 select 会触发 change 校验，需等表单更新后再清除残留的红色校验提示
+  nextTick(() => {
+    formRef.value?.clearValidate?.()
+  })
 }
 
 const handleSubmit = async () => {

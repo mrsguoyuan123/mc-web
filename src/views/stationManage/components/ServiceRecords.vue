@@ -72,6 +72,7 @@ const STATUS_META = {
 }
 
 const OTHER_SITUATION_TEXT = {
+  NORMAL: '正常',
   EMPTY_NESTER: '空巢老人',
   MOBILITY_IMPAIRED: '行动不便',
   OTHER: '其他'
@@ -589,8 +590,8 @@ onMounted(() => {
 
 .trace-heading h2 {
   margin: 0;
-  font-size: 20px;
-  font-weight: 700;
+  font-size: 16px;
+  font-weight: normal;
 }
 
 .trace-heading p {
@@ -617,8 +618,8 @@ onMounted(() => {
 }
 
 .summary-value {
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 13px;
+  /* font-weight: 600; */
   color: #1f2937;
 }
 

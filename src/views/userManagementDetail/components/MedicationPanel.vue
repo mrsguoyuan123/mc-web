@@ -18,6 +18,7 @@ import {
   deleteMedicationReminderById,
   getMedicationRecordsByPatientId,
   getMedicationRemindersByPatientId,
+  getMedicationTodaySummaryByPatientId,
   updateMedicationRecordByLogId,
   updateMedicationReminderById,
   updateMedicationReminderPushById
@@ -36,6 +37,8 @@ const stopLoading = ref(false)
 
 const reminders = ref([])
 const records = ref([])
+const todaySummary = ref(null)
+const summaryLoaded = ref(false)
 const dialogVisible = ref(false)
 const stopDialogVisible = ref(false)
 const dialogIsCreate = ref(true)
@@ -59,7 +62,15 @@ const formRules = {
   startDate: [{ required: true, message: '请选择开始日期', trigger: 'change' }],
   endDate: [{ required: true, message: '请选择结束日期', trigger: 'change' }]
 }
-
+const cardStatusClass = (record) => {
+  const st = effectiveStatus(record)
+  return {
+    'card-taken': st === 'TAKEN',
+    'card-pending': st === 'PENDING',
+    'card-skipped': st === 'SKIPPED',
+    'card-overdue': st === 'OVERDUE'
+  }
+}
 const form = reactive(createDefaultForm())
 
 function getToday() {
@@ -222,12 +233,13 @@ function statusMeta(record) {
     className: 'status-unknown'
   }
 }
-
-const activeReminders = computed(() =>
-  reminders.value
-    .filter((item) => Number(item.statusEnabled) !== 0)
-    .sort((a, b) => String(a.startDate).localeCompare(String(b.startDate)))
-)
+// - `statusEnabled !== 0` → 启用状态的用药提醒 再按 `startDate` 升序排序
+// const activeReminders = computed(() =>
+//   reminders.value
+//     .filter((item) => Number(item.statusEnabled) !== 0)
+//     .sort((a, b) => String(a.startDate).localeCompare(String(b.startDate)))
+// )
+const activeReminders = computed(() => reminders.value)
 
 const disabledReminders = computed(() =>
   reminders.value
@@ -235,16 +247,22 @@ const disabledReminders = computed(() =>
     .sort((a, b) => String(b.endDate).localeCompare(String(a.endDate)))
 )
 
-const todayRecords = computed(() =>
-  [...records.value].sort((a, b) => String(a.scheduledTime).localeCompare(String(b.scheduledTime)))
-)
+// const todayRecords = computed(() =>
+//   [...records.value].sort((a, b) => String(a.scheduledTime).localeCompare(String(b.scheduledTime)))
+// )
+const todayRecords = computed(() => records.value)
 
-const todayStats = computed(() => {
+const localTodayStats = computed(() => {
   const stats = { PENDING: 0, TAKEN: 0, SKIPPED: 0, OVERDUE: 0 }
   todayRecords.value.forEach((record) => {
     const key = effectiveStatus(record)
     stats[key] = (stats[key] || 0) + 1
   })
+  return stats
+})
+
+const todayStats = computed(() => {
+  const stats = summaryLoaded.value && todaySummary.value ? todaySummary.value : localTodayStats.value
   return [
     { key: 'PENDING', label: '今日待用药', value: stats.PENDING, icon: Clock, className: 'stat-pending' },
     { key: 'TAKEN', label: '今日已完成', value: stats.TAKEN, icon: Check, className: 'stat-taken' },
@@ -274,6 +292,77 @@ async function fetchRecords() {
   records.value = normalizeRecords(data)
 }
 
+const SUMMARY_STATUS_ALIASES = {
+  PENDING: ['pendingcount', 'pending', 'waitcount', 'waitingcount', 'todocount', 'todo', 'untakencount', 'nottakencount', 'unfinishedcount', 'uncompletedcount', 'notfinishedcount', 'pendingnum', 'waitnum'],
+  TAKEN: ['takencount', 'taken', 'completedcount', 'completecount', 'finishcount', 'finishedcount', 'donecount', 'done', 'completed', 'finished', 'takennum', 'completednum'],
+  OVERDUE: ['overduecount', 'overdue', 'expiredcount', 'latecount', 'timeoutcount', 'overduenum', 'expirednum'],
+  SKIPPED: ['skippedcount', 'skipped', 'skipcount', 'missedcount', 'misscount', 'skippednum', 'missednum']
+}
+
+function toNonNegativeNumber(value) {
+  if (value === undefined || value === null || value === '') return 0
+  const number = Number(String(value).trim())
+  if (!Number.isFinite(number) || number < 0) return 0
+  return Math.trunc(number)
+}
+
+function collectSummaryObjects(data, depth = 0) {
+  if (!data || typeof data !== 'object' || depth > 2) return []
+  if (Array.isArray(data)) {
+    return data.flatMap((item) => collectSummaryObjects(item, depth + 1))
+  }
+  const objects = [data]
+  for (const key of ['summary', 'stats', 'today', 'data', 'result']) {
+    const child = data[key]
+    if (child && typeof child === 'object') {
+      objects.push(...collectSummaryObjects(child, depth + 1))
+    }
+  }
+  return objects
+}
+
+function findSummaryField(source, aliases) {
+  const keys = Object.keys(source)
+  for (const alias of aliases) {
+    const hit = keys.find((key) => key.toLowerCase().replace(/[-_\s]/g, '') === alias)
+    if (hit !== undefined) return source[hit]
+  }
+  return undefined
+}
+
+function normalizeSummary(data) {
+  const result = { PENDING: 0, TAKEN: 0, OVERDUE: 0, SKIPPED: 0 }
+  const objects = collectSummaryObjects(data)
+  let matchedAny = false
+  for (const source of objects) {
+    for (const [status, aliases] of Object.entries(SUMMARY_STATUS_ALIASES)) {
+      const raw = findSummaryField(source, aliases)
+      if (raw === undefined || raw === null || raw === '') continue
+      result[status] = toNonNegativeNumber(raw)
+      matchedAny = true
+    }
+  }
+  return matchedAny ? result : null
+}
+
+async function fetchTodaySummary() {
+  if (!props.patientId) return
+  try {
+    const data = await getMedicationTodaySummaryByPatientId(String(props.patientId))
+    console.debug("[MedicationPanel] today-summary raw response:", data)
+    const summary = normalizeSummary(data)
+    todaySummary.value = summary
+    summaryLoaded.value = summary !== null
+  } catch {
+    todaySummary.value = null
+    summaryLoaded.value = false
+  }
+}
+
+async function refreshRecords() {
+  await Promise.allSettled([fetchRecords(), fetchTodaySummary()])
+}
+
 async function loadAll() {
   if (!props.patientId) {
     ElMessage.warning('缺少患者 ID，无法加载用药提醒')
@@ -281,7 +370,7 @@ async function loadAll() {
   }
   loading.value = true
   try {
-    const results = await Promise.allSettled([fetchReminders(), fetchRecords()])
+    const results = await Promise.allSettled([fetchReminders(), fetchRecords(), fetchTodaySummary()])
     if (results[0].status === 'rejected') showError(results[0].reason, '用药提醒列表加载失败')
     if (results[1].status === 'rejected') showError(results[1].reason, '今日用药记录加载失败')
   } finally {
@@ -399,7 +488,7 @@ async function submitForm() {
     }
     dialogVisible.value = false
     await fetchReminders()
-    await fetchRecords()
+    await refreshRecords()
   } catch (error) {
     showError(error, dialogIsCreate.value ? '新增用药提醒失败' : '编辑用药提醒失败')
   } finally {
@@ -476,7 +565,7 @@ async function updateRecordStatus(record, status) {
   try {
     await updateMedicationRecordByLogId(String(props.patientId), record.logId, { status, note: record.note || '' })
     ElMessage.success(status === 'TAKEN' ? '已标记为完成' : '已标记为跳过')
-    await fetchRecords()
+    await refreshRecords()
   } catch (error) {
     showError(error, '服药状态更新失败')
   } finally {
@@ -536,65 +625,50 @@ onMounted(loadAll)
         </div>
       </template>
 
-      <el-table :data="todayRecords" class="record-table" empty-text="今日暂无用药计划">
-        <el-table-column prop="drugName" label="药品名称" min-width="170" show-overflow-tooltip>
-          <template #default="{ row }">
-            <div class="drug-cell">
-              <el-icon class="drug-icon">
-                <Bell />
-              </el-icon>
+
+      <div class="medicine-record-list">
+        <div v-for="(item, idx) in todayRecords" :key="idx" class="record-card" :class="cardStatusClass(item)">
+          <div class="card-head">
+            <div class="drug-cell">            
               <div>
-                <strong>{{ row.drugName }}</strong>
-                <span v-if="row.dosage || row.unit">单次 {{ dosageText(row) }}</span>
+                <strong>{{ item.drugName }}</strong>
+                <span class="font-info" v-if="item.dosage || item.unit">单次 {{ dosageText(item) }}</span>
+            
               </div>
-            </div>
-          </template>
-        </el-table-column>
-        <el-table-column label="状态" width="110">
-          <template #default="{ row }">
-            <el-tag :type="statusMeta(row).type" effect="light" :class="statusMeta(row).className">
-              {{ statusMeta(row).label }}
+              <el-tag size="small" effect="light" :type="statusMeta(item).type">
+              {{ statusMeta(item).label }}
             </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="计划时间" width="120">
-          <template #default="{ row }">
-            <span class="time-text">{{ displayText(row.scheduledTime) }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="实际记录时间" min-width="170">
-          <template #default="{ row }">
-            <span :class="{ muted: !row.actualTime }">{{ displayText(row.actualTime) }}</span>
-          </template>
-        </el-table-column>
-        <!-- <el-table-column label="操作" width="190" fixed="right">
-          <template #default="{ row }">
-            <div class="table-actions">
-              <el-button
-                v-if="row.status !== 'TAKEN'"
-                type="success"
-                link
-                :loading="recordLoadingKey === row.localKey"
-                @click="updateRecordStatus(row, 'TAKEN')"
-              >
-                标记完成
-              </el-button>
-              <el-button
-                v-if="row.status !== 'SKIPPED'"
-                type="warning"
-                link
-                :loading="recordLoadingKey === row.localKey"
-                @click="updateRecordStatus(row, 'SKIPPED')"
-              >
-                标记跳过
-              </el-button>
-              <span v-if="row.status === 'TAKEN' || row.status === 'SKIPPED'" class="done-text">
-                已处理
-              </span>
             </div>
-          </template>
-        </el-table-column> -->
-      </el-table>
+            
+            <!-- 右侧铃铛图标，和截图对齐 -->
+            <el-icon class="card-bell-icon">
+              <Bell />
+            </el-icon>
+          </div>
+
+          <div class="card-row">
+            <span class="label">计划：</span>
+            <span>{{ displayText(item.scheduledTime) }}</span>
+          </div>
+
+          <div class="card-row" >
+            <span class="label">实际：</span>
+            <span>
+              {{ displayText(item.actualTime  ) }}
+              <span v-if="item.operatorName"> · {{ item.operatorName   }}</span>
+            </span>
+          </div>
+
+          <div class="card-row skip-note" v-if="effectiveStatus(item) === 'SKIPPED' && item.note">
+            {{ item.note }}
+          </div>
+        </div>
+
+
+        <div v-if="todayRecords.length === 0" class="empty-tip">
+          今日暂无用药计划
+        </div>
+      </div>
     </el-card>
 
     <el-card class="section-card" shadow="never">
@@ -602,70 +676,45 @@ onMounted(loadAll)
         <div class="card-header">
           <div class="flex-start">
             <h3>当前用药提醒</h3>
-            <el-tag  class="ml-10" type="primary" effect="light">启用 {{ activeReminders.length }} 条</el-tag>
-
-            <!-- <p>维护药品、频次、剂量、用药时间和推送开关</p> -->
+            <!-- <el-tag class="ml-10" type="primary" effect="light">启用 {{ activeReminders.length }} 条</el-tag> -->
           </div>
-          <el-button type="primary" :icon="Plus" @click="openCreateDialog">新增用药提醒</el-button>
-
+          <el-button type="primary" :icon="Plus" @click="openCreateDialog">新增提醒</el-button>
         </div>
       </template>
 
       <el-empty v-if="!activeReminders.length" description="暂无启用中的用药提醒" :image-size="88" />
-      <div v-else class="reminder-grid">
-        <article v-for="row in activeReminders" :key="row.localId" class="reminder-card">
-          <div class="reminder-top">
-            <div class="reminder-title">
-              <h4>{{ row.drugName }}</h4>
-              <el-tag type="success" effect="light">启用中</el-tag>
+      <div v-else class="reminder-list">
+        <div v-for="row in activeReminders" :key="row.localId" class="reminder-item-card">
+          <div class="reminder-item-left">
+            <div class="drug-title-line">
+              <strong class="drug-name">{{ row.drugName }}</strong>
+              <span class="spec-text">{{ displayText(row.spec) }}</span>
+              <el-tag size="small" effect="light" type="primary">{{ displayText(row.frequency) }}</el-tag>
+              <el-tag size="small" effect="light" type="warning" v-if="row.pushEnabled == 0">推送已关闭</el-tag>
+
             </div>
-            <el-switch :model-value="!!row.pushEnabled" :loading="actionLoadingId === row.localId" active-text="推送"
+            <div class="drug-info-line mb-10" v-show="row.scheduledTimes && row.scheduledTimes.length">
+              <span>单次 {{ dosageText(row) }}</span>
+              <span class="flex-start">
+                <el-icon>
+                  <Clock />
+                </el-icon>
+                <span>{{ row.scheduledTimes.join('、') }}</span>
+              </span>
+              <span v-show="dateRangeText(row)">{{ dateRangeText(row) }}</span>
+            </div>
+
+            <div v-if="row.instructions" class="tip-text">{{ displayText(row.instructions) }}</div>
+
+          </div>
+          <div class="reminder-item-right">
+            <el-button link :icon="Edit" @click="openEditDialog(row)" />
+            <el-switch size="small" :model-value="!!row.pushEnabled" :loading="actionLoadingId === row.localId"
               inline-prompt @change="togglePush(row)" />
+            <el-button link type="danger" :icon="Delete" :loading="actionLoadingId === row.localId"
+              @click="confirmDelete(row)" />
           </div>
-
-          <div class="reminder-meta">
-            <div>
-              <span>药品规格</span>
-              <strong>{{ displayText(row.spec) }}</strong>
-            </div>
-            <div>
-              <span>用药频次</span>
-              <strong>{{ displayText(row.frequency) }}</strong>
-            </div>
-            <div>
-              <span>单次用量</span>
-              <strong>{{ dosageText(row) }}</strong>
-            </div>
-            <div>
-              <span>起止日期</span>
-              <strong>{{ dateRangeText(row) }}</strong>
-            </div>
-          </div>
-
-          <div class="time-row">
-            <span class="field-label">用药时间段</span>
-            <div class="time-tags">
-              <el-tag v-for="time in row.scheduledTimes" :key="`${row.localId}-${time}`" type="primary" effect="plain">
-                {{ time }}
-              </el-tag>
-              <span v-if="!row.scheduledTimes.length" class="muted">-</span>
-            </div>
-          </div>
-
-          <div class="instruction-row">
-            <span class="field-label">用药说明</span>
-            <p>{{ displayText(row.instructions) }}</p>
-          </div>
-
-          <div class="reminder-actions">
-            <el-button :icon="Edit" plain @click="openEditDialog(row)">编辑</el-button>
-            <el-button type="warning" plain :icon="CircleClose" @click="openStopDialog(row)">停用</el-button>
-            <el-button type="danger" plain :icon="Delete" :loading="actionLoadingId === row.localId"
-              @click="confirmDelete(row)">
-              删除
-            </el-button>
-          </div>
-        </article>
+        </div>
       </div>
     </el-card>
 
@@ -684,18 +733,20 @@ onMounted(loadAll)
       <div v-else class="disabled-list">
         <div v-for="row in disabledReminders" :key="row.localId" class="disabled-item">
           <div class="disabled-main">
-           
             <strong>{{ row.drugName }}</strong>
-            <!-- <span>{{ displayText(row.spec) }}</span> -->
-             <el-tag type="primary" size="small" effect="plain">{{ displayText(row.spec) }}</el-tag>
-          
-             <el-tag type="success" size="small" effect="plain">{{ displayText(row.frequency) }}</el-tag>
-
-            <span>{{ dateRangeText(row) }}</span>
-           
+            <el-tag v-if="row.spec" type="primary" size="small" effect="plain">
+              {{ displayText(row.spec) }}
+            </el-tag>
+            <el-tag v-if="row.frequency" type="success" size="small" effect="plain">
+              {{ displayText(row.frequency) }}
+            </el-tag>
+            <span v-if="dateRangeText(row)">
+              {{ dateRangeText(row) }}
+            </span>
           </div>
+
           <div class="disabled-side">
-             <el-tag type="warning" size="small" effect="plain">已停用</el-tag>
+            <el-tag type="warning" size="small" effect="plain">已停用</el-tag>
             <!-- <el-button type="danger" link :icon="Delete" :loading="actionLoadingId === row.localId"
               @click="confirmDelete(row)">
               删除
@@ -954,11 +1005,13 @@ onMounted(loadAll)
 
 .drug-cell {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
   min-width: 0;
 }
-
+.drug-cell .el-tag{
+  background-color: #fff;
+}
 .drug-icon {
   flex: 0 0 34px;
   width: 34px;
@@ -977,7 +1030,7 @@ onMounted(loadAll)
   color: #1f2937;
 }
 
-.drug-cell span {
+.drug-cell .font-info {
   display: block;
   margin-top: 3px;
   font-size: 12px;
@@ -1235,6 +1288,70 @@ onMounted(loadAll)
   color: #92400e;
 }
 
+.reminder-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.reminder-item-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  background: #fff;
+  border: 1px solid var(--med-border);
+  border-radius: 12px;
+}
+
+.reminder-item-left {
+  min-width: 0;
+  flex: 1;
+}
+
+.drug-title-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.drug-name {
+  font-size: 16px;
+  font-weight: 600;
+  color: #111827;
+}
+
+.spec-text {
+  color: var(--med-muted);
+  font-size: 13px;
+}
+
+.drug-info-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  font-size: 13px;
+  color: #475569;
+}
+
+.tip-text {
+  color: var(--med-muted);
+}
+
+.reminder-item-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.drug-info-line .flex-start {
+  gap: 5px
+}
+
 :global(.medication-panel .el-card__body) {
   padding: 18px;
 }
@@ -1318,5 +1435,83 @@ onMounted(loadAll)
     flex: 1;
     width: auto;
   }
+}
+
+.medicine-record-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.record-card {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid;
+}
+
+.card-taken {
+  background-color: #f0fdf4;
+  border-color: #bbf7d0;
+}
+
+.card-pending {
+  background-color: #f0f7ff;
+  border-color: #bfdbfe;
+}
+
+.card-skipped {
+  background-color: #fffbeb;
+  border-color: #fde68a;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.drug-name {
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.card-row {
+  font-size: 14px;
+  color: #444;
+  line-height: 1.5;
+}
+
+.label {
+  color: #666;
+}
+
+.skip-note {
+  color: #d97706;
+  margin-top: 4px;
+}
+
+.empty-tip {
+  padding: 20px;
+  text-align: center;
+  color: #999;
+}
+
+.card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.card-bell-icon {
+  color: #3b82f6;
+  flex-shrink: 0;
+}
+
+.card-overdue {
+  background-color: #fef2f2;
+  border-color: #fecaca;
 }
 </style>

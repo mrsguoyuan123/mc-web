@@ -1,12 +1,13 @@
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
   createPatient,
   updatePatientById,
-  getDictOptions
+  getDictOptions,
+  getDictCities
 } from '../../../api/index.js'
-import { HEALTH_STATUS_SELECT_OPTIONS, normalizeHealthStatus } from '../../../utils/index.js'
+import { HEALTH_STATUS_SELECT_OPTIONS, normalizeHealthStatus, toPage } from '../../../utils/index.js'
 
 const props = defineProps({
   visible: { type: Boolean, default: false },
@@ -17,6 +18,11 @@ const emit = defineEmits(['close', 'saved'])
 const formRef = ref(null)
 const submitting = ref(false)
 const dict = ref({ hospitals: [], areas: [], departments: [], doctors: [] })
+const cityOptions = ref([])
+const cityLoading = ref(false)
+const cityRequestSeq = ref(0)
+let citySearchTimer = null
+let unmounted = false
 
 const createDefaultForm = () => ({
   name: '',
@@ -34,7 +40,7 @@ const createDefaultForm = () => ({
   recheckTime: '',
   precautions: '',
   healthStatus: 'GOOD',
-  enableHealthManage: true
+  // enableHealthManage: true
 })
 
 const form = reactive(createDefaultForm())
@@ -54,7 +60,7 @@ const rules = {
     { required: true, message: '请输入电话号码', trigger: 'blur' },
     { pattern: /^1\d{10}$/, message: '请输入 11 位手机号', trigger: 'blur' }
   ],
-  region: [{ required: true, message: '请输入区域', trigger: 'blur' }],
+  region: [{ required: true, message: '请选择区域', trigger: 'change' }],
   hospitalId: [{ required: true, message: '请选择医院', trigger: 'change' }],
   departmentId: [{ required: true, message: '请选择科室', trigger: 'change' }],
   attendingDoctorId: [{ required: true, message: '请选择主治医生', trigger: 'change' }]
@@ -92,6 +98,51 @@ const loadDict = async () => {
   }
 }
 
+const getCityName = (item) => {
+  if (typeof item === 'string') return item
+  return item?.name || item?.cityName || item?.city || item?.label || item?.value || ''
+}
+
+const mergeSelectedCity = () => {
+  const cityName = String(form.region || '').trim()
+  if (cityName && !cityOptions.value.includes(cityName)) {
+    cityOptions.value.unshift(cityName)
+  }
+}
+
+const loadCityOptions = async (keyword = '') => {
+  if (unmounted) return
+  const seq = ++cityRequestSeq.value
+  cityLoading.value = true
+  try {
+    const page = toPage(
+      await getDictCities({
+        keyword: keyword?.trim() || undefined,
+        page: 1,
+        pageSize: 20
+      })
+    )
+    if (seq !== cityRequestSeq.value) return
+    cityOptions.value = [...new Set(page.list.map(getCityName).filter(Boolean))]
+    mergeSelectedCity()
+  } catch {
+    if (!unmounted && seq === cityRequestSeq.value) {
+      cityOptions.value = form.region ? [form.region] : []
+    }
+  } finally {
+    if (!unmounted && seq === cityRequestSeq.value) cityLoading.value = false
+  }
+}
+
+const searchCities = (keyword) => {
+  clearTimeout(citySearchTimer)
+  citySearchTimer = setTimeout(() => loadCityOptions(keyword), 300)
+}
+
+const onCityVisibleChange = (visible) => {
+  if (visible) loadCityOptions('')
+}
+
 const resetForm = () => {
   Object.assign(form, createDefaultForm())
   formRef.value?.clearValidate?.()
@@ -103,6 +154,7 @@ watch(
     if (!visible) return
     await loadDict()
     resetForm()
+    await loadCityOptions('')
     if (props.record) {
       const r = props.record
       const area = (dict.value.areas || []).find((item) => String(item.id) === String(r.areaId))
@@ -123,15 +175,27 @@ watch(
         recheckTime: r.recheckTime ? String(r.recheckTime).slice(0, 10) : '',
         precautions: r.precautions || '',
         healthStatus: normalizeHealthStatus(healthStatus || 'GOOD'),
-        enableHealthManage: true
+        // enableHealthManage: true
       })
+      mergeSelectedCity()
     }
   }
 )
 
 const onRegionChange = () => {
+  mergeSelectedCity()
   const area = (dict.value.areas || []).find((item) => item.name === form.region)
   form.areaId = area ? String(area.id) : ''
+  form.hospitalId = ''
+  form.departmentId = ''
+  form.attendingDoctorId = ''
+}
+
+const onRegionClear = () => {
+  form.areaId = ''
+  form.hospitalId = ''
+  form.departmentId = ''
+  form.attendingDoctorId = ''
 }
 
 const onHospitalChange = () => {
@@ -148,6 +212,11 @@ const setRecheckTimeNone = () => {
 }
 
 const handleClose = () => emit('close')
+
+onBeforeUnmount(() => {
+  unmounted = true
+  clearTimeout(citySearchTimer)
+})
 
 const handleSubmit = async () => {
   await formRef.value.validate()
@@ -234,7 +303,24 @@ const handleSubmit = async () => {
         </el-col>
         <el-col :span="12">
           <el-form-item label="区域" prop="region">
-            <el-input v-model="form.region" placeholder="请输入区域" clearable @blur="onRegionChange" />
+            <el-select
+              v-model="form.region"
+              class="full-width"
+              filterable
+              remote
+              clearable
+              :loading="cityLoading"
+              :remote-method="searchCities"
+              placeholder="请选择区域"
+              @change="onRegionChange"
+              @clear="onRegionClear"
+              @visible-change="onCityVisibleChange"
+            >
+              <el-option v-for="city in cityOptions" :key="city" :label="city" :value="city" />
+              <template #empty>
+                <span>{{ cityLoading ? '加载中...' : '暂无匹配城市' }}</span>
+              </template>
+            </el-select>
           </el-form-item>
         </el-col>
          <el-col :span="12">
@@ -339,12 +425,12 @@ const handleSubmit = async () => {
             />
           </el-form-item>
         </el-col>
-        <el-col :span="24">
+        <!-- <el-col :span="24">
           <el-form-item label="健康管理">
             <el-checkbox v-model="form.enableHealthManage">启用健康管理</el-checkbox>
             <span class="field-hint">（Patient 暂无对应后端字段，当前不持久化）</span>
           </el-form-item>
-        </el-col>
+        </el-col> -->
       </el-row>
     </el-form>
     <template #footer>

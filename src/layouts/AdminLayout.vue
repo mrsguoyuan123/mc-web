@@ -21,6 +21,11 @@ const adminRoute = router.options.routes.find((item) => item.path === '/')
 // 智能客服知识库
 // 账户系统管理
 const menuOrder = [
+'/hospitalManage/dashboard',
+'/hospitalManage/departmentDashboard',
+ '/station/workbench',
+   // service客服角色菜单
+  '/serviceChatManage',
   '/dashboard',
   '/hospital',
   '/department',
@@ -38,12 +43,11 @@ const menuOrder = [
   '/aiKnowledge',
   '/accountManage',
   // 角色首页（不参与侧边排序，仅路由跳转）
-  '/hospitalManage/dashboard',
-  '/hospitalManage/departmentDashboard',
-  '/station/workbench',
+  
+  
+ 
   '/station/doctorAdd',
-  // service客服角色菜单
-  '/serviceChatManage',
+
   '/servicePushManage',
   // 隐藏/兜底路由
   '/userManagementDetail',
@@ -350,7 +354,7 @@ const handleSwitchRole = async (roleItem) => {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 0 12px 12px;
+  /* padding: 0 12px 12px; */
 }
 
 .menu-scroll::-webkit-scrollbar {
@@ -382,7 +386,7 @@ const handleSwitchRole = async (roleItem) => {
 .menu-scroll :deep(.el-sub-menu__title) {
   height: 46px;
   line-height: 46px;
-  border-radius: 8px;
+  /* border-radius: 8px; */
   margin-bottom: 4px;
 }
 
@@ -436,10 +440,10 @@ const handleSwitchRole = async (roleItem) => {
 }
 
 .logout-bar {
-  height: 64px;
+  /* height: 64px; */
   display: flex;
   align-items: center;
-  padding: 0 18px;
+  /* padding: 0 18px; */
   border-top: 1px solid #eef2f7;
   flex-shrink: 0;
 }

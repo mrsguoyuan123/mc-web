@@ -63,25 +63,8 @@ const patient = computed(() => props.record || {})
 const patientId = computed(() => (patient.value.id ? String(patient.value.id) : ''))
 
 const stationDisplayName = computed(() => {
-  const directName =
-    patient.value.stationName ||
-    patient.value.matchedStationName ||
-    patient.value.caregiverName ||
-    patient.value.matchedCaregiverName
-  if (directName) return directName
-
-  const stationId =
-    patient.value.matchedStationId ??
-    patient.value.stationId ??
-    patient.value.matchedCaregiverId ??
-    patient.value.caregiverId
-  if (stationId !== undefined && stationId !== null && stationId !== '') {
-    const matchedStation = members.value.find(
-      (member) => member.role === 'CAREGIVER' && String(member.id) === String(stationId)
-    )
-    if (matchedStation?.name) return matchedStation.name
-  }
-  return ''
+  const area = patient.value.matchedStationArea
+  return area === undefined || area === null || area === '' ? '暂无' : String(area)
 })
 
 const messageRole = (item) => {

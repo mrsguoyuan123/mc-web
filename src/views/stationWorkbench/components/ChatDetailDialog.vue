@@ -1,7 +1,14 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { getCaregiverMessagesById, getPatientById } from '../../../api/index.js'
-import { MISSING_TEXT, formatTime, isMissing, safeParseJson } from '@/utils/index.js'
+import {
+  MISSING_TEXT,
+  MESSAGE_TYPE_TEXT,
+  formatTime,
+  isMissing,
+  resolveFileUrl,
+  safeParseJson
+} from '@/utils/index.js'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -109,6 +116,45 @@ const sideOf = (msg) => roleMetaOf(msg?.senderType).side
 const senderAvatarText = (msg) => {
   if (!isMissing(msg?.senderName)) return String(msg.senderName).slice(0, 1)
   return roleLabel(msg).slice(0, 1)
+}
+
+const HEALTH_TYPE_TEXT = {
+  DIET: '饮食分析报告',
+  EXERCISE: '运动分析报告',
+  WEIGHT: '体重报告',
+  BP_BG: '血压血糖报告',
+  SLEEP: '睡眠报告'
+}
+
+const messageTypeText = (msg) => {
+  const type = msg?.type
+  if (!type || type === 'TEXT') return ''
+  return MESSAGE_TYPE_TEXT[type] || String(type)
+}
+
+// 健康卡片标题：优先 extraJson.healthType，其次消息体 healthType，最后兜底「健康卡片」
+const healthCardTitle = (msg) => {
+  const extra = safeParseJson(msg?.extraJson, null) || {}
+  const healthType = extra?.healthType || msg?.healthType
+  return HEALTH_TYPE_TEXT[healthType] || MESSAGE_TYPE_TEXT.HEALTH_CARD
+}
+
+// 图片地址：IMAGE / HEALTH_CARD 均可能带图，兼容 extraJson 内嵌图片
+const messageImageUrl = (msg) => {
+  const candidates = [msg?.imageUrl]
+  const extra = safeParseJson(msg?.extraJson, null)
+  if (extra && typeof extra === 'object') {
+    candidates.push(
+      extra.imageUrl,
+      extra.image,
+      extra.photoUrl,
+      extra.coverUrl,
+      extra.picUrl,
+      extra.url
+    )
+  }
+  const found = candidates.find((item) => !isMissing(item))
+  return found ? resolveFileUrl(String(found)) : ''
 }
 
 // 简单 markdown 粗体（**xx**）渲染；先转义 HTML，不解析图片链接
@@ -257,15 +303,50 @@ watch(
             </span>
             <span class="msg-time">{{ formatTime(msg.createTime, true) }}</span>
           </div>
-          <div class="msg-bubble" :class="`bubble-${roleTheme(msg)}`">
-            <el-tag
-              v-if="msg.type && msg.type !== 'TEXT'"
+          <!-- 健康报告卡片：蓝色头（标题+加密同步）+ 白色正文（图片/文字/回执） -->
+          <div v-if="msg.type === 'HEALTH_CARD'" class="health-card">
+            <div class="health-card-head">
+              <span class="health-card-title">{{ healthCardTitle(msg) }}</span>
+              <span class="health-card-sync">加密同步</span>
+            </div>
+            <div class="health-card-body">
+              <el-image
+                v-if="messageImageUrl(msg)"
+                :src="messageImageUrl(msg)"
+                :preview-src-list="[messageImageUrl(msg)]"
+                preview-teleported
+                fit="cover"
+                class="health-card-image"
+              />
+              <p
+                v-if="!isMissing(msg.content)"
+                class="health-card-text"
+                v-html="renderContent(msg.content)"
+              ></p>
+              <div class="health-card-receipt">健康管理团队已接收</div>
+            </div>
+          </div>
+
+          <!-- 普通消息气泡：文本 / 图片 / 通话记录等 -->
+          <div v-else class="msg-bubble" :class="`bubble-${roleTheme(msg)}`">
+           
+            <!-- <el-tag
+            v-show=" msg.type !='IMAGE'"
+              v-if="messageTypeText(msg)"
               size="small"
               effect="plain"
               class="type-tag"
             >
-              {{ msg.type }}
-            </el-tag>
+              {{ messageTypeText(msg) }}
+            </el-tag> -->
+            <el-image
+              v-if="messageImageUrl(msg)"
+              :src="messageImageUrl(msg)"
+              :preview-src-list="[messageImageUrl(msg)]"
+              preview-teleported
+              fit="cover"
+              class="bubble-image"
+            />
             <p
               v-if="!isMissing(msg.content)"
               class="bubble-text"
@@ -388,6 +469,22 @@ watch(
   gap: 16px;
 }
 
+.message-stream::-webkit-scrollbar {
+  width: 6px;
+}
+.message-stream::-webkit-scrollbar-track {
+  background: transparent;
+  border-radius: 3px;
+}
+
+.message-stream::-webkit-scrollbar-thumb {
+  background: #d8dee8;
+  border-radius: 3px;
+}
+
+.message-stream::-webkit-scrollbar-thumb:hover {
+  background: #b6bcc8;
+}
 .msg-row {
   display: flex;
   flex-direction: column;
@@ -502,6 +599,75 @@ watch(
 
 .type-tag {
   margin-bottom: 6px;
+}
+
+.bubble-image {
+  width: 220px;
+  max-width: 100%;
+  margin-bottom: 8px;
+  border-radius: 8px;
+  overflow: hidden;
+  cursor: zoom-in;
+}
+
+/* 健康报告卡片 */
+.health-card {
+  width: 320px;
+  max-width: 100%;
+  background: #fff;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
+}
+
+.health-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px;
+  background: #2563eb;
+}
+
+.health-card-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.health-card-sync {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.health-card-body {
+  padding: 14px 16px 16px;
+}
+
+.health-card-image {
+  width: 100%;
+  margin-bottom: 12px;
+  border-radius: 10px;
+  overflow: hidden;
+  cursor: zoom-in;
+}
+
+.health-card-text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.7;
+  color: #1f2937;
+  white-space: pre-line;
+}
+
+.health-card-receipt {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #eef0f4;
+  font-size: 13px;
+  font-weight: 600;
+  color: #2563eb;
 }
 
 .bubble-text {

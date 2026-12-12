@@ -139,12 +139,30 @@ defineExpose({ refresh: () => props.patientId && fetchAll(String(props.patientId
           </dd>
         </div>
         <div class="info-row">
-          <dt>手术地区</dt>
+          <dt>保险单号</dt>
           <dd>
             {{ fieldText(pickArchive('surgeryRegion')) }}
           </dd>
         </div>
-        <div class="info-row">
+         <div class="info-row">
+          <dt>疾病信息</dt>
+          <dd>
+            {{ fieldText(pickArchive('diseaseIntro')) }}
+          </dd>
+        </div>
+         <div class="info-row">
+          <dt>绑定日期</dt>
+          <dd>
+            {{ fieldText(pickArchive('surgeryRegion')) }}
+          </dd>
+        </div>
+         <div class="info-row">
+          <dt>最近沟通时间</dt>
+          <dd>
+            {{ fieldText(pickArchive('surgeryRegion')) }}
+          </dd>
+        </div>
+        <!-- <div class="info-row">
           <dt>就诊医院</dt>
           <dd>
             {{ fieldText(pickArchive('hospitalName')) }}
@@ -173,10 +191,10 @@ defineExpose({ refresh: () => props.patientId && fetchAll(String(props.patientId
           <dd>
             {{ fieldText(detail.servicePackage) }}
           </dd>
-        </div>
+        </div> -->
       </dl>
 
-      <div v-if="!isFieldMissing(detail.communicateStatus) || !isFieldMissing(detail.purchaseIntent)" class="tag-row">
+      <!-- <div v-if="!isFieldMissing(detail.communicateStatus) || !isFieldMissing(detail.purchaseIntent)" class="tag-row">
         <el-tag
           v-if="!isFieldMissing(detail.communicateStatus) && !isEmptyValue(detail.communicateStatus)"
           size="small"
@@ -192,15 +210,15 @@ defineExpose({ refresh: () => props.patientId && fetchAll(String(props.patientId
         >
           意向{{ PURCHASE_INTENT_TEXT[detail.purchaseIntent] || detail.purchaseIntent }}
         </el-tag>
-      </div>
+      </div> -->
 
-      <div v-if="tagList(detail.tagsJson).length" class="tag-row">
+      <!-- <div v-if="tagList(detail.tagsJson).length" class="tag-row">
         <el-tag v-for="tag in tagList(detail.tagsJson)" :key="tag" size="small" effect="plain">
           {{ tag }}
         </el-tag>
-      </div>
+      </div> -->
 
-      <div v-if="!isMissing(pickArchive('diseaseIntro'))" class="disease-box">
+      <!-- <div v-if="!isMissing(pickArchive('diseaseIntro'))" class="disease-box">
         <label>病情简介</label>
         <p :class="{ collapsed: !introExpanded }">{{ pickArchive('diseaseIntro') }}</p>
         <button
@@ -211,9 +229,9 @@ defineExpose({ refresh: () => props.patientId && fetchAll(String(props.patientId
         >
           {{ introExpanded ? '收起' : '展开' }}
         </button>
-      </div>
+      </div> -->
 
-      <button
+      <!-- <button
         type="button"
         class="call-btn"
         :class="phoneStatus?.called ? 'called' : 'uncalled'"
@@ -224,7 +242,7 @@ defineExpose({ refresh: () => props.patientId && fetchAll(String(props.patientId
         <em v-if="phoneStatus?.latestCallTime" class="call-time">
           最近通话 {{ formatTime(phoneStatus.latestCallTime) }}
         </em>
-      </button>
+      </button> -->
 
       <button type="button" class="profile-btn" @click="emit('open-profile', detail)">
         <el-icon><Document /></el-icon>

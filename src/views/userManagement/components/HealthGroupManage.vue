@@ -74,8 +74,8 @@
               >
                 {{ fieldText(baseServiceCsName) }}
               </div>
-              <div class="info-sub" :class="{ missing: isFieldMissing(csLevelOrArea) }">
-                等级/院区：{{ fieldText(csLevelOrArea) }}
+              <div class="info-sub">
+                等级/院区：{{ csLevelOrArea }}
               </div>
             </el-card>
           </div>
@@ -861,7 +861,9 @@ const baseServiceCsName = computed(() => {
 })
 
 // 客服等级或院区：由患者行数据 levelOrArea 带入，字段未返回时走统一占位
-const csLevelOrArea = computed(() => props.record?.levelOrArea)
+const csLevelOrArea = computed(() =>
+  hasValue(props.record?.matchedStationArea) ? String(props.record.matchedStationArea) : '暂无'
+)
 
 // 未读消息数：行数据带入，无则 0
 const unreadCountText = computed(() => {

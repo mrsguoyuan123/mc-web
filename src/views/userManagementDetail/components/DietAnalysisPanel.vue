@@ -514,7 +514,7 @@ onBeforeUnmount(() => {
 
       <div v-for="(item, idx) in photoList" :key="idx" class="photo-card">
         <img :src="item.url" alt="" class="photo-img" />
-        <span class="meal-tag">{{ item.mealType }}</span>
+        <!-- <span class="meal-tag">{{ item.mealType }}</span> -->
         <div class="desc">{{ item.dishes }}</div>
         <div class="cal-text">{{ item.calorie ?? '-' }} kcal</div>
         <div class="font-info">{{ item.time ? formatTime(item.time) : '-' }}</div>

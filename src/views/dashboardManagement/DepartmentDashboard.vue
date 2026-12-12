@@ -7,7 +7,7 @@ import {
   ChatDotRound,
   CircleCheck,
   WarningFilled,
-  TrendCharts,
+  DataBoard,
   Clock
 } from '@element-plus/icons-vue'
 import {
@@ -108,10 +108,11 @@ const buildLineOption = ({ labels, values, name, color, legendBottom = true }) =
       name,
       type: 'line',
       symbol: 'circle',
+      smooth: true,
       symbolSize: 8,
       data: values,
       itemStyle: { color },
-      lineStyle: { color, width: 2.5 }
+      lineStyle: { color, width: 2.5 },
     }
   ]
 })
@@ -165,7 +166,7 @@ const kpiCards = computed(() => {
       unit: '',
       icon: User,
       tone: 'blue',
-      delta: pickField(deltas, ['usersDelta', 'usersRate', 'usersGrowth', 'userGrowthRate']),
+      delta: pickField(deltas, ['usersMoM', 'usersDelta', 'usersRate', 'usersGrowth', 'userGrowthRate']),
       deltaText: '较上月增长',
       goodWhen: 'up'
     },
@@ -176,6 +177,7 @@ const kpiCards = computed(() => {
       icon: ChatDotRound,
       tone: 'purple',
       delta: pickField(deltas, [
+        'consultsMoM',
         'consultsDelta',
         'consultsRate',
         'consultsGrowth',
@@ -191,6 +193,7 @@ const kpiCards = computed(() => {
       icon: CircleCheck,
       tone: 'orange',
       delta: pickField(deltas, [
+        'followupMoM',
         'followupCompletionRateDelta',
         'followupRate',
         'followupDelta'
@@ -204,11 +207,11 @@ const kpiCards = computed(() => {
       unit: '',
       icon: WarningFilled,
       tone: 'red',
-      // 医生团队人数取 summary.doctorCount（非 deltas），缺失时副信息显示「-」
       doctorCount: data.doctorCount
     }
   ]
 })
+
 
 // 数值型环比按正负给箭头与配色；字符串原值展示；风险卡展示医生团队人数
 const deltaInfo = (card) => {
@@ -336,6 +339,7 @@ watch(
         {
           name: '用户数量',
           type: 'line',
+          smooth: true,
           symbol: 'circle',
           symbolSize: 7,
           data: userSeries.value.map((item) => (isMissing(item.y) ? null : Number(item.y))),
@@ -400,8 +404,10 @@ watch(
         {
           name: '咨询次数',
           type: 'bar',
+
           barWidth: 28,
-          data: list.map((item) => (isMissing(item.count) ? null : Number(item.count))),
+          data: list.map((item) => (isMissing(item.consultations) ? null : Number(item.consultations))),
+
           itemStyle: { color: '#f59e0b', borderRadius: [6, 6, 0, 0] }
         }
       ]
@@ -493,7 +499,7 @@ const efficiencyCards = computed(() => {
     },
     {
       title: '服务质量',
-      icon: TrendCharts,
+      icon: DataBoard,
       tone: 'green',
       parts: [
         { label: '响应时间', value: data.avgResponseMinutes, suffix: '分钟' },
@@ -547,20 +553,10 @@ onBeforeUnmount(() => {
         <el-button :icon="FullScreen" @click="toggleFullscreen">
           {{ isFullscreen ? '退出全屏' : '全屏查看' }}
         </el-button>
-        <el-select
-          v-model="selectedDepartmentId"
-          class="department-select"
-          placeholder="科室筛选"
-          clearable
-          filterable
-          :loading="filtersLoading"
-        >
-          <el-option
-            v-for="item in filters.departments"
-            :key="String(item.id)"
-            :label="item.name"
-            :value="String(item.id)"
-          />
+        <el-select v-model="selectedDepartmentId" class="department-select" placeholder="科室筛选" clearable filterable
+          :loading="filtersLoading">
+          <el-option v-for="item in filters.departments" :key="String(item.id)" :label="item.name"
+            :value="String(item.id)" />
         </el-select>
       </div>
     </header>
@@ -597,7 +593,9 @@ onBeforeUnmount(() => {
       <div v-loading="trendsLoading" class="panel chart-card">
         <template v-if="!trendsError">
           <div class="chart-head">
-            <el-icon class="head-icon tone-blue"><User /></el-icon>
+            <el-icon class="head-icon tone-blue">
+              <User />
+            </el-icon>
             <div>
               <h3>用户增长趋势</h3>
               <p>本科室用户数量变化</p>
@@ -612,7 +610,9 @@ onBeforeUnmount(() => {
       <div v-loading="trendsLoading" class="panel chart-card">
         <template v-if="!trendsError">
           <div class="chart-head">
-            <el-icon class="head-icon tone-purple"><ChatDotRound /></el-icon>
+            <el-icon class="head-icon tone-purple">
+              <ChatDotRound />
+            </el-icon>
             <div>
               <h3>咨询量趋势</h3>
               <p>本科室咨询次数变化</p>
@@ -630,7 +630,9 @@ onBeforeUnmount(() => {
       <div v-loading="dailyLoading" class="panel chart-card">
         <template v-if="!dailyError">
           <div class="chart-head">
-            <el-icon class="head-icon tone-orange"><CircleCheck /></el-icon>
+            <el-icon class="head-icon tone-orange">
+              <CircleCheck />
+            </el-icon>
             <div>
               <h3>近7日咨询量</h3>
               <p>每日咨询次数统计</p>
@@ -647,7 +649,9 @@ onBeforeUnmount(() => {
       <div v-loading="hourlyLoading" class="panel chart-card">
         <template v-if="!hourlyError">
           <div class="chart-head">
-            <el-icon class="head-icon tone-cyan"><Clock /></el-icon>
+            <el-icon class="head-icon tone-cyan">
+              <Clock />
+            </el-icon>
             <div>
               <h3>咨询时段分布</h3>
               <p>不同时段咨询量分布</p>
@@ -666,17 +670,16 @@ onBeforeUnmount(() => {
     <section v-loading="trendsLoading" class="panel chart-card combined-card">
       <template v-if="!trendsError">
         <div class="chart-head">
-          <el-icon class="head-icon tone-blue"><TrendCharts /></el-icon>
+          <el-icon class="head-icon tone-blue">
+            <DataBoard />
+          </el-icon>
           <div>
             <h3>用户与咨询量综合趋势</h3>
             <p>用户数与咨询次数对比分析</p>
           </div>
         </div>
-        <div
-          v-if="userSeries.length || consultSeries.length"
-          ref="combinedTrendChartRef"
-          class="chart-body combined-body"
-        ></div>
+        <div v-if="userSeries.length || consultSeries.length" ref="combinedTrendChartRef"
+          class="chart-body combined-body"></div>
         <el-empty v-else description="暂无综合趋势数据" :image-size="80" class="chart-empty" />
       </template>
       <div v-else class="block-error" @click="fetchTrends">趋势加载失败，点击重试</div>
@@ -685,12 +688,7 @@ onBeforeUnmount(() => {
     <!-- 底部效能三栏 -->
     <section v-loading="efficiencyLoading" class="eff-grid">
       <template v-if="!efficiencyError">
-        <div
-          v-for="card in efficiencyCards"
-          :key="card.title"
-          class="panel eff-card"
-          :class="`eff-${card.tone}`"
-        >
+        <div v-for="card in efficiencyCards" :key="card.title" class="panel eff-card" :class="`eff-${card.tone}`">
           <div class="eff-head">
             <el-icon class="eff-icon" :class="`tone-${card.tone}`">
               <component :is="card.icon" />
@@ -875,7 +873,7 @@ onBeforeUnmount(() => {
 
 .chart-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   margin-bottom: 12px;
 }
@@ -899,11 +897,11 @@ onBeforeUnmount(() => {
 
 .chart-body {
   width: 100%;
-  height: 300px;
+  height: 200px;
 }
 
 .combined-body {
-  height: 320px;
+  height: 220px;
 }
 
 .combined-card {
@@ -926,7 +924,7 @@ onBeforeUnmount(() => {
   border-left: 3px solid transparent;
 }
 
-.eff-blue {
+/* .eff-blue {
   border-left-color: #2563eb;
 }
 
@@ -936,7 +934,7 @@ onBeforeUnmount(() => {
 
 .eff-green {
   border-left-color: #16a34a;
-}
+} */
 
 .eff-head {
   display: flex;

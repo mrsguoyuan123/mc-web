@@ -5,7 +5,6 @@ import {
   CircleClose,
   DataAnalysis,
   Delete,
-  Document,
   Edit,
   Files,
   MagicStick,
@@ -44,7 +43,7 @@ const props = defineProps({
 })
 
 /* -------------------------------------------------------------------------- */
-/*  常量与枚举                                                                  */
+/*  常量与枚举                                                                 */
 /* -------------------------------------------------------------------------- */
 const PAGE_SIZE = 20
 const TREND_PAGE_SIZE = 100
@@ -65,7 +64,7 @@ const SOURCE_TEXT = {
 }
 
 /* -------------------------------------------------------------------------- */
-/*  响应式状态                                                                  */
+/*  响应式状态                                                                 */
 /* -------------------------------------------------------------------------- */
 const categoryLoading = ref(false)
 const sectionLoading = ref(false)
@@ -137,8 +136,11 @@ const previewName = ref('')
 const chartMap = new Map()
 let resizeHandlerBound = false
 
+// OCR 轮询定时器句柄
+let pollTimer = null
+
 /* -------------------------------------------------------------------------- */
-/*  计算属性                                                                    */
+/*  计算属性                                                                   */
 /* -------------------------------------------------------------------------- */
 const activeCategory = computed(
   () => categories.value.find((item) => item.id === activeCategoryId.value) || null
@@ -183,7 +185,7 @@ const trendGroups = computed(() => {
 })
 
 /* -------------------------------------------------------------------------- */
-/*  通用工具                                                                    */
+/*  通用工具                                                                   */
 /* -------------------------------------------------------------------------- */
 function createDefaultIndicatorForm() {
   return {
@@ -286,7 +288,7 @@ function showError(error, fallback) {
 
 
 /* -------------------------------------------------------------------------- */
-/*  数据归一化（雪花 ID 一律字符串化）                                           */
+/*  数据归一化（雪花 ID 一律字符串化）                                         */
 /* -------------------------------------------------------------------------- */
 function normalizeCategory(item, index) {
   return {
@@ -352,7 +354,7 @@ function normalizeAiSummary(data) {
 }
 
 /* -------------------------------------------------------------------------- */
-/*  数据加载                                                                    */
+/*  数据加载                                                                   */
 /* -------------------------------------------------------------------------- */
 async function fetchCategories() {
   const data = await getExamCategoriesByPatientId(String(props.patientId))
@@ -485,9 +487,9 @@ async function refreshAll() {
 }
 
 /* -------------------------------------------------------------------------- */
-/*  检查分类                                                                    */
+/*  检查分类                                                                   */
 /* -------------------------------------------------------------------------- */
-function openCreateCategory() {
+function openCreateCategory(item) {
   categoryDialogIsCreate.value = true
   categoryForm.id = ''
   categoryForm.name = ''
@@ -495,14 +497,15 @@ function openCreateCategory() {
   nextTick(() => categoryFormRef.value?.clearValidate?.())
 }
 
-function openEditCategory() {
-  if (!activeCategory.value) return
+function openEditCategory(item) {
+  if (!item) return
   categoryDialogIsCreate.value = false
-  categoryForm.id = activeCategory.value.id
-  categoryForm.name = activeCategory.value.name
+  categoryForm.id = item.id
+  categoryForm.name = item.name
   categoryDialogVisible.value = true
   nextTick(() => categoryFormRef.value?.clearValidate?.())
 }
+
 
 async function submitCategory() {
   const valid = await categoryFormRef.value?.validate?.().catch(() => false)
@@ -525,10 +528,10 @@ async function submitCategory() {
     categorySaving.value = false
   }
 }
-
-async function removeCategory() {
-  const target = activeCategory.value
+async function removeCategory(item) {
+  const target = item
   if (!target) return
+
   const tip = target.isDefault
     ? `默认分类“${target.name}”不可删除，将执行停用，确认继续？`
     : `确认删除分类“${target.name}”吗？删除后该分类下数据将不再展示。`
@@ -545,15 +548,16 @@ async function removeCategory() {
   try {
     await deleteExamCategoryById(String(props.patientId), String(target.id))
     ElMessage.success(target.isDefault ? '分类已停用' : '分类已删除')
-    const nextId = categories.value.find((item) => item.id !== target.id)?.id || ''
+    const nextId = categories.value.find(c => c.id !== target.id)?.id || ''
     await loadCategories(nextId)
   } catch (error) {
     showError(error, '分类操作失败')
   }
 }
 
+
 /* -------------------------------------------------------------------------- */
-/*  检查报告：上传 / 查看 / 重新识别 / 删除                                      */
+/*  检查报告：上传 / 查看 / 重新识别 / 删除                                     */
 /* -------------------------------------------------------------------------- */
 function triggerUpload() {
   if (!activeCategoryId.value) {
@@ -585,7 +589,7 @@ async function submitUpload(file) {
   uploading.value = true
   try {
     const url = await uploadFile(file, 'medical')
-    await createExamReportByPatientId(String(props.patientId), {
+    const reportRes = await createExamReportByPatientId(String(props.patientId), {
       categoryId: String(activeCategoryId.value),
       fileName: file.name,
       fileType: getExt(file.name).toUpperCase(),
@@ -593,6 +597,14 @@ async function submitUpload(file) {
       url
     })
     ElMessage.success('报告已上传，系统将自动识别')
+
+    // 拿到新报告 id，开始轮询
+    const newReportId = asId(reportRes?.id)
+    if (newReportId) {
+      ocrLoadingId.value = newReportId
+      pollOcrStatus(newReportId)
+    }
+
     reportsPage.value = 1
     await Promise.allSettled([fetchReports(), fetchAllIndicators()])
     await nextTick()
@@ -602,6 +614,36 @@ async function submitUpload(file) {
   } finally {
     uploading.value = false
   }
+}
+
+async function pollOcrStatus(reportId) {
+  const maxTimes = 20
+  let count = 0
+  const loop = async () => {
+    count++
+    try {
+      await fetchReports()
+      const target = reports.value.find(r => r.id === reportId)
+      const shouldStop = !target ||
+        !['PENDING', 'PROCESSING'].includes(target.ocrStatus) ||
+        count >= maxTimes
+
+      if (shouldStop) {
+        ocrLoadingId.value = ''
+        pollTimer = null
+        await Promise.allSettled([fetchIndicators(), fetchAllIndicators()])
+        await nextTick()
+        renderTrendCharts()
+        return
+      }
+      pollTimer = setTimeout(loop, 1500)
+    } catch (err) {
+      console.error('轮询OCR状态异常：', err)
+      ocrLoadingId.value = ''
+      pollTimer = null
+    }
+  }
+  loop()
 }
 
 function viewReport(item) {
@@ -639,11 +681,10 @@ async function rerunOcr(item) {
   ocrLoadingId.value = item.id
   try {
     await runExamReportOcrById(String(props.patientId), String(item.id))
-    ElMessage.success('已发起重新识别，请稍后刷新查看结果')
-    await fetchReports()
+    ElMessage.success('已发起重新识别，正在自动检测识别状态')
+    pollOcrStatus(item.id)
   } catch (error) {
     showError(error, '重新识别失败')
-  } finally {
     ocrLoadingId.value = ''
   }
 }
@@ -680,7 +721,7 @@ function onReportsPageChange(page) {
 }
 
 /* -------------------------------------------------------------------------- */
-/*  检查指标：新增 / 编辑 / 停用                                                */
+/*  检查指标：新增 / 编辑 / 停用                                               */
 /* -------------------------------------------------------------------------- */
 function onIndicatorsPageChange(page) {
   indicatorsPage.value = page
@@ -756,7 +797,6 @@ async function confirmStopIndicator() {
   if (!stopTarget.value) return
   stopLoading.value = true
   try {
-    // 停用走删除/停用接口：仅标记停用，历史数据保留，趋势图仍展示历史曲线
     await deleteExamIndicatorById(String(props.patientId), String(stopTarget.value.id))
     ElMessage.success('指标已停用，历史数据已保留')
     stopDialogVisible.value = false
@@ -772,7 +812,7 @@ async function confirmStopIndicator() {
 }
 
 /* -------------------------------------------------------------------------- */
-/*  AI 识别总结                                                                 */
+/*  AI 识别总结                                                               */
 /* -------------------------------------------------------------------------- */
 function startAiEdit() {
   aiDraft.value = aiDisplayText.value
@@ -828,7 +868,7 @@ async function regenerateAiSummary() {
 }
 
 /* -------------------------------------------------------------------------- */
-/*  变化趋势图（ECharts，按指标名称分组）                                       */
+/*  变化趋势图（ECharts，按指标名称分组）                                     */
 /* -------------------------------------------------------------------------- */
 function disposeTrendCharts() {
   chartMap.forEach((chart) => chart.dispose())
@@ -889,12 +929,12 @@ function renderTrendCharts() {
           areaStyle: { color: 'rgba(37, 99, 235, 0.08)' },
           markLine: markLineData.length
             ? {
-                silent: true,
-                symbol: 'none',
-                label: { color: '#16a34a', formatter: '{c}', position: 'insideEndTop' },
-                lineStyle: { type: 'dashed', color: '#22c55e', width: 1.5 },
-                data: markLineData
-              }
+              silent: true,
+              symbol: 'none',
+              label: { color: '#16a34a', formatter: '{c}', position: 'insideEndTop' },
+              lineStyle: { type: 'dashed', color: '#22c55e', width: 1.5 },
+              data: markLineData
+            }
             : undefined
         }
       ]
@@ -907,7 +947,7 @@ function handleWindowResize() {
 }
 
 /* -------------------------------------------------------------------------- */
-/*  生命周期与侦听                                                              */
+/*  生命周期与侦听                                                             */
 /* -------------------------------------------------------------------------- */
 watch(
   () => props.patientId,
@@ -916,7 +956,6 @@ watch(
   }
 )
 
-
 onMounted(() => {
   loadCategories()
   window.addEventListener('resize', handleWindowResize)
@@ -924,10 +963,15 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  if (pollTimer) {
+    clearTimeout(pollTimer)
+    pollTimer = null
+  }
   if (resizeHandlerBound) window.removeEventListener('resize', handleWindowResize)
   disposeTrendCharts()
 })
 </script>
+
 
 <template>
   <div v-loading="categoryLoading || sectionLoading" class="check-report-panel">
@@ -936,50 +980,45 @@ onBeforeUnmount(() => {
       <aside class="category-sidebar">
         <div class="sidebar-head">
           <h3>
-            <el-icon><Files /></el-icon>
+            <el-icon>
+              <Files />
+            </el-icon>
             检查分类
           </h3>
           <el-button type="primary" circle :icon="Plus" title="新增分类" @click="openCreateCategory" />
         </div>
 
-        <el-empty
-          v-if="!categories.length"
-          description="暂无检查分类"
-          :image-size="70"
-          class="sidebar-empty"
-        />
+        <el-empty v-if="!categories.length" description="暂无检查分类" :image-size="70" class="sidebar-empty" />
 
         <ul v-else class="category-list">
-          <li v-for="item in categories" :key="item.id">
-            <button
-              type="button"
-              class="category-item"
+          <li v-for="item in categories" :key="item.id" class="category-li">
+            <button type="button" class="category-item"
               :class="{ active: item.id === activeCategoryId, disabled: Number(item.enabled) === 0 }"
-              @click="selectCategory(item)"
-            >
+              @click="selectCategory(item)">
               <span class="category-name">{{ item.name }}</span>
-              <el-tag v-if="item.isDefault" size="small" type="info" effect="plain">默认</el-tag>
-              <el-tag v-else-if="Number(item.enabled) === 0" size="small" type="warning" effect="plain">停用</el-tag>
+
+              <!-- 操作按钮：hover 才显示 -->
+              <div class="category-action">
+                <el-button text size="small" :icon="Edit" @click="openEditCategory(item)"></el-button>
+                <el-button text size="small" :icon="Delete" @click="removeCategory(item)"></el-button>
+              </div>
+
+              <!-- 标签：常态显示，hover 隐藏 -->
+              <span class="category-tag">
+                <el-tag v-if="item.isDefault" size="small" type="info" effect="plain">默认</el-tag>
+                <el-tag v-else-if="Number(item.enabled) === 0" size="small" type="warning" effect="plain">停用</el-tag>
+              </span>
             </button>
           </li>
         </ul>
 
-        <div v-if="activeCategory" class="sidebar-footer">
-          <el-button text :icon="Edit" @click="openEditCategory">编辑分类</el-button>
-          <el-button text type="danger" :icon="Delete" @click="removeCategory">
-            {{ activeCategory.isDefault ? '停用分类' : '删除分类' }}
-          </el-button>
-        </div>
+
+
       </aside>
 
       <!-- 右侧主内容区 -->
       <main class="check-main">
-        <el-empty
-          v-if="!hasActiveCategory"
-          description="请选择或新增检查分类"
-          :image-size="110"
-          class="main-empty"
-        />
+        <el-empty v-if="!hasActiveCategory" description="请选择或新增检查分类" :image-size="110" class="main-empty" />
 
         <template v-else>
           <!-- ① 检查报告区域 -->
@@ -988,28 +1027,20 @@ onBeforeUnmount(() => {
               <div class="card-header">
                 <div>
                   <h3>
-                    <el-icon class="title-icon"><Document /></el-icon>
+                    <el-icon class="title-icon">
+                      <Document />
+                    </el-icon>
                     检查报告
                   </h3>
                   <p>支持 PDF、JPG、PNG，单文件最大 20MB</p>
                 </div>
                 <div class="header-actions">
                   <el-button :icon="Refresh" :loading="sectionLoading" @click="refreshAll">刷新</el-button>
-                  <el-button
-                    type="primary"
-                    :icon="UploadFilled"
-                    :loading="uploading"
-                    @click="triggerUpload"
-                  >
+                  <el-button type="primary" :icon="UploadFilled" :loading="uploading" @click="triggerUpload">
                     上传报告
                   </el-button>
-                  <input
-                    ref="fileInput"
-                    type="file"
-                    class="hidden-input"
-                    accept=".pdf,.jpg,.jpeg,.png"
-                    @change="onFileChange"
-                  >
+                  <input ref="fileInput" type="file" class="hidden-input" accept=".pdf,.jpg,.jpeg,.png"
+                    @change="onFileChange">
                 </div>
               </div>
             </template>
@@ -1018,7 +1049,9 @@ onBeforeUnmount(() => {
             <div v-else class="report-grid">
               <article v-for="item in reports" :key="item.id" class="report-card">
                 <div class="report-icon" :class="isPdf(item.fileName) ? 'is-pdf' : 'is-image'">
-                  <el-icon><component :is="isPdf(item.fileName) ? Document : Picture" /></el-icon>
+                  <el-icon>
+                    <component :is="isPdf(item.fileName) ? Document : Picture" />
+                  </el-icon>
                 </div>
                 <div class="report-info">
                   <strong class="report-name" :title="item.fileName">{{ item.fileName }}</strong>
@@ -1033,36 +1066,18 @@ onBeforeUnmount(() => {
                   </p>
                 </div>
                 <div class="report-actions">
-                  <el-button text :icon="View" title="查看原件" @click="viewReport(item)" />
-                  <el-button
-                    text
-                    :icon="Refresh"
-                    title="重新识别"
-                    :loading="ocrLoadingId === item.id"
-                    @click="rerunOcr(item)"
-                  />
-                  <el-button
-                    text
-                    type="danger"
-                    :icon="Delete"
-                    title="删除"
-                    :loading="reportDeletingId === item.id"
-                    @click="openDeleteReport(item)"
-                  />
+                  <el-button size="small" :icon="View" @click="viewReport(item)"></el-button>
+                  <el-button size="small" :icon="Refresh" :loading="ocrLoadingId === item.id"
+                    @click="rerunOcr(item)">重新识别</el-button>
+                  <el-button size="small" type="danger" :icon="Delete" :loading="reportDeletingId === item.id"
+                    @click="openDeleteReport(item)"></el-button>
                 </div>
               </article>
             </div>
 
             <div v-if="reportsTotal > PAGE_SIZE" class="pager-row">
-              <el-pagination
-                background
-                small
-                layout="prev, pager, next"
-                :current-page="reportsPage"
-                :page-size="PAGE_SIZE"
-                :total="reportsTotal"
-                @current-change="onReportsPageChange"
-              />
+              <el-pagination background small layout="prev, pager, next" :current-page="reportsPage"
+                :page-size="PAGE_SIZE" :total="reportsTotal" @current-change="onReportsPageChange" />
             </div>
           </el-card>
 
@@ -1072,7 +1087,9 @@ onBeforeUnmount(() => {
               <div class="card-header">
                 <div class="indicator-title">
                   <h3>
-                    <el-icon class="title-icon"><DataAnalysis /></el-icon>
+                    <el-icon class="title-icon">
+                      <DataAnalysis />
+                    </el-icon>
                     检查指标
                   </h3>
                   <el-tag type="danger" effect="dark" round>
@@ -1080,13 +1097,8 @@ onBeforeUnmount(() => {
                   </el-tag>
                 </div>
                 <div class="header-actions">
-                  <el-input
-                    v-model="keyword"
-                    :prefix-icon="Search"
-                    placeholder="搜索指标名称"
-                    clearable
-                    class="search-input"
-                  />
+                  <el-input v-model="keyword" :prefix-icon="Search" placeholder="搜索指标名称" clearable
+                    class="search-input" />
                   <el-button type="primary" :icon="Plus" @click="openCreateIndicator">新增指标</el-button>
                 </div>
               </div>
@@ -1140,15 +1152,8 @@ onBeforeUnmount(() => {
             </el-table>
 
             <div v-if="indicatorsTotal > PAGE_SIZE" class="pager-row">
-              <el-pagination
-                background
-                small
-                layout="prev, pager, next"
-                :current-page="indicatorsPage"
-                :page-size="PAGE_SIZE"
-                :total="indicatorsTotal"
-                @current-change="onIndicatorsPageChange"
-              />
+              <el-pagination background small layout="prev, pager, next" :current-page="indicatorsPage"
+                :page-size="PAGE_SIZE" :total="indicatorsTotal" @current-change="onIndicatorsPageChange" />
             </div>
           </el-card>
 
@@ -1158,7 +1163,9 @@ onBeforeUnmount(() => {
               <div class="card-header">
                 <div>
                   <h3>
-                    <el-icon class="title-icon"><TrendCharts /></el-icon>
+                    <el-icon class="title-icon">
+                      <TrendCharts />
+                    </el-icon>
                     变化趋势
                   </h3>
                   <p>根据历史报告自动生成</p>
@@ -1166,11 +1173,7 @@ onBeforeUnmount(() => {
               </div>
             </template>
 
-            <el-empty
-              v-if="!trendGroups.length"
-              description="暂无可量化的趋势数据"
-              :image-size="84"
-            />
+            <el-empty v-if="!trendGroups.length" description="暂无可量化的趋势数据" :image-size="84" />
             <div v-else class="trend-grid">
               <section v-for="(group, index) in trendGroups" :key="`${group.name}-${index}`" class="trend-card">
                 <div class="trend-card-head">
@@ -1190,7 +1193,9 @@ onBeforeUnmount(() => {
               <div class="card-header">
                 <div>
                   <h3>
-                    <el-icon class="title-icon"><MagicStick /></el-icon>
+                    <el-icon class="title-icon">
+                      <MagicStick />
+                    </el-icon>
                     AI 识别总结
                   </h3>
                   <p v-if="aiModified" class="modified-tip">
@@ -1199,13 +1204,7 @@ onBeforeUnmount(() => {
                 </div>
                 <div v-if="!aiEditing" class="header-actions">
                   <el-button :icon="Edit" @click="startAiEdit">编辑</el-button>
-                  <el-button
-                    type="primary"
-                    plain
-                    :icon="Refresh"
-                    :loading="aiGenerating"
-                    @click="regenerateAiSummary"
-                  >
+                  <el-button type="primary" plain :icon="Refresh" :loading="aiGenerating" @click="regenerateAiSummary">
                     重新生成
                   </el-button>
                 </div>
@@ -1214,16 +1213,8 @@ onBeforeUnmount(() => {
 
             <el-empty v-if="!aiSummary && !aiEditing" description="暂无 AI 识别总结" :image-size="80" />
             <div v-else class="ai-body check-ai-editor">
-              <el-input
-                v-if="aiEditing"
-                v-model="aiDraft"
-                type="textarea"
-                :rows="5"
-                maxlength="1000"
-                show-word-limit
-                resize="none"
-                placeholder="请输入 AI 识别总结"
-              />
+              <el-input v-if="aiEditing" v-model="aiDraft" type="textarea" :rows="5" maxlength="1000" show-word-limit
+                resize="none" placeholder="请输入 AI 识别总结" />
               <p v-else class="ai-text">{{ aiDisplayText || '暂无 AI 识别总结' }}</p>
               <div v-if="aiEditing" class="editor-footer">
                 <el-button @click="cancelAiEdit">取消</el-button>
@@ -1237,22 +1228,11 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- 新增/编辑检查分类弹窗 -->
-    <el-dialog
-      v-model="categoryDialogVisible"
-      :title="categoryDialogIsCreate ? '新增检查分类' : '编辑检查分类'"
-      width="460px"
-      append-to-body
-      destroy-on-close
-      class="check-dialog"
-    >
+    <el-dialog v-model="categoryDialogVisible" :title="categoryDialogIsCreate ? '新增检查分类' : '编辑检查分类'" width="460px"
+      append-to-body destroy-on-close class="check-dialog">
       <el-form ref="categoryFormRef" :model="categoryForm" :rules="categoryRules" label-position="top">
         <el-form-item label="分类名称" prop="name">
-          <el-input
-            v-model="categoryForm.name"
-            maxlength="30"
-            show-word-limit
-            placeholder="请输入分类名称，如肿瘤标志物"
-          />
+          <el-input v-model="categoryForm.name" maxlength="30" show-word-limit placeholder="请输入分类名称，如肿瘤标志物" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -1264,20 +1244,9 @@ onBeforeUnmount(() => {
     </el-dialog>
 
     <!-- 新增/编辑检查指标弹窗 -->
-    <el-dialog
-      v-model="indicatorDialogVisible"
-      :title="indicatorDialogIsCreate ? '新增检查指标' : '编辑检查指标'"
-      width="720px"
-      append-to-body
-      destroy-on-close
-      class="check-dialog indicator-dialog"
-    >
-      <el-form
-        ref="indicatorFormRef"
-        :model="indicatorForm"
-        :rules="indicatorRules"
-        label-position="top"
-      >
+    <el-dialog v-model="indicatorDialogVisible" :title="indicatorDialogIsCreate ? '新增检查指标' : '编辑检查指标'" width="720px"
+      append-to-body destroy-on-close class="check-dialog indicator-dialog">
+      <el-form ref="indicatorFormRef" :model="indicatorForm" :rules="indicatorRules" label-position="top">
         <div class="dialog-form-grid">
           <el-form-item label="指标名称" prop="name">
             <el-input v-model="indicatorForm.name" maxlength="50" placeholder="请输入指标名称" />
@@ -1289,20 +1258,11 @@ onBeforeUnmount(() => {
             <el-input v-model="indicatorForm.unit" maxlength="30" placeholder="如 ng/mL" />
           </el-form-item>
           <el-form-item label="参考范围">
-            <el-input
-              v-model="indicatorForm.referenceRange"
-              maxlength="50"
-              placeholder="如 0-5"
-            />
+            <el-input v-model="indicatorForm.referenceRange" maxlength="50" placeholder="如 0-5" />
           </el-form-item>
           <el-form-item label="检查时间">
-            <el-date-picker
-              v-model="indicatorForm.examTime"
-              type="date"
-              value-format="YYYY-MM-DD"
-              placeholder="请选择检查时间"
-              class="full-control"
-            />
+            <el-date-picker v-model="indicatorForm.examTime" type="date" value-format="YYYY-MM-DD" placeholder="请选择检查时间"
+              class="full-control" />
           </el-form-item>
           <el-form-item label="是否异常">
             <el-radio-group v-model="indicatorForm.isAbnormal" class="abnormal-switch">
@@ -1321,19 +1281,14 @@ onBeforeUnmount(() => {
     </el-dialog>
 
     <!-- 停用检查指标弹窗 -->
-    <el-dialog
-      v-model="stopDialogVisible"
-      title="停用检查指标"
-      width="460px"
-      append-to-body
-      destroy-on-close
-      class="check-dialog stop-dialog"
-    >
+    <el-dialog v-model="stopDialogVisible" title="停用检查指标" width="460px" append-to-body destroy-on-close
+      class="check-dialog stop-dialog">
       <div v-if="stopTarget" class="stop-content">
-        <el-icon class="stop-icon"><Warning /></el-icon>
+        <el-icon class="stop-icon">
+          <Warning />
+        </el-icon>
         <p>
-          指标“<strong>{{ stopTarget.name }}</strong
-          >”将被停用，历史数据保留。确认继续？
+          指标“<strong>{{ stopTarget.name }}</strong>”将被停用，历史数据保留。确认继续？
         </p>
       </div>
       <template #footer>
@@ -1345,16 +1300,10 @@ onBeforeUnmount(() => {
     </el-dialog>
 
     <!-- 删除报告弹窗 -->
-    <el-dialog
-      v-model="deleteDialogVisible"
-      title="确认删除报告"
-      width="500px"
-      append-to-body
-      destroy-on-close
-      class="check-dialog delete-dialog"
-    >
+    <el-dialog v-model="deleteDialogVisible" title="确认删除报告" width="500px" append-to-body destroy-on-close
+      class="check-dialog delete-dialog">
       <div v-if="deleteTarget" class="delete-content">
-        <el-icon class="delete-icon"><Warning /></el-icon>
+        <!-- <el-icon class="delete-icon"><Warning /></el-icon> -->
         <div>
           <p class="delete-warning">删除后不可恢复，请谨慎操作。</p>
           <p class="delete-file">报告文件：{{ deleteTarget.fileName }}</p>
@@ -1372,25 +1321,12 @@ onBeforeUnmount(() => {
     </el-dialog>
 
     <!-- 图片预览：el-image-viewer 全屏弹层 -->
-    <el-image-viewer
-      v-if="viewerVisible"
-      :url-list="[previewUrl]"
-      :initial-index="0"
-      hide-on-click-modal
-      teleported
-      @close="viewerVisible = false"
-    />
+    <el-image-viewer v-if="viewerVisible" :url-list="[previewUrl]" :initial-index="0" hide-on-click-modal teleported
+      @close="viewerVisible = false" />
 
     <!-- PDF 预览：弹窗内嵌 iframe -->
-    <el-dialog
-      v-model="pdfVisible"
-      :title="previewName"
-      width="80%"
-      top="6vh"
-      append-to-body
-      destroy-on-close
-      class="pdf-dialog"
-    >
+    <el-dialog v-model="pdfVisible" :title="previewName" width="80%" top="6vh" append-to-body destroy-on-close
+      class="pdf-dialog">
       <iframe v-if="pdfVisible" :src="previewUrl" class="pdf-frame" title="报告原件预览"></iframe>
     </el-dialog>
   </div>
@@ -1425,7 +1361,7 @@ onBeforeUnmount(() => {
   padding: 16px 14px;
   background: #fff;
   border: 1px solid #e8edf4;
-  border-radius: 14px;
+  border-radius: 10px;
 }
 
 .sidebar-head {
@@ -1440,10 +1376,10 @@ onBeforeUnmount(() => {
 .sidebar-head h3 {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   margin: 0;
-  font-size: 15px;
-  font-weight: 750;
+  font-size: 14px;
+  font-weight: normal;
   color: #111827;
 }
 
@@ -1467,16 +1403,17 @@ onBeforeUnmount(() => {
 }
 
 .category-item {
+  height: 40px;
   width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 11px 12px;
+  padding: 8px 12px;
   text-align: left;
   background: #fff;
   border: 1px solid var(--cr-border);
-  border-radius: 11px;
+  border-radius: 7px;
   cursor: pointer;
   transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
 }
@@ -1499,8 +1436,8 @@ onBeforeUnmount(() => {
 .category-name {
   min-width: 0;
   overflow: hidden;
-  font-size: 14px;
-  font-weight: 650;
+  font-size: 13px;
+  font-weight: normal;
   color: #334155;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1528,12 +1465,12 @@ onBeforeUnmount(() => {
   padding: 60px 0;
   background: #fff;
   border: 1px solid #e8edf4;
-  border-radius: 14px;
+  border-radius: 10px;
 }
 
 .panel-card {
   border: 1px solid #e8edf4;
-  border-radius: 14px;
+  border-radius: 10px;
   overflow: hidden;
 }
 
@@ -1550,8 +1487,8 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 8px;
   margin: 0;
-  font-size: 16px;
-  font-weight: 750;
+  font-size: 14px;
+  font-weight: normal;
   color: #111827;
 }
 
@@ -1600,7 +1537,7 @@ onBeforeUnmount(() => {
   padding: 14px;
   background: #fff;
   border: 1px solid var(--cr-border);
-  border-radius: 12px;
+  border-radius: 10px;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
@@ -1616,7 +1553,7 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 12px;
+  border-radius: 10px;
   font-size: 22px;
 }
 
@@ -1701,7 +1638,7 @@ onBeforeUnmount(() => {
   padding: 14px;
   background: var(--cr-bg);
   border: 1px solid #e8edf4;
-  border-radius: 13px;
+  border-radius: 10px;
   min-width: 0;
 }
 
@@ -1740,6 +1677,9 @@ onBeforeUnmount(() => {
   color: #475569;
   white-space: pre-wrap;
   word-break: break-word;
+  background-color: #f9fbff;
+  border-radius: 5px;
+  padding: 10px 15px;
 }
 
 .modified-tip {
@@ -1835,7 +1775,7 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 72vh;
   border: 1px solid #e5e7eb;
-  border-radius: 8px;
+  border-radius: 5px;
   background: #f9fafb;
 }
 
@@ -1850,7 +1790,7 @@ onBeforeUnmount(() => {
 }
 
 .check-report-panel :deep(.el-button) {
-  border-radius: 9px;
+  border-radius: 5px;
 }
 
 .check-report-panel :deep(.el-tag) {
@@ -1864,17 +1804,62 @@ onBeforeUnmount(() => {
 }
 
 .check-report-panel :deep(.el-dialog) {
-  border-radius: 16px;
+  border-radius: 10px;
   overflow: hidden;
 }
 
 .check-report-panel :deep(.el-input__wrapper),
 .check-report-panel :deep(.el-select__wrapper),
 .check-report-panel :deep(.el-textarea__inner) {
-  border-radius: 9px;
+  border-radius: 5px;
 }
 
-@media (max-width: 1180px) {
+.category-li {
+  width: 100%;
+}
+
+.category-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+}
+
+.category-action {
+  display: none;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+}
+.category-li:hover .category-action {
+  display: flex;
+}
+
+
+.category-action .el-button {
+  padding: 5px 8px;
+}
+
+.category-action .el-button+.el-button {
+
+  margin-left: 0;
+}
+
+.category-tag {
+  display: inline-flex;
+}
+
+.category-li:hover .category-tag {
+  display: none;
+}
+
+.category-li:hover .category-action {
+  display: inline-flex;
+}
+
+
+@media (max-width: 900px) {
   .check-layout {
     flex-direction: column;
   }
@@ -1894,6 +1879,7 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 760px) {
+
   .card-header,
   .header-actions {
     align-items: stretch;

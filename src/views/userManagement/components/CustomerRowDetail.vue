@@ -317,13 +317,7 @@ const remainingQuota = computed(() => {
   return Number.isFinite(Number(quota)) ? Number(quota) : 0
 })
 const stationName = computed(() =>
-  pickText(
-    patient.value.stationName,
-    patient.value.matchedStationName,
-    patient.value.serviceStationName,
-    currentRelation.value.stationName,
-    currentRelation.value.caregiverStationName
-  )
+  isMissing(patient.value.matchedStationArea) ? '暂无' : String(patient.value.matchedStationArea)
 )
 const latestQuotaSyncTime = computed(() =>
   formatTime(quotaLogPage.value.list[0]?.createTime, true)
@@ -885,12 +879,12 @@ const onFooter = (action) => emit(action.key, patient.value)
                 </el-icon>
                 电话回访记录
               </h3>
-              <el-tooltip v-if="callRecordUnSupport" content="当前模块暂无后端接口" placement="top">
+              <!-- <el-tooltip v-if="callRecordUnSupport" content="当前模块暂无后端接口" placement="top">
                 <span>
                   <el-button size="small" link disabled>查看全部</el-button>
                 </span>
               </el-tooltip>
-              <el-button v-else size="small" link @click="onOpenCallRecord">查看全部</el-button>
+              <el-button v-else size="small" link @click="onOpenCallRecord">查看全部</el-button> -->
             </div>
             <div v-if="callRecordUnSupport" class="unsupport-tip">【接口未提供】</div>
             <template v-else-if="callRecordList.length">

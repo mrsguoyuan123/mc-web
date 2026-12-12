@@ -12,13 +12,15 @@ import {
   Moon,
   Refresh,
   RefreshRight,
-  Timer
+  Timer,
+  Rank
 } from '@element-plus/icons-vue'
 import {
   getMyPsqiQuestions,
   getSleepAssessmentsByPatientId,
   getSleepDeviceByPatientId,
-  saveSleepAssessmentAdviceById
+  saveSleepAssessmentAdviceById,
+  regenerateSleepAssessmentAdviceById
 } from '../../../api/index.js'
 import { displayText, formatTime, safeParseJson } from '../../../utils/index.js'
 
@@ -39,7 +41,7 @@ const adviceRegenerating = ref(false)
 const deviceRefreshing = ref(false)
 const assessments = ref([])
 const selectedAssessmentId = ref('')
-const device = ref(createFallbackDevice())
+const device = ref({})
 const questions = ref([])
 const questionDialogVisible = ref(false)
 const questionDialogIsCreate = ref(true)
@@ -96,59 +98,6 @@ function toArray(response) {
 
 function createDefaultQuestionForm() {
   return { localId: '', id: '', content: '', dimension: DIMENSION_OPTIONS[0], type: 'SINGLE', enabled: true }
-}
-
-function createFallbackDimensions(version = 'latest') {
-  const latest = [
-    { label: '睡眠质量', score: 2, maxScore: 3, result: '较差' },
-    { label: '入睡时间', score: 2, maxScore: 3, result: '较长' },
-    { label: '睡眠时间', score: 1, maxScore: 3, result: '一般' },
-    { label: '睡眠效率', score: 2, maxScore: 3, result: '偏低' },
-    { label: '睡眠障碍', score: 1, maxScore: 3, result: '轻度' },
-    { label: '催眠药物', score: 1, maxScore: 3, result: '偶尔使用' },
-    { label: '日间功能', score: 2, maxScore: 3, result: '受影响' }
-  ]
-  return version === 'latest'
-    ? latest
-    : latest.map((item) => item.label === '日间功能' ? { ...item, score: 1, result: '轻度受影响' } : { ...item })
-}
-
-function createFallbackAssessments() {
-  const latestDimensions = createFallbackDimensions('latest')
-  const previousDimensions = createFallbackDimensions('previous')
-  return [
-    {
-      id: 'local-sleep-assessment-20261020', patientId: asId(props.patientId), scaleCode: 'PSQI',
-      score: 11, totalScore: 21, tier: 'POOR', tierText: '睡眠质量差',
-      dimensions: latestDimensions, dimensionsJson: JSON.stringify(latestDimensions),
-      aiSuggestion: '本次 PSQI 总分为 11 分，提示睡眠质量差。建议固定每日起床时间，睡前 1 小时减少手机使用和剧烈活动，避免咖啡因、酒精和过饱饮食；入睡困难明显时可配合呼吸放松，并持续记录睡眠时长、夜醒和日间精神状态。若连续两周影响日间功能，请及时联系医生评估。',
-      status: 'SUBMITTED', valid: 1, createTime: '2026-10-20 09:15', updateTime: '2026-10-20 09:15'
-    },
-    {
-      id: 'local-sleep-assessment-20260928', patientId: asId(props.patientId), scaleCode: 'PSQI',
-      score: 10, totalScore: 21, tier: 'POOR', tierText: '睡眠质量差',
-      dimensions: previousDimensions, dimensionsJson: JSON.stringify(previousDimensions),
-      aiSuggestion: '本次 PSQI 总分为 10 分，睡眠问题仍较明显。建议继续保持规律作息，减少日间长时间午睡，睡前建立稳定放松流程；同时关注入睡时间和睡眠效率变化，按周复盘睡眠记录。',
-      status: 'SUBMITTED', valid: 1, createTime: '2026-09-28 10:00', updateTime: '2026-09-28 10:00'
-    }
-  ]
-}
-
-function createFallbackDevice() {
-  return {
-    id: 'local-sleep-device', localId: 'local-sleep-device', deviceType: 'SLEEP_MONITOR',
-    connected: true, status: 'CONNECTED', statusText: '已连接', deviceName: '君远睡眠仪 S2',
-    deviceNo: 'SL-20240316-089', lastConnected: '2026-10-23 06:32', lastSynced: '2026-10-23 06:33',
-    lastConnectedText: '2026-10-23 06:32', lastSyncedText: '2026-10-23 06:33', syncProgress: 100, battery: 86
-  }
-}
-
-function createFallbackQuestions() {
-  return [
-    { id: 'local-psqi-question-1', localId: 'local-psqi-question-1', content: '过去一个月，晚上上床后到入睡通常需要多长时间？', dimension: '入睡时间', type: 'SINGLE', typeText: '单选', enabled: true },
-    { id: 'local-psqi-question-2', localId: 'local-psqi-question-2', content: '过去一个月，您每晚通常睡几个小时？', dimension: '睡眠时间', type: 'NUMBER', typeText: '数值输入', enabled: true },
-    { id: 'local-psqi-question-3', localId: 'local-psqi-question-3', content: '过去一个月，您如何评价自己的睡眠质量？', dimension: '睡眠质量', type: 'SINGLE', typeText: '单选', enabled: true }
-  ]
 }
 
 function scoreTierText(score) {
@@ -238,7 +187,7 @@ function normalizePercent(value, fallback = 0) {
 function normalizeDevice(response) {
   const list = toArray(response)
   const raw = list.find((item) => String(item.deviceType || '').toUpperCase().includes('SLEEP')) || list[0]
-  if (!raw) return createFallbackDevice()
+  if (!raw) return {}
   const status = String(raw.status || '').toUpperCase()
   const disconnected = ['DISCONNECTED', 'UNBOUND', 'OFFLINE', '0', 'INACTIVE'].includes(status)
   const connected = typeof raw.connected === 'boolean' ? raw.connected : !disconnected
@@ -251,7 +200,7 @@ function normalizeDevice(response) {
     localId: id,
     connected,
     statusText: connected ? '已连接' : '未连接',
-    deviceName: raw.deviceName || raw.name || raw.model || '君远睡眠仪 S2',
+    deviceName: raw.deviceName || raw.name || raw.model || '',
     deviceNo: pickFirst(raw, ['deviceNo', 'deviceCode', 'serialNumber', 'sn', 'mac', 'id']) || '-',
     lastConnected,
     lastSynced,
@@ -309,6 +258,12 @@ async function fetchAssessments() {
   if (!props.patientId) return
   const data = await getSleepAssessmentsByPatientId(String(props.patientId), { page: 1, pageSize: 100 })
   assessments.value = normalizeAssessments(toArray(data))
+  if (assessments.value.length) {
+    selectedAssessmentId.value = assessments.value[0].localId
+    adviceDraft.value = assessments.value[0].aiSuggestion
+  } else {
+    selectedAssessmentId.value = ''
+  }
 }
 
 async function fetchDevice() {
@@ -318,34 +273,27 @@ async function fetchDevice() {
 }
 
 async function fetchQuestions() {
-  const data = await getMyPsqiQuestions()
+  // const data = await getMyPsqiQuestions()
   questions.value = normalizeQuestions(data)
 }
 
 async function loadAll() {
   loading.value = true
-  const fallbackAssessments = normalizeAssessments(createFallbackAssessments())
-  assessments.value = fallbackAssessments
-  selectedAssessmentId.value = fallbackAssessments[0]?.localId || ''
-  questions.value = createFallbackQuestions()
-  adviceDraft.value = fallbackAssessments[0]?.aiSuggestion || ''
+  assessments.value = []
+  selectedAssessmentId.value = ''
+  device.value = {}
+  questions.value = []
+  adviceDraft.value = ''
 
   const results = await Promise.allSettled([fetchAssessments(), fetchDevice(), fetchQuestions()])
-  if (results[0].status === 'fulfilled' && assessments.value.length) {
-    selectedAssessmentId.value = assessments.value[0].localId
-    adviceDraft.value = assessments.value[0].aiSuggestion
-  } else {
-    assessments.value = fallbackAssessments
-    selectedAssessmentId.value = fallbackAssessments[0]?.localId || ''
-    if (results[0].status === 'rejected') ElMessage.error(results[0].reason?.message || '睡眠评估历史加载失败，已展示本地示例数据')
+  if (results[0].status === 'rejected') {
+    ElMessage.error(results[0].reason?.message || '睡眠评估历史加载失败')
   }
   if (results[1].status === 'rejected') {
-    device.value = createFallbackDevice()
-    ElMessage.error(results[1].reason?.message || '睡眠设备信息加载失败，已展示本地示例数据')
+    ElMessage.error(results[1].reason?.message || '睡眠设备信息加载失败')
   }
-  if (results[2].status === 'rejected' || !questions.value.length) {
-    questions.value = createFallbackQuestions()
-    if (results[2].status === 'rejected') ElMessage.error(results[2].reason?.message || 'PSQI 题目加载失败，已展示本地示例题目')
+  if (results[2].status === 'rejected') {
+    ElMessage.error(results[2].reason?.message || 'PSQI 题目加载失败')
   }
   loading.value = false
 }
@@ -389,17 +337,47 @@ async function saveAdvice() {
   }
 }
 
-function regenerateAdvice() {
+async function regenerateAdvice() {
   const assessment = selectedAssessment.value
   if (!assessment) return
-  adviceRegenerating.value = true
-  window.setTimeout(() => {
+  // 本地临时评估记录无真实 ID，无法调用重新生成接口，沿用本地生成兜底
+  if (String(assessment.id).startsWith('local-')) {
     adviceDraft.value = buildAdvice(assessment.score, assessment.tierText, assessment.dimensions)
     assessment.aiSuggestion = adviceDraft.value
     adviceEditing.value = true
-    adviceRegenerating.value = false
     ElMessage.success('已根据当前评估结果重新生成建议，请确认后保存')
-  }, 500)
+    return
+  }
+  adviceRegenerating.value = true
+  try {
+    const data = await regenerateSleepAssessmentAdviceById(String(props.patientId), String(assessment.id))
+    // 调试：确认接口真实返回结构后再定稿字段映射
+    console.log('[SleepPanel] regenerate advice raw data =', data)
+    const nextAdvice = extractAdviceText(data)
+    if (!nextAdvice) {
+      ElMessage.warning('接口未返回建议内容')
+      return
+    }
+    adviceDraft.value = nextAdvice
+    assessment.aiSuggestion = nextAdvice
+    adviceEditing.value = true
+    ElMessage.success('已根据当前评估结果重新生成建议，请确认后保存')
+  } catch (error) {
+    ElMessage.error(error?.message || 'AI 健康建议重新生成失败')
+  } finally {
+    adviceRegenerating.value = false
+  }
+}
+
+// 兼容重新生成接口可能返回字符串或包含建议字段的对象
+function extractAdviceText(data) {
+  if (data === undefined || data === null) return ''
+  if (typeof data === 'string') return data.trim()
+  if (typeof data === 'object') {
+    const candidate = pickFirst(data, ['aiSuggestion', 'advice', 'suggestion', 'content', 'text'])
+    return candidate ? String(candidate).trim() : ''
+  }
+  return ''
 }
 
 async function refreshDevice() {
@@ -500,11 +478,9 @@ function onQuestionDragEnd() {
   dragOverQuestionId.value = ''
 }
 
-function dimensionBarClass(dimension) {
-  const ratio = dimension.maxScore ? dimension.score / dimension.maxScore : 0
-  if (ratio >= 0.67) return 'bar-danger'
-  if (ratio >= 0.34) return 'bar-warning'
-  return 'bar-good'
+const dimensionBarClass = (dimension) => {
+  const threshold = dimension.maxScore / 2
+  return dimension.score > threshold ? 'orange' : 'green'
 }
 
 onMounted(loadAll)
@@ -515,17 +491,18 @@ onMounted(loadAll)
     <div class="sleep-top-grid">
       <el-card class="panel-card assessment-card" shadow="never">
         <template #header>
-          <div class="card-header">
-            <div>
-              <h3>
-                <el-icon class="title-icon"><Moon /></el-icon>
-                匹兹堡睡眠质量指数（PSQI）
-              </h3>
-              <!-- <p>综合评估近一个月睡眠质量与日间功能影响</p> -->
+          <div class="flex-between">
+            <div class="card-header">
+              <div>
+                <h3>
+                  <el-icon class="title-icon">
+                    <Moon />
+                  </el-icon>
+                  最新睡眠评估结果
+                </h3>
+              </div>
             </div>
-            <el-tag v-if="selectedAssessment" type="danger" effect="light" round>
-              {{ selectedAssessment.tierText }}
-            </el-tag>
+            <el-tag type="primary" effect="light">历史评估</el-tag>
           </div>
         </template>
 
@@ -536,12 +513,21 @@ onMounted(loadAll)
               <span>总分 / {{ selectedAssessment.totalScore || 21 }}</span>
             </div>
             <div class="score-meta">
+              <el-tag type="danger" effect="light" round>
+                {{ selectedAssessment.tier }}
+              </el-tag>
+              <div class="tier-desc">{{ selectedAssessment.tierText }}</div>
               <div class="meta-line">
-                <el-icon><Clock /></el-icon>
-                <span>评估时间：{{ selectedAssessment.assessmentTimeText || displayText(selectedAssessment.assessmentTime) }}</span>
+                <el-icon>
+                  <Clock />
+                </el-icon>
+                <span>评估时间：{{ selectedAssessment.assessmentTimeText || displayText(selectedAssessment.assessmentTime)
+                  }}</span>
               </div>
-              <div class="meta-line">
-                <el-icon><CircleCheck /></el-icon>
+              <div class="meta-line" v-if="selectedAssessment.statusText">
+                <el-icon>
+                  <CircleCheck />
+                </el-icon>
                 <span>评估状态：{{ selectedAssessment.statusText }}</span>
               </div>
             </div>
@@ -554,46 +540,41 @@ onMounted(loadAll)
                 <strong>{{ dimension.score }}/{{ dimension.maxScore }}</strong>
               </div>
               <div class="progress-track">
-                <div
-                  class="progress-bar"
-                  :class="dimensionBarClass(dimension)"
-                  :style="{ width: `${Math.min(100, (dimension.score / dimension.maxScore) * 100)}%` }"
-                />
+                <div class="progress-bar" :class="dimensionBarClass(dimension)"
+                  :style="{ width: `${Math.min(100, (dimension.score / dimension.maxScore) * 100)}%` }" />
               </div>
-              <p>{{ dimension.result }}</p>
+              <p class="dimension-result">{{ dimension.result }}</p>
             </div>
           </div>
 
           <div class="advice-block sleep-advice-editor">
             <div class="advice-header">
-              <div>
+              <div class="advice-title-wrap">
                 <h4>
-                  <el-icon><Document /></el-icon>
+                  <el-icon>
+                    <Document />
+                  </el-icon>
                   AI 健康建议
                 </h4>
-                <p>结合本次总分和七个维度结果生成</p>
+                <el-tag v-if="selectedAssessment.aiSuggestionEdited === 1" size="small" effect="light">已人工编辑</el-tag>
               </div>
               <div v-if="!adviceEditing" class="advice-actions">
-                <el-button :icon="Edit" plain @click="startAdviceEdit">编辑</el-button>
-                <el-button type="primary" plain :icon="RefreshRight" :loading="adviceRegenerating" @click="regenerateAdvice">
+                <el-button size="small" :icon="Edit" plain @click="startAdviceEdit">编辑</el-button>
+                <el-button size="small" type="primary" plain :icon="RefreshRight" :loading="adviceRegenerating"
+                  @click="regenerateAdvice">
                   重新生成
                 </el-button>
               </div>
             </div>
-            <el-input
-              v-if="adviceEditing"
-              v-model="adviceDraft"
-              type="textarea"
-              :rows="5"
-              maxlength="800"
-              show-word-limit
-              resize="none"
-              placeholder="请输入 AI 健康建议"
-            />
+            <el-input v-if="adviceEditing" v-model="adviceDraft" type="textarea" :rows="5" maxlength="800"
+              show-word-limit resize="none" placeholder="请输入 AI 健康建议" />
             <p v-else class="advice-text">{{ selectedAssessment.aiSuggestion || '暂无 AI 健康建议' }}</p>
             <div v-if="adviceEditing" class="editor-footer">
-              <el-button @click="cancelAdviceEdit">取消</el-button>
-              <el-button type="primary" :loading="adviceSaving" @click="saveAdvice">保存建议</el-button>
+              <el-button size="small" @click="cancelAdviceEdit">取消</el-button>
+              <el-button size="small" type="primary" :loading="adviceSaving" @click="saveAdvice">保存建议</el-button>
+            </div>
+            <div v-if="!adviceEditing && selectedAssessment.aiSuggestionEdited === 1" class="advice-editor-info">
+              最后编辑：{{ selectedAssessment.aiEditedBy || '' }} · {{ displayText(selectedAssessment.aiEditedAt) }}
             </div>
           </div>
         </template>
@@ -605,90 +586,65 @@ onMounted(loadAll)
           <div class="card-header">
             <div>
               <h3>
-                <el-icon class="title-icon"><Connection /></el-icon>
+                <el-icon class="title-icon">
+                  <Connection />
+                </el-icon>
                 睡眠设备连接
               </h3>
               <p>设备绑定、连接与同步状态</p>
             </div>
-            <el-tag :type="device.connected ? 'success' : 'info'" effect="light" round>
+            <el-tag :type="device.connected ? 'success' : 'info'" effect="light" round
+              v-if="device.connected !== undefined">
               {{ device.statusText }}
             </el-tag>
           </div>
         </template>
-
-        <div class="device-hero" :class="{ disconnected: !device.connected }">
-          <div class="device-icon">
-            <el-icon><Timer /></el-icon>
+        <div v-if="device && Object.keys(device).length">
+          <div class="device-hero" :class="{ disconnected: !device.connected }">
+            <div class="device-icon">
+              <el-icon>
+                <Timer />
+              </el-icon>
+            </div>
+            <div>
+              <h4>{{ device.deviceName }}</h4>
+              <p>设备编号：{{ displayText(device.deviceNo) }}</p>
+            </div>
           </div>
-          <div>
-            <h4>{{ device.deviceName }}</h4>
-            <p>设备编号：{{ displayText(device.deviceNo) }}</p>
+          <div class="device-info-grid">
+            <div>
+              <span>最近连接时间</span>
+              <strong>{{ device.lastConnectedText || displayText(device.lastConnected) }}</strong>
+            </div>
+            <div>
+              <span>最近同步时间</span>
+              <strong>{{ device.lastSyncedText || displayText(device.lastSynced) }}</strong>
+            </div>
+            <div>
+              <span>设备电量</span>
+              <strong>{{ device.battery ?? '-' }}<em
+                  v-if="device.battery !== undefined && device.battery !== null">%</em></strong>
+            </div>
+            <div>
+              <span>连接状态</span>
+              <strong :class="device.connected ? 'success-text' : 'muted-text'">{{ device.statusText }}</strong>
+            </div>
+          </div>
+          <div class="sync-block">
+            <div class="sync-head">
+              <span>同步进度</span>
+              <strong>{{ device.syncProgress }}%</strong>
+            </div>
+            <el-progress :percentage="Number(device.syncProgress) || 0" :stroke-width="9" :show-text="false" />
+            <el-button class="refresh-device" type="primary" plain :icon="Refresh" :loading="deviceRefreshing"
+              @click="refreshDevice">
+              刷新设备状态
+            </el-button>
           </div>
         </div>
-
-        <div class="device-info-grid">
-          <div>
-            <span>最近连接时间</span>
-            <strong>{{ device.lastConnectedText || displayText(device.lastConnected) }}</strong>
-          </div>
-          <div>
-            <span>最近同步时间</span>
-            <strong>{{ device.lastSyncedText || displayText(device.lastSynced) }}</strong>
-          </div>
-          <div>
-            <span>设备电量</span>
-            <strong>{{ device.battery ?? '-' }}<em v-if="device.battery !== undefined && device.battery !== null">%</em></strong>
-          </div>
-          <div>
-            <span>连接状态</span>
-            <strong :class="device.connected ? 'success-text' : 'muted-text'">{{ device.statusText }}</strong>
-          </div>
-        </div>
-
-        <div class="sync-block">
-          <div class="sync-head">
-            <span>同步进度</span>
-            <strong>{{ device.syncProgress }}%</strong>
-          </div>
-          <el-progress :percentage="Number(device.syncProgress) || 0" :stroke-width="9" :show-text="false" />
-          <el-button class="refresh-device" type="primary" plain :icon="Refresh" :loading="deviceRefreshing" @click="refreshDevice">
-            刷新设备状态
-          </el-button>
-        </div>
+        <el-empty v-else description="暂无睡眠设备信息" :image-size="90" />
       </el-card>
     </div>
-
-    <el-card class="panel-card history-card" shadow="never">
-      <template #header>
-        <div class="card-header">
-          <div>
-            <h3>历史评估记录</h3>
-            <p>选择一条记录后，上方总分、维度与 AI 建议会同步切换</p>
-          </div>
-          <el-tag type="primary" effect="light" round>共 {{ assessments.length }} 次</el-tag>
-        </div>
-      </template>
-      <el-empty v-if="!assessments.length" description="暂无历史评估记录" :image-size="82" />
-      <div v-else class="history-list">
-        <button
-          v-for="item in assessments"
-          :key="item.localId"
-          type="button"
-          class="history-item"
-          :class="{ active: item.localId === selectedAssessmentId }"
-          @click="selectAssessment(item)"
-        >
-          <div class="history-time">{{ item.assessmentTimeText || displayText(item.assessmentTime) }}</div>
-          <div class="history-score">
-            <strong>{{ item.score }}</strong>
-            <span>分 / {{ item.totalScore || 21 }}</span>
-          </div>
-          <el-tag size="small" :type="item.score >= 8 ? 'danger' : 'success'" effect="light">
-            {{ item.tierText }}
-          </el-tag>
-        </button>
-      </div>
-    </el-card>
 
     <el-card class="panel-card question-card" shadow="never">
       <template #header>
@@ -700,20 +656,16 @@ onMounted(loadAll)
           <el-button type="primary" :icon="Plus" @click="openCreateQuestion">新增题目</el-button>
         </div>
       </template>
-
       <el-table :data="questions" class="question-table" empty-text="暂无评估题目" row-key="localId">
         <el-table-column label="拖拽" width="70" align="center">
           <template #default="{ row }">
-            <span
-              class="drag-handle"
+            <span class="drag-handle"
               :class="{ dragging: draggingQuestionId === row.localId, 'drag-over': dragOverQuestionId === row.localId }"
-              draggable="true"
-              @dragstart="onQuestionDragStart($event, row)"
-              @dragover="onQuestionDragOver($event, row)"
-              @drop="onQuestionDrop($event, row)"
-              @dragend="onQuestionDragEnd"
-            >
-              <el-icon><Rank /></el-icon>
+              draggable="true" @dragstart="onQuestionDragStart($event, row)" @dragover="onQuestionDragOver($event, row)"
+              @drop="onQuestionDrop($event, row)" @dragend="onQuestionDragEnd">
+              <el-icon>
+                <Rank />
+              </el-icon>
             </span>
           </template>
         </el-table-column>
@@ -739,35 +691,24 @@ onMounted(loadAll)
       </el-table>
     </el-card>
 
-    <el-dialog
-      v-model="questionDialogVisible"
-      :title="questionDialogIsCreate ? '新增题目' : '编辑题目'"
-      width="620px"
-      append-to-body
-      destroy-on-close
-      class="question-dialog"
-    >
+    <el-dialog v-model="questionDialogVisible" :title="questionDialogIsCreate ? '新增题目' : '编辑题目'" width="620px"
+      append-to-body destroy-on-close class="question-dialog">
       <el-form ref="questionFormRef" :model="questionForm" :rules="questionRules" label-position="top">
         <el-form-item label="题目内容" prop="content">
-          <el-input
-            v-model="questionForm.content"
-            type="textarea"
-            :rows="4"
-            maxlength="300"
-            show-word-limit
-            resize="none"
-            placeholder="请输入题目内容"
-          />
+          <el-input v-model="questionForm.content" type="textarea" :rows="4" maxlength="300" show-word-limit
+            resize="none" placeholder="请输入题目内容" />
         </el-form-item>
         <div class="dialog-form-grid">
           <el-form-item label="评估维度" prop="dimension">
             <el-select v-model="questionForm.dimension" placeholder="请选择评估维度" class="full-control">
-              <el-option v-for="dimension in DIMENSION_OPTIONS" :key="dimension" :label="dimension" :value="dimension" />
+              <el-option v-for="dimension in DIMENSION_OPTIONS" :key="dimension" :label="dimension"
+                :value="dimension" />
             </el-select>
           </el-form-item>
           <el-form-item label="题目类型" prop="type">
             <el-select v-model="questionForm.type" placeholder="请选择题目类型" class="full-control">
-              <el-option v-for="type in QUESTION_TYPE_OPTIONS" :key="type.value" :label="type.label" :value="type.value" />
+              <el-option v-for="type in QUESTION_TYPE_OPTIONS" :key="type.value" :label="type.label"
+                :value="type.value" />
             </el-select>
           </el-form-item>
         </div>
@@ -805,7 +746,7 @@ onMounted(loadAll)
 
 .panel-card {
   border: 1px solid #e8edf4;
-  border-radius: 14px;
+  border-radius: 10px;
   overflow: hidden;
 }
 
@@ -848,124 +789,12 @@ onMounted(loadAll)
   min-width: 0;
 }
 
-.score-overview {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 18px;
-  padding: 18px;
-  background: linear-gradient(135deg, #f8fbff 0%, #eef5ff 100%);
-  border: 1px solid #dbeafe;
-  border-radius: 13px;
-}
-
-.score-main {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-}
-
-.score-main strong {
-  font-size: 46px;
-  line-height: 1;
-  font-weight: 850;
-  color: var(--sleep-primary);
-}
-
-.score-main span {
-  font-size: 14px;
-  color: #526074;
-}
-
-.score-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  color: #475569;
-  font-size: 13px;
-}
-
-.meta-line {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  justify-content: flex-end;
-}
-
-.meta-line .el-icon {
-  color: var(--sleep-primary);
-}
-
-.dimension-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  margin-top: 16px;
-}
-
-.dimension-item {
-  padding: 13px;
-  background: #fff;
-  border: 1px solid #edf0f5;
-  border-radius: 12px;
-}
-
-.dimension-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 9px;
-  font-size: 13px;
-}
-
-.dimension-head span {
-  color: #334155;
-  font-weight: 650;
-}
-
-.dimension-head strong {
-  color: #111827;
-  font-size: 13px;
-}
-
-.progress-track {
-  height: 8px;
-  overflow: hidden;
-  background: #edf1f7;
-  border-radius: 999px;
-}
-
-.progress-bar {
-  height: 100%;
-  border-radius: inherit;
-  transition: width 0.25s ease;
-}
-
-.bar-good {
-  background: linear-gradient(90deg, #22c55e, #16a34a);
-}
-
-.bar-warning {
-  background: linear-gradient(90deg, #f59e0b, #d97706);
-}
-
-.bar-danger {
-  background: linear-gradient(90deg, #fb7185, #dc2626);
-}
-
-.dimension-item p {
-  margin: 8px 0 0;
-  font-size: 12px;
-  color: var(--sleep-muted);
-}
-
 .advice-block {
   margin-top: 16px;
   padding: 16px;
   background: var(--sleep-bg);
   border: 1px solid #e8edf4;
-  border-radius: 13px;
+  border-radius: 10px;
 }
 
 .advice-header,
@@ -990,25 +819,12 @@ onMounted(loadAll)
   color: var(--sleep-primary);
 }
 
-.advice-header p {
-  margin: 6px 0 0;
-  font-size: 12px;
-  color: var(--sleep-muted);
-}
-
 .advice-text {
   margin: 12px 0 0;
   font-size: 13px;
   line-height: 1.8;
   color: #475569;
   word-break: break-word;
-}
-
-.editor-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  margin-top: 12px;
 }
 
 .device-hero {
@@ -1018,7 +834,7 @@ onMounted(loadAll)
   padding: 18px;
   background: #f0fdf4;
   border: 1px solid #dcfce7;
-  border-radius: 13px;
+  border-radius: 10px;
 }
 
 .device-hero.disconnected {
@@ -1035,7 +851,7 @@ onMounted(loadAll)
   justify-content: center;
   color: #15803d;
   background: #dcfce7;
-  border-radius: 15px;
+  border-radius: 10px;
   font-size: 25px;
 }
 
@@ -1067,7 +883,7 @@ onMounted(loadAll)
   padding: 12px;
   background: #fff;
   border: 1px solid #edf0f5;
-  border-radius: 11px;
+  border-radius: 10px;
 }
 
 .device-info-grid span {
@@ -1120,61 +936,6 @@ onMounted(loadAll)
   margin-top: 14px;
 }
 
-.history-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 12px;
-}
-
-.history-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 14px;
-  text-align: left;
-  background: #fff;
-  border: 1px solid var(--sleep-border);
-  border-radius: 12px;
-  cursor: pointer;
-  transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
-}
-
-.history-item:hover {
-  border-color: #bfdbfe;
-  box-shadow: 0 8px 20px rgba(37, 99, 235, 0.07);
-}
-
-.history-item.active {
-  background: var(--sleep-primary-light);
-  border-color: #60a5fa;
-  box-shadow: 0 8px 20px rgba(37, 99, 235, 0.1);
-}
-
-.history-time {
-  min-width: 0;
-  font-size: 13px;
-  font-weight: 650;
-  color: #334155;
-}
-
-.history-score {
-  display: flex;
-  align-items: baseline;
-  gap: 4px;
-  white-space: nowrap;
-}
-
-.history-score strong {
-  font-size: 24px;
-  color: var(--sleep-primary);
-}
-
-.history-score span {
-  font-size: 12px;
-  color: var(--sleep-muted);
-}
-
 .question-table {
   width: 100%;
 }
@@ -1195,7 +956,7 @@ onMounted(loadAll)
   color: #64748b;
   background: #f8fafc;
   border: 1px solid #e5e7eb;
-  border-radius: 8px;
+  border-radius: 5px;
   cursor: move;
 }
 
@@ -1220,6 +981,145 @@ onMounted(loadAll)
   width: 100%;
 }
 
+.score-overview {
+  display: flex;
+  gap: 20px;
+  align-items: flex-start;
+  margin-bottom: 20px;
+}
+
+.score-main {
+  flex-shrink: 0;
+  width: 120px;
+  height: 120px;
+  background: #f0f4ff;
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.score-main strong {
+  font-size: 48px;
+  color: #2b5bdb;
+  line-height: 1;
+}
+
+.score-main span {
+  font-size: 14px;
+  color: #666;
+  margin-top: 8px;
+}
+
+.score-meta {
+  flex: 1;
+}
+
+.meta-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #666;
+  margin-bottom: 4px;
+}
+
+.dimension-grid {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.dimension-item {
+  width: 100%;
+}
+
+.dimension-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+  font-size: 14px;
+  color: #333;
+}
+
+.progress-track {
+  width: 100%;
+  height: 10px;
+  background-color: #f0f2f5;
+  border-radius: 5px;
+  overflow: hidden;
+}
+
+.progress-bar {
+  height: 100%;
+  border-radius: 5px;
+  transition: width 0.3s;
+}
+
+.progress-bar.orange {
+  background-color: #ffb428;
+}
+
+.progress-bar.green {
+  background-color: #36c96c;
+}
+
+.dimension-result {
+  margin: 4px 0 0;
+  text-align: right;
+  font-size: 13px;
+  color: #666;
+}
+
+.advice-block {
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 16px;
+  background: #fff;
+}
+
+.advice-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 12px;
+}
+
+.advice-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.advice-title-wrap h4 {
+  margin: 0;
+  font-size: 15px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.advice-text {
+  color: #333;
+  line-height: 1.6;
+  margin: 0 0 8px;
+}
+
+.advice-editor-info {
+  font-size: 12px;
+  color: #888;
+  margin-top: 8px;
+}
+
+.editor-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
 :global(.sleep-panel .el-card__body) {
   padding: 18px;
 }
@@ -1230,7 +1130,7 @@ onMounted(loadAll)
 }
 
 :global(.sleep-panel .el-button) {
-  border-radius: 9px;
+  border-radius: 5px;
 }
 
 :global(.sleep-panel .el-tag) {
@@ -1244,8 +1144,12 @@ onMounted(loadAll)
 }
 
 :global(.sleep-panel .question-dialog .el-dialog) {
-  border-radius: 16px;
+  border-radius: 10px;
   overflow: hidden;
+}
+
+.sleep-top-grid :deep(.el-tag__content) {
+  white-space: normal;
 }
 
 @media (max-width: 900px) {
@@ -1255,6 +1159,7 @@ onMounted(loadAll)
 }
 
 @media (max-width: 760px) {
+
   .card-header,
   .score-overview,
   .advice-header,
@@ -1271,11 +1176,6 @@ onMounted(loadAll)
   .device-info-grid,
   .dialog-form-grid {
     grid-template-columns: 1fr;
-  }
-
-  .history-item {
-    align-items: flex-start;
-    flex-direction: column;
   }
 }
 </style>

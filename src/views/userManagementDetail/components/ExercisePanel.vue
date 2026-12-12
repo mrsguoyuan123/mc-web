@@ -18,6 +18,7 @@ import {
   archiveExercisePlanItemById,
   archiveExercisePlanItemsById,
   getExerciseLibrary,
+  getExerciseLibraryCategories,
   getExercisePlanById,
   getExerciseSelfEvalConfigById,
   getExerciseSelfEvalLibrary,
@@ -53,6 +54,7 @@ const evalFields = ref([])
 const planKeyword = ref('')
 const planStatus = ref('ALL')
 const libraryCategory = ref('ALL')
+const libraryCategories = ref([])
 const libraryKeyword = ref('')
 const libraryMediaType = ref('ALL')
 const selectedPlanIds = ref([])
@@ -245,7 +247,10 @@ const planIndeterminate = computed(() => {
 
 const categoryOptions = computed(() => [
   'ALL',
-  ...new Set(actionLibrary.value.map((item) => item.surgeryCategory).filter(Boolean))
+  ...new Set([
+    ...libraryCategories.value,
+    ...actionLibrary.value.map((item) => item.surgeryCategory)
+  ].filter(Boolean))
 ])
 
 const filteredActionLibrary = computed(() =>
@@ -427,6 +432,23 @@ function renderTrendChart() {
     }]
   })
   observeTrendChart()
+}
+
+async function loadLibraryCategories() {
+  try {
+    const response = await getExerciseLibraryCategories()
+    libraryCategories.value = [...new Set(
+      toArray(response)
+        .map((item) => {
+          if (typeof item === 'string') return item
+          return item?.category ?? item?.name ?? item?.label ?? item?.value
+        })
+        .filter(Boolean)
+        .map((item) => String(item))
+    )]
+  } catch (error) {
+    ElMessage.error(error?.message || '术式分类加载失败')
+  }
 }
 
 async function loadAll() {
@@ -1116,6 +1138,7 @@ watch(activeTab, async () => {
 
 onMounted(async () => {
   loadAll()
+  loadLibraryCategories()
   window.addEventListener('resize', resizeChart)
   await nextTick()
   initSortables()
@@ -1261,7 +1284,7 @@ onBeforeUnmount(() => {
                   <el-option v-for="option in MEDIA_OPTIONS" :key="option.value" :label="option.label"
                     :value="option.value" />
                 </el-select>
-                <el-button size="small" type="primary" plain :icon="Plus"
+                <el-button  type="primary" plain :icon="Plus"
                   @click="addAllFilteredActions">一键添加</el-button>
 
               </div>
@@ -1614,9 +1637,9 @@ onBeforeUnmount(() => {
 
 .two-column-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 250px;
+  grid-template-columns: minmax(0, 1fr) 400px;
   gap: 16px;
-  align-items: start;
+  align-items: stretch;
 }
 
 .config-card {

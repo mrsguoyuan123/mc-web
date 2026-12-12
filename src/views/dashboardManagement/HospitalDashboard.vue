@@ -6,7 +6,7 @@ import {
   User,
   ChatDotRound,
   OfficeBuilding,
-  TrendCharts
+  DataBoard
 } from '@element-plus/icons-vue'
 import {
   getDashboardFilters,
@@ -106,6 +106,7 @@ const buildLineOption = ({ labels, values, name, color, legendBottom = true }) =
     {
       name,
       type: 'line',
+      smooth: true,
       symbol: 'circle',
       symbolSize: 8,
       data: values,
@@ -153,7 +154,7 @@ const kpiCards = computed(() => {
       unit: '',
       icon: User,
       tone: 'blue',
-      delta: pickField(deltas, ['usersDelta', 'usersRate', 'usersGrowth', 'userGrowthRate']),
+      delta: pickField(deltas, ['usersMoM', 'usersDelta', 'usersRate', 'usersGrowth', 'userGrowthRate']),
       deltaText: '较上月增长',
       goodWhen: 'up'
     },
@@ -163,12 +164,7 @@ const kpiCards = computed(() => {
       unit: '',
       icon: ChatDotRound,
       tone: 'purple',
-      delta: pickField(deltas, [
-        'consultsDelta',
-        'consultsRate',
-        'consultsGrowth',
-        'consultGrowthRate'
-      ]),
+      delta: pickField(deltas, ['consultsMoM', 'consultsDelta', 'consultsRate', 'consultsGrowth', 'consultGrowthRate']),
       deltaText: '较上月增长',
       goodWhen: 'up'
     },
@@ -184,19 +180,15 @@ const kpiCards = computed(() => {
       label: '平均响应时间',
       value: data.avgResponseMinutes,
       unit: '分钟',
-      icon: TrendCharts,
+      icon: DataBoard,
       tone: 'green',
-      delta: pickField(deltas, [
-        'avgResponseMinutesDelta',
-        'responseRate',
-        'avgResponseDelta',
-        'responseOptimizationRate'
-      ]),
+      delta: pickField(deltas, ['responseMoM', 'avgResponseMinutesDelta', 'responseRate', 'avgResponseDelta', 'responseOptimizationRate']),
       deltaText: '较上月优化',
       goodWhen: 'down'
     }
   ]
 })
+
 
 // 数值型环比按正负给箭头与配色（增长类向上为好，响应时长向下为好）；字符串原值展示
 const deltaInfo = (card) => {
@@ -472,7 +464,9 @@ watch(
           name: '活跃用户',
           type: 'line',
           symbol: 'circle',
+          smooth:true,
           symbolSize: 7,
+      
           data: list.map((item) =>
             isMissing(item.activeUsers) ? null : Number(item.activeUsers)
           ),
@@ -538,7 +532,7 @@ const efficiencyCards = computed(() => {
     },
     {
       title: '服务质量',
-      icon: TrendCharts,
+      icon: DataBoard,
       tone: 'green',
       parts: [
         { label: '响应时间', value: data.avgResponseMinutes, suffix: '分钟' },
@@ -592,20 +586,10 @@ onBeforeUnmount(() => {
         <el-button :icon="FullScreen" @click="toggleFullscreen">
           {{ isFullscreen ? '退出全屏' : '全屏查看' }}
         </el-button>
-        <el-select
-          v-model="selectedHospitalId"
-          class="hospital-select"
-          placeholder="医院筛选"
-          clearable
-          filterable
-          :loading="filtersLoading"
-        >
-          <el-option
-            v-for="item in filters.hospitals"
-            :key="String(item.id)"
-            :label="item.name"
-            :value="String(item.id)"
-          />
+        <el-select v-model="selectedHospitalId" class="hospital-select" placeholder="医院筛选" clearable filterable
+          :loading="filtersLoading">
+          <el-option v-for="item in filters.hospitals" :key="String(item.id)" :label="item.name"
+            :value="String(item.id)" />
         </el-select>
       </div>
     </header>
@@ -645,7 +629,9 @@ onBeforeUnmount(() => {
       <div v-loading="trendsLoading" class="panel chart-card">
         <template v-if="!trendsError">
           <div class="chart-head">
-            <el-icon class="head-icon tone-blue"><User /></el-icon>
+            <el-icon class="head-icon tone-blue">
+              <User />
+            </el-icon>
             <div>
               <h3>用户增长趋势</h3>
               <p>各科室用户数量变化</p>
@@ -660,7 +646,9 @@ onBeforeUnmount(() => {
       <div v-loading="trendsLoading" class="panel chart-card">
         <template v-if="!trendsError">
           <div class="chart-head">
-            <el-icon class="head-icon tone-purple"><ChatDotRound /></el-icon>
+            <el-icon class="head-icon tone-purple">
+              <ChatDotRound />
+            </el-icon>
             <div>
               <h3>健康咨询趋势</h3>
               <p>各科室咨询量变化</p>
@@ -678,7 +666,9 @@ onBeforeUnmount(() => {
       <div v-loading="distributionLoading" class="panel chart-card">
         <template v-if="!distributionError">
           <div class="chart-head">
-            <el-icon class="head-icon tone-blue"><User /></el-icon>
+            <el-icon class="head-icon tone-blue">
+              <User />
+            </el-icon>
             <div>
               <h3>科室用户分布</h3>
               <p>各科室用户占比</p>
@@ -695,19 +685,16 @@ onBeforeUnmount(() => {
       <div v-loading="distributionLoading" class="panel chart-card">
         <template v-if="!distributionError">
           <div class="chart-head">
-            <el-icon class="head-icon tone-purple"><ChatDotRound /></el-icon>
+            <el-icon class="head-icon tone-purple">
+              <ChatDotRound />
+            </el-icon>
             <div>
               <h3>科室咨询量对比</h3>
               <p>各科室咨询次数统计</p>
             </div>
           </div>
           <div v-if="hasDeptConsults" ref="deptBarRef" class="chart-body"></div>
-          <el-empty
-            v-else
-            description="暂无科室咨询量数据"
-            :image-size="80"
-            class="chart-empty"
-          />
+          <el-empty v-else description="暂无科室咨询量数据" :image-size="80" class="chart-empty" />
         </template>
         <div v-else class="block-error" @click="fetchDistribution">
           对比加载失败，点击重试
@@ -719,7 +706,9 @@ onBeforeUnmount(() => {
     <section v-loading="dailyLoading" class="panel chart-card daily-card">
       <template v-if="!dailyError">
         <div class="chart-head">
-          <el-icon class="head-icon tone-green"><TrendCharts /></el-icon>
+          <el-icon class="head-icon tone-green">
+            <DataBoard />
+          </el-icon>
           <div>
             <h3>近7日活跃数据</h3>
             <p>用户活跃度与咨询量对比</p>
@@ -736,12 +725,7 @@ onBeforeUnmount(() => {
     <!-- 底部效能三栏 -->
     <section v-loading="efficiencyLoading" class="eff-grid">
       <template v-if="!efficiencyError">
-        <div
-          v-for="card in efficiencyCards"
-          :key="card.title"
-          class="panel eff-card"
-          :class="`eff-${card.tone}`"
-        >
+        <div v-for="card in efficiencyCards" :key="card.title" class="panel eff-card" :class="`eff-${card.tone}`">
           <div class="eff-head">
             <el-icon class="eff-icon" :class="`tone-${card.tone}`">
               <component :is="card.icon" />
@@ -918,7 +902,7 @@ onBeforeUnmount(() => {
 
 .chart-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   margin-bottom: 12px;
 }
@@ -942,15 +926,15 @@ onBeforeUnmount(() => {
 
 .chart-body {
   width: 100%;
-  height: 300px;
+  height: 220px;
 }
 
 .pie-body {
-  height: 320px;
+  height: 220px;
 }
 
 .daily-body {
-  height: 320px;
+  height: 220px;
 }
 
 .chart-empty {
@@ -973,7 +957,7 @@ onBeforeUnmount(() => {
   border-left: 3px solid transparent;
 }
 
-.eff-blue {
+/* .eff-blue {
   border-left-color: #2563eb;
 }
 
@@ -983,7 +967,7 @@ onBeforeUnmount(() => {
 
 .eff-green {
   border-left-color: #16a34a;
-}
+} */
 
 .eff-head {
   display: flex;

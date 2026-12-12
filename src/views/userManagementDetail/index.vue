@@ -32,7 +32,7 @@ import DietAnalysisPanel from './components/DietAnalysisPanel.vue'
 import ExercisePanel from './components/ExercisePanel.vue'
 import SleepPanel from './components/SleepPanel.vue'
 import WeightPanel from './components/WeightPanel.vue'
-import ServicePanel from './components/ServicePanel.vue'
+import ServiceRecordPanel from './components/ServiceRecordPanel.vue'
 import BloodPanel from './components/BloodPanel.vue'
 import MedicationPanel from './components/MedicationPanel.vue'
 import CheckReportPanel from './components/CheckReportPanel.vue'
@@ -820,7 +820,7 @@ onMounted(() => {
 
       <el-tabs v-model="activeTab" :before-leave="beforeTabLeave" class="detail-tabs">
         <el-tab-pane v-for="tab in TABS" :key="tab.key" :label="tab.label" :name="tab.key">
-          <ServicePanel v-if="tab.key === 'service'" :patient-id="patientId" />
+          <ServiceRecordPanel v-if="tab.key === 'service'" :patient-id="patientId" />
 
           <AttachmentPanel v-else-if="tab.key === 'attachment'" :patient-id="patientId" />
           <DietAnalysisPanel v-else-if="tab.key === 'diet'" :patient-id="patientId" />
@@ -1381,7 +1381,7 @@ onMounted(() => {
 .text-empty {
   font-size: 12px;
   color: #9ca3af;
-  color: red;
+  /* color: red; */
   min-height: 30px;
   padding: 0 10px;
   border: 1px solid #e5e7eb;

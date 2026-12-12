@@ -269,7 +269,103 @@ export function healthStatusText(status) {
   const normalized = normalizeHealthStatus(status)
   return HEALTH_STATUS_TEXT[normalized] || '未知'
 }
+/* -------------------------------------------------------------------------- */
+/*  陪诊、上门服务（visit / caregiver task）枚举与工具                          */
+/* 对齐表格：taskCompleted / serviceAreaName / recoveryDescription / checkins  */
+/* -------------------------------------------------------------------------- */
 
+export const TASK_COMPLETED_TEXT = {
+  COMPLETED: '服务完成'
+}
+export const TASK_COMPLETED_TAG_TYPE = {
+  COMPLETED: 'success'
+}
+
+export const CHECKIN_TYPE_TEXT = {
+  ARRIVE: '到达',
+  LEAVE: '离开'
+}
+
+/**
+ * 时长格式化：输入总分钟数
+ * @param {number} minutes
+ * @returns {string}
+ */
+export function formatDuration(minutes) {
+  if (isMissing(minutes)) return '-'
+  const num = Number(minutes)
+  if (!Number.isFinite(num) || num <= 0) return '-'
+  const h = Math.floor(num / 60)
+  const m = num % 60
+  if (h > 0) return `${h}小时${m}分钟`
+  return `${m}分钟`
+}
+export function formatSecToMinSec(sec)  {
+  if (!sec && sec !== 0) return ''
+  const m = Math.floor(sec / 60)
+  const s = sec % 60
+  return `${m}分${s}秒`
+}
+
+/**
+ * 计算服务时长（分钟）
+ * 开始：优先第一条打卡 capturedAt；回退 createTime
+ * 结束：checkoutAt
+ * @param {any} item
+ * @returns {number|null}
+ */
+export function calcServiceDurationMin(item) {
+  const checkins = checkinsOf(item)
+  const firstCheckin = checkins[0]
+  const startRaw = firstCheckin?.capturedAt ?? item?.createTime
+  const endRaw = item?.checkoutAt
+  if (isMissing(startRaw) || isMissing(endRaw)) return null
+
+  const start = new Date(startRaw)
+  const end = new Date(endRaw)
+  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime())) return null
+  const diffMin = Math.round((end.getTime() - start.getTime()) / 60000)
+  return diffMin > 0 ? diffMin : null
+}
+
+export function checkinsOf(item) {
+  return Array.isArray(item?.checkins) ? item.checkins : []
+}
+
+export function visitPhotos(item) {
+  return normalizePhotoList(item)
+}
+
+export function visitCaregiverValue(item) {
+  return item?.caregiverName
+}
+
+export function visitAreaValue(item) {
+  return item?.serviceAreaName
+}
+
+export function visitTimeValue(item) {
+  const checkins = checkinsOf(item)
+  const firstCheckin = checkins[0]
+  return firstCheckin?.capturedAt ?? item?.createTime
+}
+
+export function visitContentValue(item) {
+  return isMissing(item?.recoveryDescription) ? item?.content : item.recoveryDescription
+}
+
+export function hasLeftTrace(item) {
+  return !!item?.leftTrace
+}
+
+export function visitStatusType(status) {
+  return TASK_COMPLETED_TAG_TYPE[status] ?? 'info'
+}
+
+export function enumText(map, val) {
+  if (isFieldMissing(val)) return MISSING_TEXT
+  return map[val] ?? String(val)
+}
 /* -------------------------------------------------------------------------- */
 /*  用户管理域枚举与工具                                                        */
 /* -------------------------------------------------------------------------- */
