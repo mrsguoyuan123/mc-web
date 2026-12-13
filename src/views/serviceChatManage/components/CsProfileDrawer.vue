@@ -45,7 +45,10 @@ const tabs = [
   { key: 'communication', label: '沟通记录' },
   { key: 'attachment', label: '附件资料' }
 ]
-
+const serviceStatusEnum = {
+  IN_SERVICE: '服务中',
+  EXPIRED_ARCHIVED: '超期已归档'
+}
 const summary = computed(() => detail.value || props.patient || {})
 
 const fetchDetail = async () => {
@@ -164,7 +167,7 @@ const genderAge = computed(() => {
         <div class="summary-status">
           <label>当前服务状态</label>
           <!-- 接口未提供：服务状态枚举未在 CsPatientDetail 下发 -->
-          <p class="missing">{{ MISSING_TEXT }}</p>
+          <p class="missing">{{ serviceStatusEnum[summary.serviceStatus] || summary.serviceStatus  || '-' }}</p>
         </div>
       </div>
 

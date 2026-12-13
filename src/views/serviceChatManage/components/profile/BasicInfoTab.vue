@@ -32,6 +32,10 @@ const error = ref(false)
 const profile = ref(null)
 const patient = ref(null)
 const medicalRecord = ref(null)
+const serviceStatusEnum = {
+  IN_SERVICE: '服务中',
+  EXPIRED_ARCHIVED: '超期已归档'
+}
 
 const fetchData = async () => {
   if (!props.patientId) return
@@ -43,11 +47,16 @@ const fetchData = async () => {
     profile.value = res
     patient.value = res?.patient || null
     medicalRecord.value= res?.medicalRecord || null
+  
+
   } catch {
     // 聚合端点失败时兜底基础患者详情
     try {
       patient.value = await getPatientById(String(props.patientId))
       profile.value = { patient: patient.value }
+      console.log('patient', patient.value)
+console.log('groupName', patient.value?.groupName)
+
     } catch {
       profile.value = null
       patient.value = null
@@ -99,7 +108,7 @@ const sales = () => profile.value?.sales || {}
           <div class="cell">
             <!-- 接口未提供：Patient 无用户编号字段，待后端补 patientCode -->
             <label>用户编号</label>
-            <p class="missing">{{ patient.id }}</p>
+            <p >{{ patient.id   || '-' }}</p>
           </div>
 
           <div class="cell">
@@ -111,10 +120,9 @@ const sales = () => profile.value?.sales || {}
             <p :class="missingClass(patient.region)">{{ val(patient.region) }}</p>
           </div>
           <div class="cell">
+            <!-- 接口未提供：Patient 无 insuranceId 字段，统一占位 - -->
             <label>保险ID</label>
-            <p :class="missingClass(patient.insuranceId)">
-              {{ val(patient.insuranceId) }}
-            </p>
+            <p>-</p>
           </div>
           <div class="cell">
             <label>入库时间</label>
@@ -124,9 +132,9 @@ const sales = () => profile.value?.sales || {}
           </div>
 
           <div class="cell">
-            <!-- 接口未提供：无绑定日期字段，registerDate 为注册时间，语义不一致，不强行映射 -->
+         
             <label>绑定日期</label>
-            <p class="missing">{{ MISSING_TEXT }}</p>
+            <p >{{ patient.boundAt || '-' }}</p>
           </div>
           <div class="cell">
             <label>健康状态</label>
@@ -157,7 +165,8 @@ const sales = () => profile.value?.sales || {}
           <div class="cell">
             <!-- 接口未提供：当前服务状态枚举未在 Patient 模型下发 -->
             <label>当前服务状态</label>
-            <p class="missing">{{ MISSING_TEXT }}</p>
+           <p>{{ serviceStatusEnum[patient.serviceStatus] || patient.serviceStatus  || '-' }}</p>
+
           </div>
           <div class="cell">
             <label>资料权限</label>
@@ -169,33 +178,34 @@ const sales = () => profile.value?.sales || {}
       <section class="info-section">
         <h4>联系与服务摘要</h4>
         <div class="info-card">
-          <!-- 接口未提供：紧急联系人/详细地址/最近登录/健康管理群/同步状态均无对应字段 -->
+        
           <div class="cell">
             <label>联系地址</label>
             <p :class="missingClass(medicalRecord.address)">{{ fieldText(medicalRecord.address) }}</p>
           </div>
           <div class="cell">
             <label>紧急联系人</label>
-            <p class="missing">{{ MISSING_TEXT }}</p>
+            <p >{{  patient.emergencyContactTitle   || '-' }}：{{  patient.emergencyContactPhone  || '-'  }}  </p>
           </div>
           <div class="cell">
             <label>最近登录</label>
-            <p class="missing">{{ MISSING_TEXT }}</p>
+            <p>{{  patient.lastLoginAt  || '-'  }}</p>
           </div>
 
           <div class="cell">
             <label>最近沟通</label>
-            <p class="missing">{{ MISSING_TEXT }}</p>
+            <p >{{  patient.lastCommunicationAt  || '-'  }}</p>
           </div>
           <div class="cell">
             <label>健康管理群</label>
-            <p :class="missingClass(patient.communicateStatus)">
-              {{ formatFieldText(patient.communicateStatus, (v) => COMMUNICATE_STATUS_TEXT[v] || v) }}
-            </p>
+            
+                <p >{{  patient.groupName  || '-'  }}</p>
+           
+           
           </div>
           <div class="cell">
             <label>数据同步状态</label>
-            <p class="missing">{{ MISSING_TEXT }}</p>
+            <p >{{ patient.serviceStatus }}</p>
           </div>
 
           <!-- <div class="cell">

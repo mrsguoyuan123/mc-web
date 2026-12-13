@@ -60,6 +60,9 @@ const fetchAll = async (id) => {
       getCsPatientById(id),
       getCsPatientPhoneStatusById(id)
     ])
+    console.log(detailRes)
+    console.log(phoneRes)
+
     if (detailRes.status === 'fulfilled') detail.value = detailRes.value
     if (phoneRes.status === 'fulfilled') phoneStatus.value = phoneRes.value
     // 两块都失败才展示整体重试；单块失败其余区块仍可用
@@ -114,6 +117,7 @@ defineExpose({ refresh: () => props.patientId && fetchAll(String(props.patientId
         <div class="info-row">
           <dt>性别 / 年龄</dt>
           <dd>
+           
             <template v-if="isFieldMissing(detail.gender) && isFieldMissing(detail.age)">
               <em class="missing-text">{{ MISSING_TEXT }}</em>
             </template>
@@ -134,15 +138,14 @@ defineExpose({ refresh: () => props.patientId && fetchAll(String(props.patientId
         <div class="info-row">
           <dt>所在地区</dt>
           <dd>
-            <em v-if="isFieldMissing(detail.region)" class="missing-text">{{ MISSING_TEXT }}</em>
-            <template v-else>{{ fieldText(detail.region) }}</template>
+            <em v-if="isFieldMissing(detail.surgeryRegion)" class="missing-text">{{ MISSING_TEXT }}</em>
+            <template v-else>{{ fieldText(detail.surgeryRegion) }}</template>
           </dd>
         </div>
         <div class="info-row">
           <dt>保险单号</dt>
-          <dd>
-            {{ fieldText(pickArchive('insuranceId')) }}
-          </dd>
+          <!-- 接口未提供：Patient/档案无 insuranceId 字段，统一占位 - -->
+          <dd>-</dd>
         </div>
          <div class="info-row">
           <dt>疾病信息</dt>
@@ -153,13 +156,13 @@ defineExpose({ refresh: () => props.patientId && fetchAll(String(props.patientId
          <div class="info-row">
           <dt>绑定日期</dt>
           <dd>
-            {{ fieldText(pickArchive('registerDate')) }}
+            {{ fieldText(pickArchive('boundAt')) }}
           </dd>
         </div>
          <div class="info-row">
           <dt>最近沟通时间</dt>
           <dd>
-            {{ fieldText(pickArchive('surgeryRegion')) }}
+            {{ fieldText(pickArchive('lastCommunicationAt')) }}
           </dd>
         </div>
         <!-- <div class="info-row">

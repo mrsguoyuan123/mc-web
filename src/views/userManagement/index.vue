@@ -857,11 +857,9 @@ watch(expandedId, () => {
           </template>
         </el-table-column>
 
-        <!-- 保险ID：接口未提供，患者列表/详情接口均无 insuranceId 字段，列内统一显示「接口未提供」 -->
+        <!-- 保险ID：接口未提供，Patient 无 insuranceId 字段，列内统一占位 - -->
         <el-table-column label="保险ID" min-width="150">
-          <template #default="{ row }">
-            <span class="not-provided">{{ row.insuranceId }}</span>
-          </template>
+          <template #default>-</template>
         </el-table-column>
         <el-table-column label="手机号" min-width="110">
           <template #default="{ row }">{{ displayText(row.phone) }}</template>

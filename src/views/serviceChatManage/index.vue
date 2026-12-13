@@ -79,51 +79,35 @@ const handleRecorded = () => {
 
     <!-- 三栏工作区 -->
     <main class="workspace">
-      <CsPatientList
-        ref="patientListRef"
-        class="col-left"
-        :current-patient-id="currentPatientId"
-        @select="handleSelect"
-      />
+      <CsPatientList ref="patientListRef" class="col-left" :current-patient-id="currentPatientId"
+        @select="handleSelect" />
 
       <CsChatPanel class="col-center" :patient="currentPatient" @call="handleCall" />
 
       <aside class="col-right">
         <template v-if="currentPatientId">
-          <CsUserInfoCard
-            ref="userInfoCardRef"
-            :patient-id="currentPatientId"
-            @open-profile="handleOpenProfile"
-            @call="handleCall"
-          />
-           
+          <CsUserInfoCard ref="userInfoCardRef" :patient-id="currentPatientId" @open-profile="handleOpenProfile"
+            @call="handleCall" />
+
           <CsDoctors :patient-id="currentPatientId" />
-          
+
           <CsAiAnalysisCard :conversation-id="currentConversationId" />
           <!-- <CsAiSummaryCard :patient-id="currentPatientId" />
           <CsAiPredictionCard :patient-id="currentPatientId" /> -->
         </template>
-        <div v-else class="right-empty panel">
+        <div v-else class="right-empty">
           <el-empty description="选择患者后展示用户信息与 AI 分析" :image-size="100" />
         </div>
       </aside>
     </main>
 
     <!-- SC3：用户完整资料抽屉（六页签懒加载，客服只读） -->
-    <CsProfileDrawer
-      v-model="profileVisible"
-      :patient-id="String(profilePatient?.id || '')"
-      :conversation-id="currentConversationId"
-      :patient="profilePatient"
-    />
+    <CsProfileDrawer v-model="profileVisible" :patient-id="String(profilePatient?.id || '')"
+      :conversation-id="currentConversationId" :patient="profilePatient" />
 
     <!-- SC4：虚拟电话侧栏与通话记录表单 -->
-    <CsCallPanel
-      v-model="callVisible"
-      :patient-id="String(callPatient?.id || currentPatientId || '')"
-      :patient="callPatient || currentPatient"
-      @recorded="handleRecorded"
-    />
+    <CsCallPanel v-model="callVisible" :patient-id="String(callPatient?.id || currentPatientId || '')"
+      :patient="callPatient || currentPatient" @recorded="handleRecorded" />
   </div>
 </template>
 
@@ -182,6 +166,7 @@ const handleRecorded = () => {
 .col-right::-webkit-scrollbar {
   width: 6px;
 }
+
 .col-right::-webkit-scrollbar-track {
   background: transparent;
   border-radius: 3px;
@@ -195,11 +180,17 @@ const handleRecorded = () => {
 .col-right::-webkit-scrollbar-thumb:hover {
   background: #b6bcc8;
 }
+
 .right-empty {
   flex: 1;
   display: flex;
   align-items: center;
   justify-content: center;
+  background: #fff;
+  border: 1px solid #edf1f7;
+  border-radius: 12px;
+  box-shadow: 0 4px 16px rgb(31 45 80 / 5%);
+  overflow: hidden;
 }
 
 /* 1280px 以下收窄侧栏，但仍保持三栏，避免右侧栏换行（1366 笔记本常见宽度） */

@@ -60,7 +60,10 @@ const fetchData = async () => {
     loading.value = false
   }
 }
-
+const resetAndFetch = () => {
+  page.value = 1
+  fetchData()
+}
 watch(
   () => props.patientId,
   () => {
@@ -69,10 +72,7 @@ watch(
   { immediate: true }
 )
 
-const resetAndFetch = () => {
-  page.value = 1
-  fetchData()
-}
+
 
 const switchChannel = (key) => {
   if (activeChannel.value === key) return

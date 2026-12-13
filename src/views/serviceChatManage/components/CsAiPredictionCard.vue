@@ -44,7 +44,7 @@ const suggestions = (data) =>
   <section v-loading="loading" class="ai-card predict-card">
     <div class="ai-head">
       <span class="ai-icon"><el-icon><MagicStick /></el-icon></span>
-      <strong>AI 沟通预判</strong>
+      <strong>咨询历史记录</strong>
       <el-tag
         v-if="prediction?.source === 'MOCK'"
         size="small"

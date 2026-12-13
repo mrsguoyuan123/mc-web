@@ -1,1251 +1,2199 @@
 <template>
-  <div class="push-manage-container">
-    <div class="page-header">
-      <h2>推送管理</h2>
-      <p>将患者信息和AI分析推送给绑定的医生团队</p>
-    </div>
-    <div class="stats-grid">
+  <div class="consult-page" v-loading="pageLoading">
+    <!-- 页头 -->
+    <header class="page-header">
+      <div class="header-text">
+        <h2>专业咨询管理</h2>
+        <p>客服发起一次性专业留言，由医生在小程序查看并回复</p>
+      </div>
+      <div class="header-actions">
+        <el-button type="primary" plain :icon="Monitor" @click="openMiniPreview()">医生小程序端</el-button>
+        <el-badge :value="totalUnread" :hidden="totalUnread === 0" :max="99" class="bell-badge">
+          <el-button circle :icon="Bell" />
+        </el-badge>
+      </div>
+    </header>
+
+    <!-- 统计卡片 -->
+    <section class="stat-grid">
       <div class="stat-card">
-        <div class="stat-head"><span>总推送数</span><el-icon class="stat-icon gray"><Bell /></el-icon></div>
-        <strong>3</strong><small>全部推送记录</small>
+        <span class="stat-label">全部留言</span>
+        <strong class="stat-num gray">{{ stats.total }}</strong>
+        <small>全部专业留言记录</small>
       </div>
       <div class="stat-card">
-        <div class="stat-head"><span>已读推送</span><el-icon class="stat-icon green"><View /></el-icon></div>
-        <strong class="text-green">2</strong><small>医生已查看</small>
+        <span class="stat-label">待医生回复</span>
+        <strong class="stat-num red">{{ stats.pending }}</strong>
+        <small>等待医生查看或回复</small>
       </div>
       <div class="stat-card">
-        <div class="stat-head"><span>未读推送</span><el-icon class="stat-icon orange"><MuteNotification /></el-icon></div>
-        <strong class="text-orange">1</strong><small>待查看</small>
+        <span class="stat-label">医生已回复</span>
+        <strong class="stat-num blue">{{ stats.replied }}</strong>
+        <small>医生已在小程序回复</small>
       </div>
       <div class="stat-card">
-        <div class="stat-head"><span>查看率</span><el-icon class="stat-icon purple"><TrendCharts /></el-icon></div>
-        <strong class="text-purple">66.7%</strong><small>医生响应</small>
+        <span class="stat-label">已解决·已关闭</span>
+        <strong class="stat-num green">{{ stats.closed }}</strong>
+        <small>已解决与已关闭留言</small>
       </div>
-    </div>
-    <div class="tab-switch">
-      <button class="tab-btn" :class="{ active: activeTab === 'create' }" @click="activeTab = 'create'">创建推送</button>
-      <button class="tab-btn" :class="{ active: activeTab === 'record' }" @click="activeTab = 'record'">推送记录</button>
-    </div>
-    <div v-if="activeTab === 'create'" class="create-layout">
-      <section class="panel patient-panel">
-        <h3>选择患者</h3>
-        <p class="panel-desc">从聊天管理中选择需要推送的患者</p>
+    </section>
+
+    <div class="consult-layout">
+      <!-- 左侧：选择用户 -->
+      <aside class="patient-panel">
+        <div class="panel-head">
+          <div class="panel-title-row">
+            <h3>选择用户</h3>
+            <el-badge v-if="totalUnread > 0" :value="`${totalUnread}条新回复`" type="danger" class="unread-pill" />
+          </div>
+          <p>选择需要发起专业留言的用户</p>
+        </div>
         <div class="search-box">
           <el-icon><Search /></el-icon>
-          <input v-model.trim="keyword" type="text" placeholder="搜索患者姓名或ID..." />
+          <input v-model.trim="patientKeyword" type="text" placeholder="搜索姓名 / 编号" />
         </div>
-        <div class="patient-list">
-          <div v-for="patient in filteredPatients" :key="patient.id" class="patient-card"
-            :class="{ selected: selectedPatient && selectedPatient.id === patient.id, urgent: patient.urgent }"
-            @click="choosePatient(patient)">
-            <div class="avatar avatar-lg" :style="{ background: patient.avatarColor }">
-              <img :src="patient.avatar" :alt="patient.name" @error="hideImage" /><span>{{ patient.name.slice(0, 1) }}</span>
+        <div v-loading="patientLoading" class="patient-scroll">
+          <button
+            v-for="item in filteredPatientCards"
+            :key="item.patientId"
+            type="button"
+            class="patient-card"
+            :class="{ selected: String(selectedPatientId) === String(item.patientId) }"
+            @click="selectPatient(item)"
+          >
+            <div class="patient-avatar" :style="{ background: avatarColor(item.patientName) }">
+              {{ (item.patientName || '?').slice(0, 1) }}
             </div>
             <div class="patient-main">
-              <div class="patient-title-row"><span class="patient-name">{{ patient.name }}</span><span v-if="patient.urgent" class="badge badge-red">紧急</span></div>
-              <div class="patient-id">{{ patient.id }}</div>
-              <div v-if="patient.urgent" class="urgent-line"><el-icon><WarningFilled /></el-icon><span>{{ patient.urgentText }}</span></div>
-              <div class="tag-row"><span v-for="tag in patient.diseaseTags" :key="tag" class="outline-tag">{{ tag }}</span></div>
-              <div class="team-text">医生团队：{{ patient.teamCount }}人</div>
+              <div class="patient-title-row">
+                <span class="patient-name">{{ item.patientName || MISSING_TEXT }}</span>
+                <span v-if="item.unreadReplies > 0" class="red-dot-tag">有新回复</span>
+                <span v-else-if="item.replyCount > 0" class="blue-tag">医生已回复</span>
+              </div>
+              <div class="patient-meta">{{ patientCardNo(item) }} · {{ patientCardMeta(item) }}</div>
+              <div class="patient-disease">{{ patientCardDisease(item) }}</div>
+              <div class="patient-foot">绑定医生 {{ item.doctorCount || 0 }} 位</div>
             </div>
-          </div>
+          </button>
+          <el-empty v-if="!patientLoading && filteredPatientCards.length === 0" description="暂无匹配用户" :image-size="70" />
         </div>
-      </section>
-      <section class="panel setting-panel">
-        <div v-if="!selectedPatient" class="empty-state">
-          <el-icon class="empty-icon"><User /></el-icon><p class="empty-title">请从左侧选择患者</p><p>选择后可查看详情并创建推送</p>
-        </div>
-        <div v-else class="setting-content">
-          <div class="section-heading dark"><el-icon><UserFilled /></el-icon><span>患者信息和推送设置</span></div>
-          <div class="selected-disease"><span class="outline-tag">{{ selectedPatient.diseaseTags[0] }}</span></div>
-          <div class="insight-grid">
-            <div class="insight-panel ai-panel">
-              <div class="section-heading purple"><el-icon><MagicStick /></el-icon><span>AI沟通关键点</span></div>
-              <div v-for="group in selectedPatient.aiGroups" :key="group.title" class="ai-group">
-                <div class="group-head"><strong>{{ group.title }}</strong><span class="level-tag danger">高</span></div>
-                <ul><li v-for="point in group.points" :key="point"><el-icon><MagicStick /></el-icon><span>{{ point }}</span></li></ul>
-              </div>
-            </div>
-            <div class="insight-panel chat-panel">
-              <div class="section-heading blue"><el-icon><ChatDotSquare /></el-icon><span>患者沟通关键点</span></div>
-              <div v-for="chat in selectedPatient.chatPoints" :key="chat.time" class="chat-entry">
-                <div class="chat-head"><span>{{ chat.time }}</span><span class="level-tag" :class="chat.level === '重要' ? 'danger' : 'warning'">{{ chat.level }}</span></div>
-                <p>{{ chat.message }}</p>
-              </div>
-            </div>
+      </aside>
+
+      <!-- 右侧主面板 -->
+      <main class="main-panel">        <!-- 列表/表单视图 -->
+        <section v-if="!detailData" class="content-card">
+          <div class="tab-switch">
+            <button type="button" class="tab-btn" :class="{ active: activeTab === 'create' }" @click="activeTab = 'create'">
+              <el-icon><EditPen /></el-icon>发起留言
+            </button>
+            <button type="button" class="tab-btn" :class="{ active: activeTab === 'record' }" @click="activeTab = 'record'">
+              <el-icon><ChatDotRound /></el-icon>留言记录
+              <span v-if="totalUnread > 0" class="tab-dot" />
+            </button>
           </div>
-          <div class="doctor-section">
-            <div class="section-heading dark doctor-heading"><el-icon><UserFilled /></el-icon><span>选择推送医生（按优先级排序）</span></div>
-            <label v-for="doctor in selectedPatient.doctors" :key="doctor.id" class="doctor-card">
-              <input v-model="selectedDoctorIds" type="checkbox" :value="doctor.id" />
-              <div class="avatar avatar-md" :style="{ background: doctor.avatarColor }">
-                <img :src="doctor.avatar" :alt="doctor.name" @error="hideImage" /><span>{{ doctor.name.slice(0, 1) }}</span>
+
+          <!-- 发起留言 -->
+          <div v-if="activeTab === 'create'" v-loading="submitting" class="tab-body">
+            <el-form label-position="top" class="consult-form">
+              <el-form-item label="留言用户" required>
+                <el-input :model-value="selectedPatientLabel" disabled placeholder="请先在左侧选择用户" />
+              </el-form-item>
+              <el-form-item label="主题" required>
+                <el-input v-model="form.subject" maxlength="80" show-word-limit placeholder="请输入咨询主题，例如：术后疼痛如何处理" />
+              </el-form-item>
+              <el-form-item label="留言正文" required>
+                <el-input v-model="form.content" type="textarea" :rows="4" maxlength="1000" show-word-limit placeholder="请描述用户需要医生解答的问题" />
+              </el-form-item>
+              <div class="form-grid-2">
+                <el-form-item label="患者背景">
+                  <el-input v-model="form.patientContext" type="textarea" :rows="3" maxlength="500" placeholder="疾病、手术、近期症状等背景信息" />
+                </el-form-item>
+                <el-form-item label="客服内部备注">
+                  <el-input v-model="form.note" type="textarea" :rows="3" maxlength="500" placeholder="仅客服可见，不会发送给用户" />
+                </el-form-item>
               </div>
-              <div class="doctor-info">
-                <div class="doctor-name-row"><strong>{{ doctor.name }}</strong><span class="badge" :class="doctorTitleClass(doctor.title)">{{ doctor.title }}</span></div>
-                <p>{{ doctor.department }} · 优先级{{ doctor.priority }}</p>
+              <div class="form-grid-2">
+                <el-form-item label="紧急度">
+                  <el-select v-model="form.urgency" style="width: 100%">
+                    <el-option v-for="opt in URGENCY_OPTIONS" :key="opt.value" :label="opt.label" :value="opt.value" />
+                  </el-select>
+                </el-form-item>
+                <el-form-item label="期望回复时间">
+                  <el-date-picker
+                    v-model="form.expectedReplyAt"
+                    type="datetime"
+                    placeholder="选择期望回复时间"
+                    format="YYYY-MM-DD HH:mm"
+                    value-format="YYYY-MM-DDTHH:mm:ss"
+                    style="width: 100%"
+                  />
+                </el-form-item>
               </div>
-            </label>
-          </div>
-          <div class="remark-block"><h4>附加说明（可选）</h4><textarea v-model="remark" placeholder="输入需要特别说明的内容..."></textarea></div>
-          <button class="push-button" :disabled="selectedDoctorIds.length === 0" @click="handlePush"><el-icon><Promotion /></el-icon>推送给 {{ selectedDoctorIds.length }} 位医生</button>
-        </div>
-      </section>
-    </div>
-    <div v-else class="panel records-panel">
-      <h3>推送记录列表</h3><p class="panel-desc">查看所有推送记录和医生查看状态</p>
-      <div class="record-list">
-        <div v-for="record in pushRecords" :key="record.recordId" class="record-card">
-          <div class="record-header">
-            <div class="record-patient">
-              <div class="avatar avatar-lg" :style="{ background: record.avatarColor }">
-                <img :src="record.avatar" :alt="record.name" @error="hideImage" /><span>{{ record.name.slice(0, 1) }}</span>
-              </div>
-              <div class="record-patient-info">
-                <div class="record-name-row">
-                  <strong>{{ record.name }}</strong><span class="id-pill">{{ record.id }}</span>
-                  <span class="push-target">推送给：{{ record.doctorName }}</span>
-                  <span class="badge" :class="doctorTitleClass(record.doctorTitle)">{{ record.doctorTitle }}</span>
+              <el-form-item label="推送医生">
+                <el-select v-model="form.doctorIds" multiple collapse-tags collapse-tags-tooltip filterable placeholder="选择接收留言的医生（可多选）" style="width: 100%">
+                  <el-option
+                    v-for="doc in doctorOptions"
+                    :key="doc.id"
+                    :label="doctorOptionLabel(doc)"
+                    :value="String(doc.id)"
+                  />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="附件">
+                <div class="upload-row">
+                  <el-upload
+                    :show-file-list="false"
+                    :http-request="handleFormUpload"
+                    :accept="UPLOAD_ACCEPT"
+                    multiple
+                  >
+                    <el-button :icon="Upload" :loading="formUploading">上传附件</el-button>
+                  </el-upload>
+                  <span class="upload-hint">支持图片 / PDF / Word / Excel，单个文件不超过 20MB</span>
                 </div>
-                <div class="tag-row record-tags"><span v-for="tag in record.diseaseTags" :key="tag" class="gray-tag">{{ tag }}</span></div>
+                <div v-if="form.attachments.length" class="chip-list">
+                  <div v-for="(url, index) in form.attachments" :key="url + index" class="file-chip">
+                    <el-icon v-if="isImageFile(fileNameFromUrl(url))"><Picture /></el-icon>
+                    <el-icon v-else><Document /></el-icon>
+                    <span class="chip-name" @click="openFile(url)">{{ fileNameFromUrl(url) }}</span>
+                    <el-icon class="chip-remove" @click="removeFormAttachment(index)"><Close /></el-icon>
+                  </div>
+                </div>
+              </el-form-item>
+              <div class="form-footer">
+                <el-button @click="resetForm">清空重填</el-button>
+                <el-button type="primary" :icon="Promotion" :loading="submitting" @click="submitConsultation">提交留言</el-button>
+              </div>
+            </el-form>
+          </div>
+          <!-- 留言记录 -->
+          <div v-else v-loading="recordLoading" class="tab-body">
+            <div v-if="recordList.length" class="record-list">
+              <div v-for="row in recordList" :key="row.consultation.id" class="record-card" @click="openDetail(row.consultation.id)">
+                <div class="record-top">
+                  <div class="record-title-line">
+                    <strong class="record-subject">{{ row.consultation.subject || MISSING_TEXT }}</strong>
+                    <el-tag :type="URGENCY_TAG[row.consultation.urgency] || 'info'" size="small" effect="light">
+                      {{ URGENCY_TEXT[row.consultation.urgency] || '普通' }}
+                    </el-tag>
+                    <el-tag :type="CONSULT_STATUS_TAG[row.consultation.status] || 'info'" size="small" effect="light">
+                      {{ CONSULT_STATUS_TEXT[row.consultation.status] || row.consultation.status || MISSING_TEXT }}
+                    </el-tag>
+                    <span v-if="row.unreadReplies > 0" class="red-dot-tag">有新回复</span>
+                  </div>
+                  <span class="record-time">{{ formatTime(row.consultation.sentAt || row.consultation.createTime) }}</span>
+                </div>
+                <p class="record-content">{{ row.consultation.content }}</p>
+                <div class="record-meta">
+                  <span>{{ row.patientName || MISSING_TEXT }}</span>
+                  <span class="meta-dot">·</span>
+                  <span>{{ row.patientId }}</span>
+                  <span class="meta-dot">·</span>
+                  <span>绑定医生 {{ row.doctorCount || 0 }} 位</span>
+                  <span class="meta-dot">·</span>
+                  <span>已回复 {{ row.replyCount || 0 }} 条</span>
+                   <span class="meta-dot">·</span>
+                  <span>发送 {{ row.sentAt || '-' }} </span>
+                   <span class="meta-dot">·</span>
+                  <span>最近回复 {{ row.latestReplyAt || '-' }} </span>
+                </div>
               </div>
             </div>
-            <span class="status-pill" :class="record.read ? 'read' : 'unread'">
-              <el-icon>
-                <View v-if="record.read" />
-                <MuteNotification v-else />
-              </el-icon>{{ record.read ? '已读' : '未读' }}
-            </span>
-          </div>
-          <div class="record-summary-grid">
-            <div class="summary-box ai-summary"><strong>AI关键点：{{ record.aiCount }}项</strong><p>{{ record.aiBrief }}</p></div>
-            <div class="summary-box chat-summary"><strong>患者沟通：{{ record.chatCount }}条</strong><p>最近{{ record.lastChatDate }}</p></div>
-          </div>
-          <div class="record-footer">
-            <div class="record-times">
-              <span class="time-text"><el-icon><Clock /></el-icon>推送时间：{{ record.pushTime }}</span>
-              <span v-if="record.read" class="read-time"><el-icon><CircleCheck /></el-icon>查看时间：{{ record.readTime }}</span>
-            </div>
-            <div class="record-actions">
-              <button @click="openDetail(record)"><el-icon><View /></el-icon>查看详情</button>
-              <button @click="rePush(record)"><el-icon><RefreshRight /></el-icon>再次推送</button>
+            <el-empty v-else-if="!recordLoading" description="暂无留言记录" :image-size="90" />
+            <div v-if="recordTotal > 0" class="pager">
+              <el-pagination
+                small
+                background
+                layout="total, prev, pager, next"
+                :total="recordTotal"
+                :current-page="recordPage"
+                :page-size="recordPageSize"
+                @current-change="onRecordPageChange"
+              />
             </div>
           </div>
-        </div>
-      </div>
+        </section>
+        <!-- 详情视图 -->
+        <section v-else v-loading="detailLoading" class="detail-wrap">
+          <template v-if="detailData">
+            <button type="button" class="back-link" @click="backToList">
+              <el-icon><ArrowLeft /></el-icon>返回留言记录
+            </button>
+
+            <div class="detail-head content-card">
+              <div class="detail-title-line">
+                <h3>{{ detailData.consultation.subject || MISSING_TEXT }}</h3>
+                <el-tag :type="URGENCY_TAG[detailData.consultation.urgency] || 'info'" size="small" effect="light">
+                  {{ URGENCY_TEXT[detailData.consultation.urgency] || '普通' }}
+                </el-tag>
+                <el-tag :type="CONSULT_STATUS_TAG[detailData.consultation.status] || 'info'" size="small" effect="light">
+                  {{ CONSULT_STATUS_TEXT[detailData.consultation.status] || detailData.consultation.status || MISSING_TEXT }}
+                </el-tag>
+              </div>
+              <div class="detail-meta">
+                <span>{{ detailData.patient?.name || MISSING_TEXT }}</span>
+                <span class="meta-dot">·</span>
+                <span>{{ patientNo(detailData.patient) || `${detailData.consultation.patientId}` }}</span>
+                <span class="meta-dot">·</span>
+                <span>留言时间 {{ formatTime(detailData.consultation.sentAt || detailData.consultation.createTime) }}</span>
+              </div>
+              <div class="detail-actions">
+                <el-button :icon="User" @click="profileVisible = true">查看完整用户资料</el-button>
+                <el-button type="primary" plain :icon="Plus" @click="openFollowUp">再次留言</el-button>
+                <el-button type="danger" plain :icon="CircleClose" @click="confirmClose(detailData.consultation.id)">关闭留言</el-button>
+              </div>
+            </div>
+
+            <!-- 留言内容 -->
+            <div class="content-card detail-section">
+              <h4 class="section-title">留言内容</h4>
+              <p class="content-text">{{ detailData.consultation.content }}</p>
+              <div class="context-box">
+                <div class="context-label">关联用户情况</div>
+                <p>{{ composePatientContext(detailData.patient) }}</p>
+              </div>
+              <div v-if="!isMissing(detailData.consultation.note)" class="note-line">
+                <span class="context-label">客服补充说明：</span>{{ detailData.consultation.note }}
+              </div>
+              <div class="detail-grid-2">
+                <div class="grid-item">
+                  <span class="grid-label">期望回复时间</span>
+                  <span>{{ formatTime(detailData.consultation.expectedReplyAt) || '—' }}</span>
+                </div>
+                <div class="grid-item">
+                  <span class="grid-label">关联原留言</span>
+                  <span>{{ detailData.consultation.parentId ? `#${detailData.consultation.parentId}` : '—' }}</span>
+                </div>
+              </div>
+              <div v-if="detailAttachments.length" class="attach-block">
+                <div class="context-label">相关附件</div>
+                <div class="chip-list">
+                  <template v-for="(file, index) in detailAttachments" :key="file.fileUrl + index">
+                    <el-image
+                      v-if="isImageFile(file.fileName)"
+                      :src="resolveFileUrl(file.fileUrl)"
+                      :preview-src-list="detailImageUrls"
+                      preview-teleported
+                      fit="cover"
+                      class="attach-thumb"
+                    />
+                    <div v-else class="file-chip" @click="openFile(file.fileUrl)">
+                      <el-icon><Document /></el-icon>
+                      <span class="chip-name">{{ file.fileName }}</span>
+                    </div>
+                  </template>
+                </div>
+              </div>
+            </div>
+            <!-- 推送医生 -->
+            <div class="content-card detail-section">
+              <h4 class="section-title">推送医生</h4>
+              <p class="section-subtitle">本次留言为一次性推送，医生分别在小程序查看和回复</p>
+              <div class="doctor-grid">
+                <div v-for="bind in detailData.doctors" :key="bind.id" class="doctor-card">
+                  <el-avatar :size="44" :src="resolveAvatar(bind.doctorId)">{{ doctorName(bind.doctorId).slice(0, 1) }}</el-avatar>
+                  <div class="doctor-info">
+                    <div class="doctor-name-line">
+                      <strong>{{ doctorName(bind.doctorId) }}</strong>
+                      <el-tag :type="PRIORITY_TAG[bind.priority] || 'info'" size="small" effect="plain">
+                        {{ PRIORITY_TEXT[bind.priority] || '普通优先级' }}
+                      </el-tag>
+                    </div>
+                    <div class="doctor-sub">{{ doctorTitleDept(bind.doctorId) }}</div>
+                    <el-tag :type="doctorViewStatus(bind.viewedAt, repliedDoctorIds.has(String(bind.doctorId))).tag" size="small" effect="light">
+                      {{ doctorViewStatus(bind.viewedAt, repliedDoctorIds.has(String(bind.doctorId))).text }}
+                    </el-tag>
+                  </div>
+                </div>
+                <el-empty v-if="!detailData.doctors.length" description="暂无推送医生" :image-size="70" />
+              </div>
+            </div>
+
+            <!-- 医生回复 -->
+            <div class="content-card detail-section">
+              <div class="section-head-row">
+                <div>
+                  <h4 class="section-title">医生回复</h4>
+                  <p class="section-subtitle">来自医生小程序的专业回复，按回复时间倒序排列</p>
+                </div>
+                <el-button type="primary" plain :icon="Monitor" @click="openMiniPreview(detailData.consultation.id)">医生小程序预览</el-button>
+              </div>
+              <div v-if="sortedReplies.length" class="reply-list">
+                <div v-for="reply in sortedReplies" :key="reply.id" class="reply-card">
+                  <div class="reply-head">
+                    <el-avatar :size="40" :src="resolveAvatar(reply.doctorId)">{{ doctorName(reply.doctorId).slice(0, 1) }}</el-avatar>
+                    <div class="reply-head-info">
+                      <div class="reply-name-line">
+                        <strong>{{ doctorName(reply.doctorId) }}</strong>
+                        <el-tag v-if="reply.supplemental" type="warning" size="small" effect="light">补充回复</el-tag>
+                        <el-tag :type="reply.unread ? 'danger' : 'info'" size="small" effect="plain">
+                          {{ reply.unread ? '未读' : '已读' }}
+                        </el-tag>
+                      </div>
+                      <div class="doctor-sub">{{ doctorTitleDept(reply.doctorId) }} · {{ formatTime(reply.createTime, true) }}</div>
+                    </div>
+                  </div>
+                  <p class="content-text">{{ reply.content }}</p>
+                  <div v-if="parseAttachmentList(reply.attachmentJson).length" class="chip-list">
+                    <template v-for="(file, index) in parseAttachmentList(reply.attachmentJson)" :key="file.fileUrl + index">
+                      <el-image
+                        v-if="isImageFile(file.fileName)"
+                        :src="resolveFileUrl(file.fileUrl)"
+                        :preview-src-list="replyImageUrls(reply.attachmentJson)"
+                        preview-teleported
+                        fit="cover"
+                        class="attach-thumb"
+                      />
+                      <div v-else class="file-chip" @click="openFile(file.fileUrl)">
+                        <el-icon><Document /></el-icon>
+                        <span class="chip-name">{{ file.fileName }}</span>
+                      </div>
+                    </template>
+                  </div>
+                  <div class="reply-footer">
+                    <el-button text :icon="CopyDocument" @click="copyReply(reply)">复制回复</el-button>
+                    <el-button type="primary" plain size="small" :icon="Promotion" @click="forwardReply(reply)">发送给用户</el-button>
+                  </div>
+                </div>
+              </div>
+              <el-empty v-else description="暂无医生回复，可通过医生小程序预览提交回复" :image-size="80" />
+            </div>
+            <!-- 客服处理结果 -->
+            <div class="content-card detail-section">
+              <h4 class="section-title">客服处理结果</h4>
+              <p class="section-subtitle">内部备注仅客服可见，不会发送给用户</p>
+              <el-input
+                v-model="internalNote"
+                type="textarea"
+                :rows="3"
+                maxlength="500"
+                show-word-limit
+                placeholder="请输入客服内部处理备注"
+              />
+              <div class="resolve-footer">
+                <el-button :icon="Document" @click="saveInternalNote">保存内部备注</el-button>
+                <el-button type="success" plain :icon="CircleCheck" @click="confirmResolve(detailData.consultation.id)">标记已解决</el-button>
+                <el-button type="danger" plain :icon="CircleClose" @click="confirmClose(detailData.consultation.id)">关闭留言</el-button>
+              </div>
+            </div>
+          </template>
+          <el-empty v-else-if="!detailLoading" description="留言不存在或已被删除" :image-size="100" />
+        </section>
+      </main>
     </div>
-    <el-dialog v-model="detailVisible" class="push-detail-dialog" width="560px" :show-close="true">
-      <template #header>
-        <div v-if="currentRecord.id" class="dialog-title">
-          <div class="avatar avatar-md" :style="{ background: currentRecord.avatarColor }">
-            <img :src="currentRecord.avatar" :alt="currentRecord.name" @error="hideImage" /><span>{{ currentRecord.name.slice(0, 1) }}</span>
-          </div>
-          <div><h3>推送详情</h3><p>{{ currentRecord.name }} → {{ currentRecord.doctorName }}</p></div>
+
+    <!-- 用户完整资料弹窗 -->
+    <el-dialog v-model="profileVisible" title="" width="720px" popper-class="consult-profile-dialog" append-to-body>
+      <template v-if="detailData">
+        <div class="dialog-title">用户完整资料 · {{ detailData.patient?.name || MISSING_TEXT }}</div>
+        <p class="dialog-desc">客服留言关联用户的基础健康信息，敏感字段仅用于本次专业咨询。</p>
+        <div class="profile-grid">
+          <div class="profile-item"><span class="profile-label">姓名</span><strong>{{ displayText(detailData.patient?.name) }}</strong></div>
+          <div class="profile-item"><span class="profile-label">性别 / 年龄</span><strong>{{ displayText(patientMeta(detailData.patient)) }}</strong></div>
+          <div class="profile-item"><span class="profile-label">联系电话</span><strong>{{ displayText(maskPhone(detailData.patient?.phone)) }}</strong></div>
+          <div class="profile-item"><span class="profile-label">用户编号</span><strong>{{ displayText(patientNo(detailData.patient)) }}</strong></div>
+          <div class="profile-item profile-span-2"><span class="profile-label">疾病</span><strong>{{ displayText(patientDisease(detailData.patient)) }}</strong></div>
+          <div class="profile-item profile-span-2"><span class="profile-label">手术情况</span><strong>{{ displayText(patientSurgery(detailData.patient)) }}</strong></div>
+          <div class="profile-item profile-span-2"><span class="profile-label">当前症状摘要</span><strong>{{ displayText(patientSymptom(detailData.patient)) }}</strong></div>
+          <div class="profile-item profile-span-2"><span class="profile-label">健康管理摘要</span><strong>{{ displayText(patientHealthSummary(detailData.patient)) }}</strong></div>
         </div>
-      </template>
-      <template v-if="currentRecord.id">
-        <div class="dialog-status">
-          <div><label>推送时间</label><strong>{{ currentRecord.pushTime }}</strong></div>
-          <div><label>查看状态</label><span class="dialog-status-pill" :class="currentRecord.read ? 'read' : 'unread'">
-            <el-icon>
-              <CircleCheck v-if="currentRecord.read" />
-              <MuteNotification v-else />
-            </el-icon>{{ currentRecord.read ? `已读于 ${currentRecord.readTime}` : '未读' }}
-          </span></div>
+        <div class="profile-doctor-head">健康管理医生</div>
+        <div class="profile-doctor-list">
+          <div v-for="bind in detailData.doctors" :key="bind.id" class="profile-doctor-card">
+            <el-avatar :size="36" :src="resolveAvatar(bind.doctorId)">{{ doctorName(bind.doctorId).slice(0, 1) }}</el-avatar>
+            <div>
+              <strong>{{ doctorName(bind.doctorId) }}</strong>
+              <p>{{ doctorTitleDept(bind.doctorId) }}</p>
+            </div>
+          </div>
+          <el-empty v-if="!detailData.doctors.length" description="暂无绑定医生" :image-size="60" />
         </div>
-        <section class="dialog-card">
-          <h4>患者基本信息</h4>
-          <div class="dialog-info-grid">
-            <div><span>患者ID：</span>{{ currentRecord.id }}</div>
-            <div><span>性别/年龄：</span>{{ currentRecord.genderAge }}</div>
-            <div><span>联系电话：</span>{{ currentRecord.phone }}</div>
-            <div><span>保险单号：</span>{{ currentRecord.insuranceNo }}</div>
-            <div class="full-line"><span>疾病信息：</span><span v-for="tag in currentRecord.diseaseTags" :key="tag" class="gray-tag">{{ tag }}</span></div>
-          </div>
-        </section>
-        <section class="dialog-insight ai-panel">
-          <h4>AI沟通关键点</h4>
-          <div v-for="group in currentRecord.aiGroups" :key="group.title" class="ai-group">
-            <div class="group-head"><strong>{{ group.title }}</strong><span class="level-tag danger">高优先级</span></div>
-            <ul><li v-for="point in group.points" :key="point"><el-icon><MagicStick /></el-icon><span>{{ point }}</span></li></ul>
-          </div>
-        </section>
-        <section class="dialog-insight chat-panel">
-          <h4>患者沟通关键点</h4>
-          <div v-for="chat in currentRecord.chatPoints" :key="chat.time" class="chat-entry">
-            <div class="chat-head"><span>{{ chat.time }}</span><span class="level-tag" :class="chat.level === '重要' ? 'danger' : 'warning'">{{ chat.level }}</span></div><p>{{ chat.message }}</p>
-          </div>
-        </section>
       </template>
       <template #footer>
-        <div v-if="currentRecord.id" class="dialog-footer-actions">
-          <button class="dialog-close" @click="detailVisible = false">关闭</button>
-          <button class="dark-button" @click="rePush(currentRecord)"><el-icon><RefreshRight /></el-icon>再次推送</button>
-        </div>
+        <el-button @click="profileVisible = false">关闭</el-button>
       </template>
+    </el-dialog>
+    <!-- 再次留言弹窗 -->
+    <el-dialog v-model="followUpVisible" title="再次留言" width="600px" append-to-body>
+      <el-form label-position="top">
+        <el-form-item label="留言用户" required>
+          <el-input :model-value="selectedPatientLabel" disabled />
+        </el-form-item>
+        <el-form-item label="主题" required>
+          <el-input v-model="followUpForm.subject" maxlength="80" show-word-limit placeholder="请输入追问主题" />
+        </el-form-item>
+        <el-form-item label="留言正文" required>
+          <el-input v-model="followUpForm.content" type="textarea" :rows="4" maxlength="1000" show-word-limit placeholder="请输入需要继续咨询的问题" />
+        </el-form-item>
+        <el-form-item label="患者背景">
+          <el-input v-model="followUpForm.patientContext" type="textarea" :rows="2" maxlength="500" placeholder="补充的患者背景信息" />
+        </el-form-item>
+        <div class="form-grid-2">
+          <el-form-item label="紧急度">
+            <el-select v-model="followUpForm.urgency" style="width: 100%">
+              <el-option v-for="opt in URGENCY_OPTIONS" :key="opt.value" :label="opt.label" :value="opt.value" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="期望回复时间">
+            <el-date-picker
+              v-model="followUpForm.expectedReplyAt"
+              type="datetime"
+              placeholder="选择期望回复时间"
+              format="YYYY-MM-DD HH:mm"
+              value-format="YYYY-MM-DDTHH:mm:ss"
+              style="width: 100%"
+            />
+          </el-form-item>
+        </div>
+        <el-form-item label="推送医生">
+          <el-select v-model="followUpForm.doctorIds" multiple collapse-tags collapse-tags-tooltip filterable placeholder="选择接收留言的医生（可多选）" style="width: 100%">
+            <el-option v-for="doc in doctorOptions" :key="doc.id" :label="doctorOptionLabel(doc)" :value="String(doc.id)" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="附件">
+          <el-upload :show-file-list="false" :http-request="handleFollowUpUpload" :accept="UPLOAD_ACCEPT" multiple>
+            <el-button :icon="Upload" :loading="followUpUploading">上传附件</el-button>
+          </el-upload>
+          <div v-if="followUpForm.attachments.length" class="chip-list">
+            <div v-for="(url, index) in followUpForm.attachments" :key="url + index" class="file-chip">
+              <el-icon v-if="isImageFile(fileNameFromUrl(url))"><Picture /></el-icon>
+              <el-icon v-else><Document /></el-icon>
+              <span class="chip-name" @click="openFile(url)">{{ fileNameFromUrl(url) }}</span>
+              <el-icon class="chip-remove" @click="followUpForm.attachments.splice(index, 1)"><Close /></el-icon>
+            </div>
+          </div>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="followUpVisible = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitFollowUp">提交再次留言</el-button>
+      </template>
+    </el-dialog>
+    <!-- 医生小程序端回复弹窗（可真实提交回复） -->
+    <el-dialog v-model="miniVisible" title="" width="420px" append-to-body class="mini-dialog">
+      <div class="phone-frame">
+        <div class="phone-nav">
+          <el-icon><ArrowLeft /></el-icon>
+          <span>医生工作台 · 专业留言</span>
+          <el-icon><More /></el-icon>
+        </div>
+        <div class="phone-body">
+          <div v-if="!miniDetail" class="mini-empty">
+            <el-empty description="暂无可预览的留言，请先在留言记录中打开一条留言" :image-size="80" />
+          </div>
+          <template v-else>
+            <div class="mini-tags">
+              <el-tag size="small" :type="URGENCY_TAG[miniDetail.consultation.urgency] || 'info'" effect="light">
+                {{ URGENCY_TEXT[miniDetail.consultation.urgency] || '普通' }}
+              </el-tag>
+              <el-tag size="small" :type="CONSULT_STATUS_TAG[miniDetail.consultation.status] || 'info'" effect="light">
+                {{ CONSULT_STATUS_TEXT[miniDetail.consultation.status] || miniDetail.consultation.status || MISSING_TEXT }}
+              </el-tag>
+            </div>
+            <div class="mini-patient">
+              <strong>{{ miniDetail.patient?.name || MISSING_TEXT }}</strong>
+              <span>{{ patientNo(miniDetail.patient) || `P${miniDetail.consultation.patientId}` }} · {{ patientMeta(miniDetail.patient) || '—' }}</span>
+            </div>
+            <div class="mini-msg-card">
+              <div class="mini-msg-subject">{{ miniDetail.consultation.subject || MISSING_TEXT }}</div>
+              <p class="mini-msg-content">{{ miniDetail.consultation.content }}</p>
+              <div v-if="!isMissing(miniDetail.consultation.note)" class="mini-msg-note">
+                <span>客服补充：</span>{{ miniDetail.consultation.note }}
+              </div>
+              <div class="mini-msg-time">留言时间：{{ formatTime(miniDetail.consultation.sentAt || miniDetail.consultation.createTime) }}</div>
+            </div>
+
+            <div class="mini-suggest">
+              <div class="mini-suggest-label">快捷建议</div>
+              <div class="mini-suggest-tags">
+                <button
+                  v-for="tip in QUICK_REPLY_TIPS"
+                  :key="tip"
+                  type="button"
+                  class="mini-tip-btn"
+                  @click="appendQuickTip(tip)"
+                >{{ tip }}</button>
+              </div>
+            </div>
+
+            <el-input
+              v-model="miniReply.content"
+              type="textarea"
+              :rows="4"
+              maxlength="1000"
+              show-word-limit
+              placeholder="请输入医生回复内容"
+              class="mini-reply-input"
+            />
+
+            <div class="mini-attach-row">
+              <el-upload :show-file-list="false" :http-request="handleMiniUpload" :accept="UPLOAD_ACCEPT" multiple>
+                <el-button size="small" :icon="Upload" :loading="miniUploading">附件</el-button>
+              </el-upload>
+              <div v-if="miniReply.attachments.length" class="chip-list mini-chip-list">
+                <div v-for="(url, index) in miniReply.attachments" :key="url + index" class="file-chip mini-chip">
+                  <el-icon v-if="isImageFile(fileNameFromUrl(url))"><Picture /></el-icon>
+                  <el-icon v-else><Document /></el-icon>
+                  <span class="chip-name" @click="openFile(url)">{{ fileNameFromUrl(url) }}</span>
+                  <el-icon class="chip-remove" @click="miniReply.attachments.splice(index, 1)"><Close /></el-icon>
+                </div>
+              </div>
+            </div>
+
+            <div class="mini-switch-row">
+              <span>补充回复</span>
+              <el-switch v-model="miniReply.supplemental" />
+            </div>
+          </template>
+        </div>
+        <div v-if="miniDetail" class="phone-footer">
+          <el-button type="primary" round :loading="miniSubmitting" @click="submitMiniReply">提交回复</el-button>
+        </div>
+      </div>
     </el-dialog>
   </div>
 </template>
-
 <script setup>
-import { computed, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { computed, onMounted, reactive, ref } from 'vue'
 import {
+  ArrowLeft,
   Bell,
-  ChatDotSquare,
+  ChatDotRound,
   CircleCheck,
-  Clock,
-  MagicStick,
-  MuteNotification,
+  CircleClose,
+  Close,
+  CopyDocument,
+  Document,
+  EditPen,
+  Monitor,
+  More,
+  Picture,
+  Plus,
   Promotion,
-  RefreshRight,
   Search,
-  TrendCharts,
-  User,
-  UserFilled,
-  View,
-  WarningFilled
+  Upload,
+  User
 } from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import {
+  closeConsultationById,
+  createConsultation,
+  createConsultationFollowUpById,
+  forwardConsultationReplyToUserById,
+  getConsultationById,
+  getConsultationPage,
+  getConsultationStats,
+  getConsultationsByPatientId,
+  markConsultationReplyReadById,
+  replyMyConsultationById,
+  resolveConsultationById,
+  updateConsultationInternalNoteById,
+  getDoctorsOptions,
+  getDictDepartmentList,
+  uploadFile
+} from '../../api/index.js'
+import { formatTime, isMissing, resolveFileUrl, toPage } from '../../utils/index.js'
+import {
+  CONSULT_STATUS_TAG,
+  CONSULT_STATUS_TEXT,
+  MISSING_TEXT,
+  PRIORITY_TAG,
+  PRIORITY_TEXT,
+  URGENCY_OPTIONS,
+  URGENCY_TAG,
+  URGENCY_TEXT,
+  avatarColor,
+  displayText,
+  doctorViewStatus,
+  fileNameFromUrl,
+  isImageFile,
+  maskPhone,
+  parseAttachmentList,
+  patientDisease,
+  patientHealthSummary,
+  patientMeta,
+  patientNo,
+  patientSurgery,
+  patientSymptom
+} from './utils.js'
 
+/* ----------------------------- 常量 ----------------------------- */
+const UPLOAD_ACCEPT = '.jpg,.jpeg,.png,.gif,.webp,.bmp,.pdf,.doc,.docx,.xls,.xlsx'
+const QUICK_REPLY_TIPS = ['建议尽快线下复查', '注意休息，清淡饮食', '遵医嘱按时用药', '保持伤口清洁干燥']
+const PAGE_SIZE = 20
+
+/* ----------------------------- 页面级状态 ----------------------------- */
+const pageLoading = ref(false)
+const stats = reactive({ total: 0, pending: 0, replied: 0, closed: 0 })
+
+// 左侧用户面板
+const patientKeyword = ref('')
+const patientLoading = ref(false)
+const patientCards = ref([])
+const selectedPatientId = ref('')
+const selectedPatientCache = ref({})
+
+// 右侧 tab 与留言记录
 const activeTab = ref('create')
-const keyword = ref('')
-const selectedPatient = ref(null)
-const selectedDoctorIds = ref([])
-const remark = ref('')
-const detailVisible = ref(false)
-const currentRecord = ref({})
+const recordLoading = ref(false)
+const recordList = ref([])
+const recordTotal = ref(0)
+const recordPage = ref(1)
+const recordPageSize = ref(PAGE_SIZE)
 
-const pediatricDoctors = [
-  { id: 1, name: '周医生', title: '主治', department: '儿科', priority: 2, avatar: 'https://randomuser.me/api/portraits/men/44.jpg', avatarColor: '#7c3aed' },
-  { id: 2, name: '孙主任', title: '主任', department: '儿科', priority: 3, avatar: 'https://randomuser.me/api/portraits/women/65.jpg', avatarColor: '#db2777' }
-]
+// 基础字典
+const doctorOptions = ref([])
+const departmentOptions = ref([])
 
-const patientList = ref([
-  {
-    id: 'P10086',
-    name: '张小美',
-    teamCount: 3,
-    urgent: false,
-    urgentText: '',
-    diseaseTags: ['孕期头晕', '轻度贫血'],
-    avatar: 'https://randomuser.me/api/portraits/women/68.jpg',
-    avatarColor: '#b91c1c',
-    aiGroups: [{ title: '孕期评估', points: ['贫血指标偏低', '头晕多为孕中期常见症状', '建议近期复查血常规'] }],
-    chatPoints: [{ time: '2026-02-04 10:25:00', message: '最近经常头晕怎么办？', level: '重要' }],
-    doctors: [{ id: 11, name: '陈医生', title: '住院', department: '妇产科', priority: 1, avatar: 'https://randomuser.me/api/portraits/men/32.jpg', avatarColor: '#0284c7' }]
-  },
-  {
-    id: 'P10087',
-    name: '李明',
-    teamCount: 2,
-    urgent: false,
-    urgentText: '',
-    diseaseTags: ['感冒', '轻度咳嗽'],
-    avatar: 'https://randomuser.me/api/portraits/men/59.jpg',
-    avatarColor: '#0f766e',
-    aiGroups: [{ title: '症状分析', points: ['上呼吸道感染', '暂无持续发热表现', '建议对症处理并观察'] }],
-    chatPoints: [{ time: '2026-02-04 11:10:00', message: '咳嗽一直不好', level: '一般' }],
-    doctors: [{ id: 12, name: '吴医生', title: '主治', department: '呼吸内科', priority: 1, avatar: 'https://randomuser.me/api/portraits/men/51.jpg', avatarColor: '#2563eb' }]
-  },
-  {
-    id: 'P10088',
-    name: '王芳',
-    teamCount: 2,
-    urgent: true,
-    urgentText: '儿童发热，体温39度',
-    diseaseTags: ['儿童发热'],
-    avatar: 'https://randomuser.me/api/portraits/women/44.jpg',
-    avatarColor: '#be123c',
-    aiGroups: [
-      { title: '紧急情况', points: ['儿童发热，体温39度', '需立即关注', '患者情绪焦虑'] },
-      { title: '处理建议', points: ['建议立即物理降温', '可服用儿童退烧药', '密切观察体温变化', '如持续高热建议急诊'] }
-    ],
-    chatPoints: [
-      { time: '2026-02-04 14:25:00', message: '孩子发烧到39度了，怎么办？', level: '重要' },
-      { time: '2026-02-04 14:15:00', message: '您好，孩子突然发烧了', level: '重要' }
-    ],
-    doctors: pediatricDoctors
-  },
-  {
-    id: 'P10089',
-    name: '赵强',
-    teamCount: 1,
-    urgent: false,
-    urgentText: '',
-    diseaseTags: ['腰椎间盘突出', '慢性腰痛'],
-    avatar: 'https://randomuser.me/api/portraits/men/22.jpg',
-    avatarColor: '#334155',
-    aiGroups: [{ title: '病情评估', points: ['慢性腰痛，活动受限', '建议结合影像复查', '避免久坐和负重'] }],
-    chatPoints: [{ time: '2026-02-03 09:10:00', message: '腰反复疼', level: '一般' }],
-    doctors: [{ id: 13, name: '郑医生', title: '主治', department: '骨科', priority: 1, avatar: 'https://randomuser.me/api/portraits/men/29.jpg', avatarColor: '#475569' }]
-  }
-])
+// 详情
+const detailLoading = ref(false)
+const detailData = ref(null)
+const internalNote = ref('')
 
-const pushRecords = ref([
-  {
-    recordId: 1,
-    id: 'P10086',
-    name: '张小美',
-    doctorName: '陈医生',
-    doctorTitle: '住院',
-    diseaseTags: ['孕期头晕', '轻度贫血'],
-    read: true,
-    aiCount: 4,
-    aiBrief: '症状分析等',
-    chatCount: 3,
-    lastChatDate: '2026-02-04',
-    pushTime: '2026-02-04 14:35:00',
-    readTime: '2026-02-04 14:40:00',
-    genderAge: '女 / 28岁',
-    phone: '134****3456',
-    insuranceNo: 'INS-2024-006789',
-    avatar: patientList.value[0].avatar,
-    avatarColor: patientList.value[0].avatarColor,
-    aiGroups: [{ title: '孕期评估', points: ['贫血指标偏低', '头晕多为孕中期常见症状', '建议近期复查血常规'] }],
-    chatPoints: [{ time: '2026-02-04 10:25:00', message: '最近经常头晕怎么办？', level: '重要' }]
-  },
-  {
-    recordId: 2,
-    id: 'P10088',
-    name: '王芳',
-    doctorName: '周医生',
-    doctorTitle: '主治',
-    diseaseTags: ['儿童发热'],
-    read: false,
-    aiCount: 2,
-    aiBrief: '紧急情况等',
-    chatCount: 2,
-    lastChatDate: '2026-02-04',
-    pushTime: '2026-02-04 14:30:00',
-    readTime: '',
-    genderAge: '女 / 35岁',
-    phone: '132****1234',
-    insuranceNo: 'INS-2024-006790',
-    avatar: patientList.value[2].avatar,
-    avatarColor: patientList.value[2].avatarColor,
-    aiGroups: patientList.value[2].aiGroups,
-    chatPoints: patientList.value[2].chatPoints
-  },
-  {
-    recordId: 3,
-    id: 'P10091',
-    name: '刘洋',
-    doctorName: '杨医生',
-    doctorTitle: '主治',
-    diseaseTags: ['高血压', '血压不稳'],
-    read: true,
-    aiCount: 3,
-    aiBrief: '病情监测等',
-    chatCount: 2,
-    lastChatDate: '2026-02-04',
-    pushTime: '2026-02-04 14:20:00',
-    readTime: '2026-02-04 14:25:00',
-    genderAge: '男 / 62岁',
-    phone: '134****3456',
-    insuranceNo: 'INS-2024-006789',
-    avatar: 'https://randomuser.me/api/portraits/men/11.jpg',
-    avatarColor: '#3f3f46',
-    aiGroups: [
-      { title: '病情监测', points: ['血压波动明显', '需要调整用药方案', '患者依从性良好'] },
-      { title: '检查建议', points: ['建议24小时动态血压监测', '评估血压波动规律'] },
-      { title: '用药调整', points: ['可能需要调整降压药剂量', '建议复诊评估'] }
-    ],
-    chatPoints: [
-      { time: '2026-02-04 14:18:00', message: '血压一直不稳定，是什么原因？', level: '重要' },
-      { time: '2026-01-25 16:20:00', message: '降压药是否需要调整？', level: '一般' }
-    ]
-  }
-])
+// 弹窗
+const profileVisible = ref(false)
+const followUpVisible = ref(false)
+const miniVisible = ref(false)
+const miniDetail = ref(null)
+// 发起留言表单
+const createEmptyForm = () => ({
+  subject: '',
+  content: '',
+  patientContext: '',
+  note: '',
+  urgency: 'NORMAL',
+  expectedReplyAt: '',
+  doctorIds: [],
+  attachments: []
+})
+const form = reactive(createEmptyForm())
+const formUploading = ref(false)
+const submitting = ref(false)
 
-const filteredPatients = computed(() => {
-  const search = keyword.value.toLowerCase()
-  if (!search) return patientList.value
-  return patientList.value.filter((patient) => {
-    return patient.name.toLowerCase().includes(search) || patient.id.toLowerCase().includes(search)
+// 再次留言表单
+const followUpForm = reactive(createEmptyForm())
+const followUpUploading = ref(false)
+
+// 医生小程序回复（提交接口待确认，暂不接入）
+const miniReply = reactive({ content: '', attachments: [], supplemental: false })
+const miniUploading = ref(false)
+const miniSubmitting = ref(false)
+
+/* ----------------------------- 计算属性 ----------------------------- */
+const totalUnread = computed(() =>
+  patientCards.value.reduce((sum, item) => sum + (Number(item.unreadReplies) || 0), 0)
+)
+
+const filteredPatientCards = computed(() => {
+  const keyword = patientKeyword.value.trim().toLowerCase()
+  if (!keyword) return patientCards.value
+  return patientCards.value.filter((item) => {
+    const name = String(item.patientName || '').toLowerCase()
+    const no = String(item.patientId || '').toLowerCase()
+    return name.includes(keyword) || no.includes(keyword)
   })
 })
 
-const choosePatient = (patient) => {
-  selectedPatient.value = patient
-  selectedDoctorIds.value = []
+const selectedPatientLabel = computed(() => {
+  if (!selectedPatientId.value) return ''
+  const card = patientCards.value.find((item) => String(item.patientId) === String(selectedPatientId.value))
+  const cached = selectedPatientCache.value[selectedPatientId.value]
+  const name = card?.patientName || cached?.name || ''
+  return name ? `${name}（P${selectedPatientId.value}）` : `P${selectedPatientId.value}`
+})
+
+const detailAttachments = computed(() =>
+  detailData.value ? parseAttachmentList(detailData.value.consultation?.attachmentJson) : []
+)
+
+const detailImageUrls = computed(() =>
+  detailAttachments.value.filter((file) => isImageFile(file.fileName)).map((file) => resolveFileUrl(file.fileUrl))
+)
+
+const sortedReplies = computed(() => {
+  const replies = detailData.value?.replies || []
+  return [...replies].sort((a, b) => new Date(b.createTime || 0).getTime() - new Date(a.createTime || 0).getTime())
+})
+
+const repliedDoctorIds = computed(() => {
+  const set = new Set()
+  ;(detailData.value?.replies || []).forEach((reply) => {
+    if (reply.doctorId !== undefined && reply.doctorId !== null) set.add(String(reply.doctorId))
+  })
+  return set
+})
+
+/* ----------------------------- 医生字典辅助 ----------------------------- */
+const doctorMap = computed(() => {
+  const map = new Map()
+  doctorOptions.value.forEach((doc) => map.set(String(doc.id), doc))
+  return map
+})
+
+const departmentMap = computed(() => {
+  const map = new Map()
+  departmentOptions.value.forEach((dept) => map.set(String(dept.id), dept))
+  return map
+})
+
+const getDoctor = (doctorId) => doctorMap.value.get(String(doctorId))
+
+const doctorName = (doctorId) => getDoctor(doctorId)?.name || `医生${String(doctorId ?? '').slice(-4) || ''}`
+
+const doctorTitleDept = (doctorId) => {
+  const doc = getDoctor(doctorId)
+  if (!doc) return MISSING_TEXT
+  const dept = departmentMap.value.get(String(doc.departmentId))?.name
+  return [doc.title, dept].filter(Boolean).join('·') || MISSING_TEXT
 }
 
-const doctorTitleClass = (title) => {
-  if (title === '主任') return 'badge-green'
-  if (title === '住院') return 'badge-red'
-  return 'badge-blue'
+const resolveAvatar = (doctorId) => {
+  const avatar = getDoctor(doctorId)?.avatar
+  return avatar ? resolveFileUrl(avatar) : ''
 }
 
-const hideImage = (event) => {
-  event.target.style.display = 'none'
+const doctorOptionLabel = (doc) => {
+  const dept = departmentMap.value.get(String(doc.departmentId))?.name
+  return [doc.name, [doc.title, dept].filter(Boolean).join('·')].filter(Boolean).join('｜')
+}
+/* ----------------------------- 数据加载 ----------------------------- */
+const fetchStats = async () => {
+  try {
+    const params = selectedPatientId.value ? { patientId: String(selectedPatientId.value) } : {}
+    const data = await getConsultationStats(params)
+    stats.total = Number(data?.total) || 0
+    stats.pending = Number(data?.pending) || 0
+    stats.replied = Number(data?.replied) || 0
+    stats.closed = Number(data?.closed) || 0
+  } catch (error) {
+    ElMessage.error('统计数据加载失败')
+  }
 }
 
-const handlePush = () => {
-  if (!selectedPatient.value || selectedDoctorIds.value.length === 0) return
-  ElMessage.success(`已推送给 ${selectedDoctorIds.value.length} 位医生`)
+// 患者列表由咨询分页结果按 patientId 去重聚合而来（无独立患者列表接口）
+const fetchPatientCards = async () => {
+  patientLoading.value = true
+  try {
+    const data = await getConsultationPage({ page: 1, pageSize: 100 })
+    const page = toPage(data)
+    const merged = new Map()
+    page.list.forEach((row) => {
+      const pid = String(row.patientId)
+      const existing = merged.get(pid)
+      if (existing) {
+        existing.doctorCount = Math.max(Number(existing.doctorCount) || 0, Number(row.doctorCount) || 0)
+        existing.replyCount = Math.max(Number(existing.replyCount) || 0, Number(row.replyCount) || 0)
+        existing.unreadReplies = (Number(existing.unreadReplies) || 0) + (Number(row.unreadReplies) || 0)
+        if (row.patientName) existing.patientName = row.patientName
+      } else {
+        merged.set(pid, {
+          patientId: pid,
+          patientName: row.patientName || '',
+          doctorCount: Number(row.doctorCount) || 0,
+          replyCount: Number(row.replyCount) || 0,
+          unreadReplies: Number(row.unreadReplies) || 0
+        })
+      }
+    })
+    patientCards.value = Array.from(merged.values())
+  } catch (error) {
+    ElMessage.error('用户列表加载失败')
+  } finally {
+    patientLoading.value = false
+  }
 }
 
-const openDetail = (record) => {
-  currentRecord.value = record
-  detailVisible.value = true
+const fetchRecords = async () => {
+  recordLoading.value = true
+  try {
+    const params = { page: recordPage.value, pageSize: recordPageSize.value }
+    const data = selectedPatientId.value
+      ? await getConsultationsByPatientId(String(selectedPatientId.value), params)
+      : await getConsultationPage(params)
+    const page = toPage(data)
+    recordList.value = page.list
+    recordTotal.value = page.total
+  } catch (error) {
+    ElMessage.error('留言记录加载失败')
+  } finally {
+    recordLoading.value = false
+  }
 }
 
-const rePush = (record) => {
-  ElMessage.success(`已再次推送：${record.name}`)
+const refreshAll = async () => {
+  await Promise.all([fetchStats(), fetchPatientCards()])
+  await fetchRecords()
 }
+
+const loadBaseOptions = async () => {
+  try {
+    const [doctors, departments] = await Promise.all([getDoctorsOptions(), getDictDepartmentList()])
+    doctorOptions.value = Array.isArray(doctors) ? doctors : []
+    departmentOptions.value = Array.isArray(departments) ? departments : []
+  } catch (error) {
+    ElMessage.error('医生 / 科室字典加载失败')
+  }
+}
+/* ----------------------------- 左侧患者卡片辅助 ----------------------------- */
+const patientCardNo = (item) => {
+  const cached = selectedPatientCache.value[item.patientId]
+  return cached ? patientNo(cached) || `P${item.patientId}` : `P${item.patientId}`
+}
+
+const patientCardMeta = (item) => {
+  const cached = selectedPatientCache.value[item.patientId]
+  return cached ? patientMeta(cached) || '—' : '—'
+}
+
+const patientCardDisease = (item) => {
+  const cached = selectedPatientCache.value[item.patientId]
+  if (cached) {
+    const disease = patientDisease(cached) || patientSymptom(cached)
+    return disease || MISSING_TEXT
+  }
+  return MISSING_TEXT
+}
+
+const selectPatient = async (item) => {
+  selectedPatientId.value = String(item.patientId)
+  recordPage.value = 1
+  await Promise.all([fetchStats(), fetchRecords()])
+}
+
+/* ----------------------------- 附件上传 ----------------------------- */
+const handleFormUpload = async (option) => {
+  formUploading.value = true
+  try {
+    const url = await uploadFile(option.file, 'attachment')
+    form.attachments.push(String(url))
+    option.onSuccess?.(url)
+    ElMessage.success('附件上传成功')
+  } catch (error) {
+    option.onError?.(error)
+    ElMessage.error('附件上传失败')
+  } finally {
+    formUploading.value = false
+  }
+}
+
+const handleFollowUpUpload = async (option) => {
+  followUpUploading.value = true
+  try {
+    const url = await uploadFile(option.file, 'attachment')
+    followUpForm.attachments.push(String(url))
+    option.onSuccess?.(url)
+    ElMessage.success('附件上传成功')
+  } catch (error) {
+    option.onError?.(error)
+    ElMessage.error('附件上传失败')
+  } finally {
+    followUpUploading.value = false
+  }
+}
+
+const removeFormAttachment = (index) => form.attachments.splice(index, 1)
+
+const openFile = (url) => {
+  const resolved = resolveFileUrl(url)
+  window.open(resolved, '_blank', 'noopener')
+}
+
+/* ----------------------------- 发起留言 ----------------------------- */
+const resetForm = () => {
+  Object.assign(form, createEmptyForm())
+}
+
+const submitConsultation = async () => {
+  if (!selectedPatientId.value) {
+    ElMessage.warning('请先在左侧选择用户')
+    return
+  }
+  if (isMissing(form.subject)) {
+    ElMessage.warning('请输入主题')
+    return
+  }
+  if (isMissing(form.content)) {
+    ElMessage.warning('请输入留言正文')
+    return
+  }
+  submitting.value = true
+  try {
+    const payload = {
+      patientId: String(selectedPatientId.value),
+      subject: form.subject,
+      content: form.content,
+      patientContext: form.patientContext || undefined,
+      note: form.note || undefined,
+      urgency: form.urgency,
+      expectedReplyAt: form.expectedReplyAt || undefined,
+      doctorIds: form.doctorIds.map((id) => String(id)),
+      attachments: form.attachments
+    }
+    await createConsultation(payload)
+    ElMessage.success('留言提交成功')
+    resetForm()
+    activeTab.value = 'record'
+    recordPage.value = 1
+    await refreshAll()
+  } catch (error) {
+    ElMessage.error('留言提交失败')
+  } finally {
+    submitting.value = false
+  }
+}
+/* ----------------------------- 留言详情 ----------------------------- */
+const composePatientContext = (patient) => {
+  if (!patient) return MISSING_TEXT
+  const parts = []
+  const disease = patientDisease(patient)
+  if (disease) parts.push(`疾病：${disease}`)
+  const surgery = patientSurgery(patient)
+  if (surgery) parts.push(`手术情况：${surgery}`)
+  const symptom = patientSymptom(patient)
+  if (symptom) parts.push(`主要症状：${symptom}`)
+  return parts.length ? parts.join('；') : MISSING_TEXT
+}
+
+const replyImageUrls = (attachmentJson) =>
+  parseAttachmentList(attachmentJson)
+    .filter((file) => isImageFile(file.fileName))
+    .map((file) => resolveFileUrl(file.fileUrl))
+
+const openDetail = async (id) => {
+  detailLoading.value = true
+  detailData.value = null
+  try {
+    const data = await getConsultationById(String(id))
+    detailData.value = data
+    internalNote.value = data.consultation?.internalNote || ''
+    if (data.patient) {
+      selectedPatientCache.value[String(data.patient.id)] = data.patient
+    }
+    // 未读回复并行标记已读（不阻塞渲染）
+    const unreadReplies = (data.replies || []).filter((reply) => reply.unread)
+    if (unreadReplies.length) {
+      Promise.all(
+        unreadReplies.map((reply) =>
+          markConsultationReplyReadById(String(id), String(reply.id)).catch(() => null)
+        )
+      ).then(() => {
+        unreadReplies.forEach((reply) => {
+          reply.unread = false
+        })
+        fetchPatientCards()
+      })
+    }
+  } catch (error) {
+    ElMessage.error('留言详情加载失败')
+  } finally {
+    detailLoading.value = false
+  }
+}
+
+const backToList = () => {
+  detailData.value = null
+  fetchRecords()
+  fetchStats()
+}
+
+const copyReply = async (reply) => {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(reply.content || '')
+    } else {
+      const textarea = document.createElement('textarea')
+      textarea.value = reply.content || ''
+      document.body.appendChild(textarea)
+      textarea.select()
+      document.execCommand('copy')
+      document.body.removeChild(textarea)
+    }
+    ElMessage.success('回复内容已复制')
+  } catch (error) {
+    ElMessage.error('复制失败')
+  }
+}
+
+const forwardReply = async (reply) => {
+  if (!detailData.value) return
+  try {
+    await ElMessageBox.confirm('确认将该医生回复发送给用户？发送后会进入患者沟通会话。', '发送给用户', {
+      confirmButtonText: '发送',
+      cancelButtonText: '取消',
+      type: 'info'
+    })
+  } catch (action) {
+    return
+  }
+  try {
+    await forwardConsultationReplyToUserById(
+      String(detailData.value.consultation.id),
+      String(reply.id)
+    )
+    ElMessage.success('已发送给用户')
+    if (reply.unread) {
+      markConsultationReplyReadById(
+        String(detailData.value.consultation.id),
+        String(reply.id)
+      ).catch(() => null)
+      reply.unread = false
+    }
+    await Promise.all([fetchPatientCards(), fetchStats()])
+  } catch (error) {
+    ElMessage.error('发送失败')
+  }
+}
+
+const saveInternalNote = async () => {
+  if (!detailData.value) return
+  try {
+    await updateConsultationInternalNoteById(
+      String(detailData.value.consultation.id),
+      internalNote.value || ''
+    )
+    detailData.value.consultation.internalNote = internalNote.value
+    ElMessage.success('内部备注已保存')
+  } catch (error) {
+    ElMessage.error('内部备注保存失败')
+  }
+}
+
+const confirmResolve = async (id) => {
+  try {
+    await ElMessageBox.confirm('确认标记该留言为已解决？', '标记已解决', {
+      confirmButtonText: '确认',
+      cancelButtonText: '取消',
+      type: 'success'
+    })
+  } catch (action) {
+    return
+  }
+  try {
+    await resolveConsultationById(String(id))
+    ElMessage.success('已标记为已解决')
+    await openDetail(String(id))
+    await refreshAll()
+  } catch (error) {
+    ElMessage.error('操作失败')
+  }
+}
+
+const confirmClose = async (id) => {
+  try {
+    await ElMessageBox.confirm('确认关闭该留言？关闭后不再接收医生回复。', '关闭留言', {
+      confirmButtonText: '确认关闭',
+      cancelButtonText: '取消',
+      type: 'warning'
+    })
+  } catch (action) {
+    return
+  }
+  try {
+    await closeConsultationById(String(id))
+    ElMessage.success('留言已关闭')
+    if (detailData.value && String(detailData.value.consultation.id) === String(id)) {
+      await openDetail(String(id))
+    }
+    await refreshAll()
+  } catch (error) {
+    ElMessage.error('操作失败')
+  }
+}
+/* ----------------------------- 再次留言 ----------------------------- */
+const openFollowUp = () => {
+  if (!detailData.value) return
+  Object.assign(followUpForm, createEmptyForm())
+  followUpForm.subject = detailData.value.consultation?.subject
+    ? `追问：${detailData.value.consultation.subject}`
+    : ''
+  followUpForm.patientContext = detailData.value.consultation?.patientContext || ''
+  followUpVisible.value = true
+}
+
+const submitFollowUp = async () => {
+  if (!detailData.value) return
+  if (isMissing(followUpForm.subject)) {
+    ElMessage.warning('请输入主题')
+    return
+  }
+  if (isMissing(followUpForm.content)) {
+    ElMessage.warning('请输入留言正文')
+    return
+  }
+  submitting.value = true
+  try {
+    const payload = {
+      patientId: String(detailData.value.consultation.patientId),
+      subject: followUpForm.subject,
+      content: followUpForm.content,
+      patientContext: followUpForm.patientContext || undefined,
+      urgency: followUpForm.urgency,
+      expectedReplyAt: followUpForm.expectedReplyAt || undefined,
+      doctorIds: followUpForm.doctorIds.map((id) => String(id)),
+      attachments: followUpForm.attachments,
+      parentId: String(detailData.value.consultation.id)
+    }
+    await createConsultationFollowUpById(String(detailData.value.consultation.id), payload)
+    ElMessage.success('再次留言提交成功')
+    followUpVisible.value = false
+    recordPage.value = 1
+    await refreshAll()
+  } catch (error) {
+    ElMessage.error('再次留言提交失败')
+  } finally {
+    submitting.value = false
+  }
+}
+
+/* ----------------------------- 医生小程序端（可真实提交回复） ----------------------------- */
+const openMiniPreview = async (consultationId) => {
+  miniReply.content = ''
+  miniReply.attachments = []
+  miniReply.supplemental = false
+  miniDetail.value = null
+  miniVisible.value = true
+  const targetId = consultationId || detailData.value?.consultation?.id || recordList.value[0]?.consultation?.id
+  if (!targetId) return
+  try {
+    miniDetail.value = await getConsultationById(String(targetId))
+  } catch (error) {
+    ElMessage.error('留言加载失败，请从留言记录中打开具体留言后再预览')
+  }
+}
+
+const appendQuickTip = (tip) => {
+  miniReply.content = miniReply.content ? `${miniReply.content}\n${tip}` : tip
+}
+
+const handleMiniUpload = async (option) => {
+  miniUploading.value = true
+  try {
+    const url = await uploadFile(option.file, 'attachment')
+    miniReply.attachments.push(String(url))
+    option.onSuccess?.(url)
+    ElMessage.success('附件上传成功')
+  } catch (error) {
+    option.onError?.(error)
+    ElMessage.error('附件上传失败')
+  } finally {
+    miniUploading.value = false
+  }
+}
+
+const submitMiniReply = async () => {
+  if (!miniDetail.value) {
+    ElMessage.warning('请先选择一条留言')
+    return
+  }
+  if (isMissing(miniReply.content)) {
+    ElMessage.warning('请输入回复内容')
+    return
+  }
+  miniSubmitting.value = true
+  try {
+    await replyMyConsultationById(String(miniDetail.value.consultation.id), {
+      content: miniReply.content,
+      attachments: miniReply.attachments,
+      supplemental: Boolean(miniReply.supplemental)
+    })
+    ElMessage.success('医生回复提交成功')
+    miniVisible.value = false
+    if (detailData.value && String(detailData.value.consultation.id) === String(miniDetail.value.consultation.id)) {
+      await openDetail(String(miniDetail.value.consultation.id))
+    }
+    await Promise.all([fetchStats(), fetchPatientCards(), fetchRecords()])
+  } catch (error) {
+    ElMessage.error('回复提交失败，请确认当前账号具备医生端权限')
+  } finally {
+    miniSubmitting.value = false
+  }
+}
+
+/* ----------------------------- 分页与挂载 ----------------------------- */
+const onRecordPageChange = async (page) => {
+  recordPage.value = page
+  await fetchRecords()
+}
+
+onMounted(async () => {
+  pageLoading.value = true
+  try {
+    await loadBaseOptions()
+    await refreshAll()
+  } finally {
+    pageLoading.value = false
+  }
+})
 </script>
-
 <style scoped>
-.push-manage-container {
-  min-height: 100%;
-  padding: 28px 30px 40px;
-  background: #f4f7fb;
-  color: #1f2937;
-  box-sizing: border-box;
-}
-
-.page-header h2 {
-  margin: 0 0 8px;
-  font-size: 28px;
-  line-height: 1.25;
-  font-weight: 700;
-}
-
-.page-header p {
-  margin: 0 0 22px;
-  font-size: 16px;
-  color: #5f6b7a;
-}
-
-.stats-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 18px;
-  margin-bottom: 20px;
-}
-
-.stat-card {
-  min-height: 128px;
-  padding: 22px 24px 18px;
-  border: 1px solid #e7eaf0;
-  border-radius: 10px;
-  background: #fff;
-  box-sizing: border-box;
-  box-shadow: 0 6px 18px rgba(31, 41, 55, 0.05);
-  transition: box-shadow 0.2s ease, transform 0.2s ease;
-}
-
-.stat-card:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 10px 24px rgba(31, 41, 55, 0.08);
-}
-
-.stat-head {
+.consult-page {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 16px;
-  font-size: 15px;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
+  min-height: 100%;
+  box-sizing: border-box;
+  background: #f5f7fb;
 }
 
-.stat-icon.gray { color: #8b93a1; font-size: 20px; }
-.stat-icon.green { color: #16b364; font-size: 20px; }
-.stat-icon.orange { color: #ff7a1a; font-size: 20px; }
-.stat-icon.purple { color: #9333ea; font-size: 20px; }
+/* 页头 */
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
 
-.stat-card strong {
-  display: block;
-  margin-bottom: 8px;
-  font-size: 30px;
-  line-height: 1;
+.header-text h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
   color: #111827;
 }
 
-.text-green { color: #16a34a !important; }
-.text-orange { color: #f04400 !important; }
-.text-purple { color: #9333ea !important; }
+.header-text p {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: #94a3b8;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.bell-badge {
+  display: inline-flex;
+}
+
+/* 统计卡片 */
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+}
+
+.stat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px 18px;
+  background: #fff;
+  border: 1px solid #edf1f7;
+  border-radius: 12px;
+  box-shadow: 0 4px 16px rgba(31, 45, 80, 0.05);
+}
+
+.stat-label {
+  font-size: 13px;
+  color: #64748b;
+}
+
+.stat-num {
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.stat-num.gray { color: #475569; }
+.stat-num.red { color: #ef4444; }
+.stat-num.blue { color: #2563eb; }
+.stat-num.green { color: #10b981; }
 
 .stat-card small {
-  font-size: 13px;
-  color: #7b8493;
+  font-size: 12px;
+  color: #94a3b8;
 }
 
-.tab-switch {
-  display: flex;
-  gap: 28px;
-  margin-bottom: 18px;
-  border-bottom: 1px solid #e4e8f0;
-}
-
-.tab-btn {
-  position: relative;
-  height: 46px;
-  padding: 0 2px;
-  border: 0;
-  background: transparent;
-  color: #5f6b7a;
-  font-size: 16px;
-  cursor: pointer;
-}
-
-.tab-btn.active {
-  color: #2563eb;
-  font-weight: 600;
-}
-
-.tab-btn.active::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -1px;
-  height: 3px;
-  border-radius: 3px 3px 0 0;
-  background: #2563eb;
-}
-
-.create-layout {
+/* 主布局 */
+.consult-layout {
   display: grid;
-  grid-template-columns: minmax(360px, 486px) minmax(0, 1fr);
-  gap: 22px;
+  grid-template-columns: 340px minmax(0, 1fr);
+  gap: 16px;
   align-items: start;
 }
 
-
-.patient-panel,
-.setting-panel,
-.records-panel {
-  padding: 24px 22px;
+/* 左侧用户面板 */
+.patient-panel {
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border: 1px solid #edf1f7;
+  border-radius: 12px;
+  box-shadow: 0 4px 16px rgba(31, 45, 80, 0.05);
+  overflow: hidden;
+  max-height: calc(100vh - 230px);
 }
 
-.panel h3 {
-  margin: 0 0 8px;
-  font-size: 18px;
+.panel-head {
+  padding: 16px 16px 8px;
+}
+
+.panel-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.panel-head h3 {
+  margin: 0;
+  font-size: 15px;
   font-weight: 700;
+  color: #1f2937;
 }
 
-.panel-desc {
-  margin: 0 0 18px;
-  font-size: 16px;
-  color: #8a93a3;
+.panel-head p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.unread-pill :deep(.el-badge__content) {
+  position: static;
+  transform: none;
+  border-radius: 10px;
+  padding: 2px 8px;
+  font-size: 12px;
 }
 
 .search-box {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 40px;
-  margin-bottom: 18px;
-  padding: 0 14px;
-  border-radius: 7px;
-  background: #f3f4f7;
-  color: #9aa2af;
+  margin: 8px 16px 12px;
+  padding: 8px 12px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+
+.search-box .el-icon {
+  color: #94a3b8;
 }
 
 .search-box input {
   flex: 1;
-  min-width: 0;
-  border: 0;
-  outline: 0;
+  border: none;
+  outline: none;
   background: transparent;
-  font-size: 14px;
+  font-size: 13px;
+  color: #1f2937;
 }
 
-.patient-list,
+.patient-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 12px 12px;
+}
+
+.patient-card {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 12px;
+  margin-bottom: 10px;
+  background: #fff;
+  border: 1px solid #e8edf4;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: border-color 0.2s, background 0.2s;
+  box-sizing: border-box;
+}
+
+.patient-card:hover {
+  border-color: #93c5fd;
+  background: #f8fbff;
+}
+
+.patient-card.selected {
+  border-color: #2563eb;
+  background: #eff6ff;
+  box-shadow: 0 0 0 1px #2563eb inset;
+}
+
+.patient-avatar {
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-weight: 700;
+  font-size: 16px;
+}
+
+.patient-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.patient-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.patient-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: #1f2937;
+}
+
+.patient-meta,
+.patient-disease,
+.patient-foot {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #64748b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.patient-disease {
+  color: #475569;
+}
+
+.patient-foot {
+  color: #2563eb;
+}
+/* 右侧主面板 */
+.main-panel {
+  min-width: 0;
+}
+
+.content-card {
+  background: #fff;
+  border: 1px solid #edf1f7;
+  border-radius: 12px;
+  box-shadow: 0 4px 16px rgba(31, 45, 80, 0.05);
+  padding: 18px;
+}
+
+.tab-switch {
+  display: flex;
+  gap: 8px;
+  border-bottom: 1px solid #edf1f7;
+  margin-bottom: 18px;
+}
+
+.tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 18px;
+  border: none;
+  background: transparent;
+  font-size: 14px;
+  color: #64748b;
+  cursor: pointer;
+  position: relative;
+  border-radius: 8px 8px 0 0;
+}
+
+.tab-btn.active {
+  color: #2563eb;
+  font-weight: 700;
+}
+
+.tab-btn.active::after {
+  content: '';
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: -1px;
+  height: 2px;
+  background: #2563eb;
+  border-radius: 2px;
+}
+
+.tab-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ef4444;
+}
+
+.tab-body {
+  min-height: 320px;
+}
+
+/* 表单 */
+.form-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 16px;
+}
+
+.consult-form :deep(.el-form-item) {
+  margin-bottom: 16px;
+}
+
+.upload-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.upload-hint {
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.form-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid #f1f5f9;
+}
+
+/* 标签 */
+.red-dot-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: 10px;
+  background: #fef2f2;
+  color: #ef4444;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.blue-tag {
+  padding: 1px 8px;
+  border-radius: 10px;
+  background: #eff6ff;
+  color: #2563eb;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* 附件 chips */
+.chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.file-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 240px;
+  padding: 6px 10px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  font-size: 12px;
+  color: #334155;
+  cursor: default;
+}
+
+.file-chip .chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.file-chip .chip-remove {
+  color: #94a3b8;
+  cursor: pointer;
+}
+
+.file-chip .chip-remove:hover {
+  color: #ef4444;
+}
+
+.attach-thumb {
+  width: 72px;
+  height: 72px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+}
+
+/* 留言记录 */
 .record-list {
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
 
-.patient-card {
-  display: flex;
-  gap: 14px;
-  min-height: 118px;
-  padding: 16px 14px;
-  border: 1px solid #e5e8ef;
-  border-radius: 8px;
-  background: #fff;
-  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.03);
-  cursor: pointer;
-  box-sizing: border-box;
-  transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
-}
-
-.patient-card:hover {
-  border-color: #b9d2fb;
-  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.08);
-}
-
-.patient-card.selected {
-  border-color: #3f7feb;
-  background: #eef6ff;
-  box-shadow: 0 7px 18px rgba(37, 99, 235, 0.12);
-}
-
-.patient-card.urgent {
-  border-color: #ffc9c9;
-  background: #fff5f5;
-}
-
-.patient-card.urgent.selected {
-  border-color: #8fb4f7;
-  background: #eef6ff;
-}
-
-.avatar {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
-  overflow: hidden;
-  border-radius: 50%;
-  color: #fff;
-  font-weight: 600;
-}
-
-.avatar img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.avatar-lg { width: 48px; height: 48px; font-size: 18px; }
-.avatar-md { width: 40px; height: 40px; font-size: 15px; }
-
-.patient-main { flex: 1; min-width: 0; }
-.patient-title-row,
-.doctor-name-row,
-.record-name-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.patient-name { font-size: 17px; font-weight: 600; }
-.patient-id { margin: 3px 0 6px; font-size: 14px; color: #6b7280; }
-
-.urgent-line {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  margin: 2px 0 6px;
-  font-size: 13px;
-  color: #e11d2e;
-}
-
-.tag-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 6px 0;
-}
-
-.outline-tag,
-.gray-tag,
-.badge,
-.level-tag,
-.status-pill,
-.dialog-status-pill {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  height: 22px;
-  padding: 0 9px;
-  border-radius: 6px;
-  font-size: 12px;
-  line-height: 1;
-  white-space: nowrap;
-  box-sizing: border-box;
-}
-
-.outline-tag {
-  border: 1px solid #cfd6df;
-  background: #fff;
-  color: #333b46;
-}
-
-.gray-tag {
-  background: #f0f2f5;
-  color: #333b46;
-}
-
-.team-text {
-  margin-top: 6px;
-  font-size: 13px;
-  color: #9aa2af;
-}
-
-.setting-panel { min-height: 760px; }
-
-.empty-state {
-  min-height: 620px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  color: #a0a8b5;
-}
-
-.empty-icon { margin-bottom: 18px; font-size: 64px; color: #c3c9d3; }
-.empty-state p { margin: 0 0 10px; font-size: 18px; color: #9aa3b1; }
-.empty-state .empty-title { color: #8f98a6; }
-
-.section-heading {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
-  font-size: 17px;
-  font-weight: 700;
-}
-
-.section-heading.dark { color: #20242a; }
-.section-heading.purple { color: #6d28d9; }
-.section-heading.blue { color: #254b9a; }
-
-.selected-disease { min-height: 42px; margin-bottom: 14px; }
-
-.insight-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-  margin-bottom: 16px;
-}
-
-.insight-panel {
+.record-card {
+  padding: 14px 16px;
+  border: 1px solid #e8edf4;
   border-radius: 10px;
-  padding: 16px;
-  margin-bottom: 0;
-  box-sizing: border-box;
+  cursor: pointer;
+  transition: border-color 0.2s, box-shadow 0.2s;
 }
 
-.ai-panel {
-  border: 1px solid #eadcff;
-  background: #fbf5ff;
+.record-card:hover {
+  border-color: #93c5fd;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.08);
 }
 
-.chat-panel {
-  border: 1px solid #dceaff;
-  background: #eef6ff;
-}
-
-.ai-group,
-.chat-entry {
-  margin-top: 12px;
-  padding: 12px 14px;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.9);
-  background: #fff;
-  box-shadow: 0 4px 12px rgba(76, 29, 149, 0.04);
-}
-
-.group-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 8px;
-  color: #5d319f;
-}
-
-.group-head strong { font-size: 14px; }
-.level-tag.danger { color: #e11d48; background: #ffe9ec; }
-.level-tag.warning { color: #d97706; background: #fff2df; }
-
-.ai-group ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.ai-group li {
-  display: flex;
-  align-items: flex-start;
-  gap: 7px;
-  margin: 7px 0;
-  font-size: 14px;
-  color: #374151;
-}
-
-.ai-group li .el-icon { margin-top: 2px; color: #a855f7; }
-
-.chat-head {
+.record-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 9px;
-  font-size: 13px;
-  color: #6b7280;
 }
 
-.chat-entry p {
-  margin: 0;
+.record-title-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.record-subject {
   font-size: 15px;
-  line-height: 1.5;
   color: #1f2937;
+}
+
+.record-time {
+  font-size: 12px;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+
+.record-content {
+  margin: 10px 0 8px;
+  font-size: 13px;
+  color: #475569;
+  line-height: 1.6;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.record-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #64748b;
+  flex-wrap: wrap;
+}
+
+.meta-dot {
+  color: #cbd5e1;
+}
+
+.pager {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+/* 详情视图 */
+.detail-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  border: none;
+  background: transparent;
+  color: #2563eb;
+  font-size: 13px;
+  cursor: pointer;
+  padding: 4px 0;
+}
+
+.back-link:hover {
+  text-decoration: underline;
+}
+
+.detail-head {
+  padding: 18px;
+}
+
+.detail-title-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.detail-title-line h3 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  color: #111827;
+}
+
+.detail-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: 13px;
+  color: #64748b;
+  flex-wrap: wrap;
+}
+
+.detail-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+
+.detail-section {
+  padding: 18px;
+}
+
+.section-title {
+  margin: 0 0 6px;
+  font-size: 15px;
+  font-weight: 700;
+  color: #1f2937;
+}
+
+.section-subtitle {
+  margin: 0 0 14px;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.section-head-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.content-text {
+  margin: 8px 0;
+  font-size: 14px;
+  color: #334155;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.context-box {
+  margin-top: 12px;
+  padding: 12px 14px;
+  background: #f8fafc;
+  border: 1px solid #eef2f7;
+  border-radius: 8px;
+}
+
+.context-box p {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: #475569;
+  line-height: 1.7;
+}
+
+.context-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.note-line {
+  margin-top: 12px;
+  font-size: 13px;
+  color: #475569;
+  line-height: 1.7;
+}
+
+.detail-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.grid-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  background: #f8fafc;
+  border-radius: 8px;
+  font-size: 13px;
+  color: #334155;
+}
+
+.grid-label {
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.attach-block {
+  margin-top: 14px;
+}
+
+/* 推送医生 */
+.doctor-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
 }
 
 .doctor-card {
   display: flex;
-  align-items: center;
   gap: 12px;
-  min-height: 68px;
-  margin: 0 0 10px;
-  padding: 10px 12px;
-  border: 1px solid #e4e8ef;
-  border-radius: 9px;
-  background: #fff;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
-  cursor: pointer;
-  box-sizing: border-box;
-  transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
-}
-
-.doctor-card:hover {
-  border-color: #b9d2fb;
-  background: #fbfdff;
-}
-
-.doctor-card:has(input:checked) {
-  border-color: #60a5fa;
-  background: #f5f9ff;
-  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.1);
-}
-
-.doctor-card input {
-  width: 16px;
-  height: 16px;
-  accent-color: #2563eb;
-}
-
-.doctor-info { flex: 1; min-width: 0; }
-.doctor-info strong { font-size: 15px; }
-.doctor-info p { margin: 5px 0 0; font-size: 13px; color: #7b8493; }
-
-.badge-red { background: #ff6b72; color: #fff; }
-.badge-blue { background: #2f80ed; color: #fff; }
-.badge-green { background: #19b66a; color: #fff; }
-
-.remark-block { margin-top: 16px; }
-.remark-block h4 {
-  margin: 0 0 10px;
-  font-size: 16px;
-  font-weight: 700;
-}
-
-.remark-block textarea {
-  width: 100%;
-  height: 58px;
-  padding: 12px;
-  resize: none;
-  border: 1px solid #dfe4ec;
-  border-radius: 7px;
-  background: #f8fafc;
-  font: inherit;
-  font-size: 14px;
-  box-sizing: border-box;
-  outline: none;
-}
-
-.remark-block textarea:focus {
-  border-color: #60a5fa;
-  background: #fff;
-}
-
-.push-button {
-  width: 100%;
-  height: 48px;
-  margin-top: 14px;
-  border: 0;
-  border-radius: 7px;
-  background: #7f8490;
-  color: #fff;
-  font-size: 16px;
-  cursor: not-allowed;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-}
-
-.push-button:not(:disabled) {
-  background: #2f6fed;
-  cursor: pointer;
-}
-
-.record-card {
-  padding: 18px 20px;
-  border: 1px solid #e5e8ef;
+  padding: 14px;
+  border: 1px solid #e8edf4;
   border-radius: 10px;
-  background: #fff;
-  box-shadow: 0 5px 16px rgba(15, 23, 42, 0.04);
-  transition: box-shadow 0.2s ease, transform 0.2s ease;
+  background: #fcfdff;
 }
 
-.record-card:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.08);
-}
-
-.record-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 18px;
-}
-
-.record-patient {
-  display: flex;
-  gap: 14px;
+.doctor-info {
   min-width: 0;
-}
-
-.record-patient-info { min-width: 0; }
-.record-name-row { flex-wrap: wrap; }
-.record-name-row strong { font-size: 18px; }
-
-.id-pill {
-  padding: 2px 8px;
-  border: 1px solid #d8dde6;
-  border-radius: 6px;
-  color: #4b5563;
-  font-size: 13px;
-}
-
-.push-target {
-  font-size: 15px;
-  color: #4b5563;
-}
-
-.status-pill.read {
-  background: #10b96a;
-  color: #fff;
-}
-
-.status-pill.unread {
-  background: #ff6b1a;
-  color: #fff;
-}
-
-.record-tags { margin-top: 8px; }
-
-.record-summary-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 18px;
-  margin: 14px 0;
-}
-
-.summary-box {
-  min-height: 62px;
-  padding: 12px 14px;
-  border-radius: 8px;
-  box-sizing: border-box;
-}
-
-.ai-summary {
-  border: 1px solid #e9d8fd;
-  background: #fbf5ff;
-}
-
-.chat-summary {
-  border: 1px solid #d8e9ff;
-  background: #eef6ff;
-}
-
-.summary-box strong {
-  display: block;
-  margin-bottom: 7px;
-  font-size: 14px;
-  color: #5b21b6;
-}
-
-.chat-summary strong {
-  color: #1d4ed8;
-}
-
-.summary-box p {
-  margin: 0;
-  font-size: 13px;
-  color: #6b7280;
-}
-
-.record-footer {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-}
-
-.record-times {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 16px;
-  font-size: 14px;
-  color: #6b7280;
-}
-
-.time-text,
-.read-time {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.read-time {
-  color: #16a34a;
-}
-
-.record-actions {
-  display: flex;
-  gap: 10px;
-}
-
-.record-actions button {
-  height: 34px;
-  padding: 0 14px;
-  border: 1px solid #d9dee7;
-  border-radius: 7px;
-  background: #fff;
-  color: #1f2937;
-  font-size: 14px;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  cursor: pointer;
-}
-
-.record-actions button:first-child {
-  border-color: #93b7fb;
-  background: #f8fbff;
-  color: #2563eb;
-}
-
-.record-actions button:last-child {
-  color: #374151;
-}
-
-.dialog-insight.ai-panel h4 {
-  color: #7e22ce;
-}
-
-.dialog-insight.chat-panel h4 {
-  color: #1d4ed8;
-}
-
-@media (max-width: 1100px) {
-  .stats-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .create-layout {
-    grid-template-columns: 1fr;
-  }
-
-  .setting-panel {
-    min-height: auto;
-  }
-
-  .insight-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-@media (max-width: 720px) {
-  .push-manage-container {
-    padding: 20px 14px 28px;
-  }
-
-  .stats-grid,
-  .record-summary-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .record-header,
-  .record-footer {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .record-actions {
-    justify-content: flex-end;
-  }
-}
-</style>
-
-<style>
-.push-detail-dialog {
-  border-radius: 10px;
-  overflow: hidden;
-}
-
-.push-detail-dialog .el-dialog__header {
-  margin: 0;
-  padding: 20px 24px 14px;
-  border-bottom: 0;
-}
-
-.push-detail-dialog .el-dialog__body {
-  padding: 0 28px 12px;
-}
-
-.push-detail-dialog .el-dialog__footer {
-  padding: 12px 24px 20px;
-}
-
-.push-detail-dialog .el-dialog__headerbtn {
-  top: 18px;
-  right: 20px;
-  width: 28px;
-  height: 28px;
-  font-size: 20px;
-}
-
-.dialog-title {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding-right: 30px;
-}
-
-.dialog-title h3 {
-  margin: 0 0 4px;
-  font-size: 20px;
-  line-height: 1.25;
-  font-weight: 700;
-  color: #111827;
-}
-
-.dialog-title p {
-  margin: 0;
-  font-size: 14px;
-  color: #6b7280;
-}
-
-.dialog-status {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 14px;
-  padding: 14px 16px;
-  border: 1px solid #e7eaf0;
-  border-radius: 9px;
-  background: #f8fafc;
-  box-sizing: border-box;
-}
-
-.dialog-status label {
-  display: block;
-  margin-bottom: 8px;
-  font-size: 13px;
-  color: #6b7280;
-}
-
-.dialog-status strong {
-  font-size: 15px;
-  color: #1f2937;
-}
-
-.dialog-status-pill.read {
-  height: 28px;
-  border-radius: 8px;
-  background: #10b96a;
-  color: #fff;
-}
-
-.dialog-status-pill.unread {
-  height: 28px;
-  border-radius: 8px;
-  background: #ff6b1a;
-  color: #fff;
-}
-
-.dialog-card {
-  margin-top: 14px;
-  padding: 16px;
-  border: 1px solid #e5e8ef;
-  border-radius: 9px;
-  background: #f8fafc;
-  box-sizing: border-box;
-}
-
-.dialog-card h4,
-.dialog-insight h4 {
-  margin: 0 0 12px;
-  font-size: 16px;
-  font-weight: 700;
-  color: #111827;
-}
-
-.dialog-info-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px 18px;
-  font-size: 14px;
-  color: #374151;
-}
-
-.dialog-info-grid span {
-  color: #6b7280;
-}
-
-.dialog-info-grid .full-line {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: 6px;
 }
 
-.dialog-insight {
-  margin-top: 14px;
-  padding: 16px;
-  border-radius: 9px;
-  box-sizing: border-box;
+.doctor-name-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
-.dialog-footer-actions {
+.doctor-name-line strong {
+  font-size: 14px;
+  color: #1f2937;
+}
+
+.doctor-sub {
+  font-size: 12px;
+  color: #64748b;
+}
+
+/* 医生回复 */
+.reply-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.reply-card {
+  padding: 14px 16px;
+  border: 1px solid #e8edf4;
+  border-radius: 10px;
+  background: #fcfdff;
+}
+
+.reply-head {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.reply-head-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.reply-name-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.reply-name-line strong {
+  font-size: 14px;
+  color: #1f2937;
+}
+
+.reply-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.resolve-footer {
   display: flex;
   justify-content: flex-end;
   gap: 10px;
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+/* 用户完整资料弹窗 */
+.dialog-title {
+  font-size: 17px;
+  font-weight: 700;
+  color: #111827;
 }
 
-.dialog-close,
-.dark-button {
-  height: 40px;
-  padding: 0 20px;
-  border-radius: 7px;
-  font-size: 15px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
+.dialog-desc {
+  margin: 8px 0 16px;
+  font-size: 12px;
+  color: #94a3b8;
 }
 
-.dialog-close {
-  border: 1px solid #d8dde7;
-  background: #fff;
+.profile-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 16px;
+  padding: 16px;
+  background: #f8fafc;
+  border-radius: 10px;
+}
+
+.profile-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.profile-span-2 {
+  grid-column: span 2;
+}
+
+.profile-label {
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.profile-item strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1f2937;
+  word-break: break-word;
+}
+
+.profile-doctor-head {
+  margin: 18px 0 10px;
+  font-size: 14px;
+  font-weight: 700;
   color: #1f2937;
 }
 
-.dark-button {
-  border: 1px solid #111827;
-  background: #111827;
+.profile-doctor-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.profile-doctor-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid #e8edf4;
+  border-radius: 10px;
+}
+
+.profile-doctor-card strong {
+  font-size: 13px;
+  color: #1f2937;
+}
+
+.profile-doctor-card p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: #64748b;
+}
+
+/* 医生小程序弹窗（手机框） */
+.phone-frame {
+  margin: -10px;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid #e2e8f0;
+  background: #f5f7fb;
+}
+
+.phone-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  background: #2563eb;
   color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.phone-body {
+  padding: 14px;
+  max-height: 480px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mini-empty {
+  padding: 30px 0;
+}
+
+.mini-tags {
+  display: flex;
+  gap: 8px;
+}
+
+.mini-patient {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mini-patient strong {
+  font-size: 15px;
+  color: #111827;
+}
+
+.mini-patient span {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.mini-msg-card {
+  padding: 14px;
+  background: #fff;
+  border-radius: 10px;
+  border: 1px solid #e8edf4;
+}
+
+.mini-msg-subject {
+  font-size: 15px;
+  font-weight: 700;
+  color: #1f2937;
+}
+
+.mini-msg-content {
+  margin: 8px 0;
+  font-size: 13px;
+  color: #475569;
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
+
+.mini-msg-note {
+  font-size: 12px;
+  color: #b45309;
+  background: #fffbeb;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.mini-msg-time {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.mini-suggest-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #334155;
+  margin-bottom: 8px;
+}
+
+.mini-suggest-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mini-tip-btn {
+  padding: 5px 12px;
+  border: 1px solid #bfdbfe;
+  background: #eff6ff;
+  color: #2563eb;
+  border-radius: 14px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.mini-tip-btn:hover {
+  background: #dbeafe;
+}
+
+.mini-reply-input :deep(.el-textarea__inner) {
+  border-radius: 10px;
+}
+
+.mini-attach-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.mini-chip-list {
+  margin-top: 0;
+  max-width: 100%;
+}
+
+.mini-chip {
+  max-width: 200px;
+}
+
+.mini-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  color: #334155;
+}
+
+.phone-footer {
+  padding: 12px 14px;
+  background: #fff;
+  border-top: 1px solid #e8edf4;
+}
+
+.phone-footer .el-button {
+  width: 100%;
+}
+
+/* 响应式 */
+@media (max-width: 1100px) {
+  .consult-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .patient-panel {
+    max-height: 360px;
+  }
+
+  .stat-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
 }
 
 @media (max-width: 640px) {
-  .push-detail-dialog {
-    width: calc(100vw - 28px) !important;
+  .form-grid-2,
+  .detail-grid-2,
+  .profile-grid {
+    grid-template-columns: 1fr;
   }
 
-  .dialog-status,
-  .dialog-info-grid {
+  .profile-span-2 {
+    grid-column: span 1;
+  }
+
+  .stat-grid {
     grid-template-columns: 1fr;
   }
 }

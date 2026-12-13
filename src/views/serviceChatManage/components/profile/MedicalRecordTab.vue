@@ -63,64 +63,41 @@ const historyFlags = computed(() => {
 
 const gridCells = computed(() => {
   const r = record.value || {}
+ const plain = JSON.parse(JSON.stringify(r))
+console.log(4444,plain)
   return [
-    { label: '入院诊断', value: r.admissionDiagnosis },
-    { label: '出院诊断', value: r.dischargeDiagnosis },
-    { label: '肿瘤分期', value: r.tumorStaging },
-    { label: '化疗方案', value: r.chemoPlan },
-    { label: '化疗状态', value: r.chemoStatus },
-    { label: '血压', value: r.bloodPressure },
-    { label: 'BMI', value: isMissing(r.bmi) ? undefined : String(r.bmi) },
-    { label: '过敏史', value: r.allergyHistory },
-    { label: '营养状况', value: r.nutrition },
-    { label: '疼痛评分', value: isMissing(r.painScore) ? undefined : `${r.painScore}分` },
-    { label: '吸烟饮酒', value: r.smokingDrinking },
-    { label: '长期用药', value: r.longTermMedication },
-    { label: '院外用药', value: r.externalMedication },
-    { label: '抗凝周', value: r.anticoagulantWeek },
-    { label: '档案来源', value: SOURCE_TEXT[r.source] || r.source },
-    {
-      label: '出生日期',
-      value: r.birthDate
-    },
-    { label: '籍贯', value: r.nativePlace },
-    { label: '职业', value: r.occupation },
-    { label: '教育程度', value: r.education },
-    { label: '婚姻状况', value: r.maritalStatus }
+    { label: '医院', value: r.admissionDiagnosis },
+    { label: '科室', value: r.dischargeDiagnosis },
+    { label: '疾病诊断', value: r.diseaseIntro },
+    { label: '手术类型', value: r.surgeryType },
+    { label: '手术时间', value: r.surgeryDate },
+    { label: '主治医生', value: r.surgeon },
+    { label: '健康管理医生团队', value:r.lastCommunicationAt },
+    { label: '最近沟通时间', value: r.lastCommunicationAt },
+
   ]
 })
 
 const textBlocks = computed(() => {
   const r = record.value || {}
   return [
-    { title: '入院情况', value: r.admissionCondition },
-    { title: '诊疗过程', value: r.treatmentProcess },
-    { title: 'MDT 记录', value: r.mdtRecord },
-    { title: '病理报告', value: r.pathologyReport },
-    { title: '出院带药', value: r.dischargeMedication }
+    { title: '病例信息', value: r.diseaseIntro },
+ 
   ].filter((item) => !isMissing(item.value))
 })
 
 const rehabBlocks = computed(() => {
   const r = record.value || {}
   return [
-    { title: '康复饮食', value: r.rehabDiet },
-    { title: '康复运动', value: r.rehabExercise },
-    { title: '康复睡眠', value: r.rehabSleep },
-    { title: '随访指标', value: r.followupIndicators },
-    { title: '体重目标', value: r.weightTarget },
-    { title: '中性粒细胞目标', value: r.neutrophilTarget },
-    { title: '血红蛋白目标', value: r.hbTarget },
-    { title: '血小板目标', value: r.pltTarget },
-    { title: '肝功能目标', value: r.liverFunctionTarget },
-    { title: '肾功能目标', value: r.kidneyFunctionTarget },
-    { title: '电解质目标', value: r.electrolytesTarget },
-    { title: '消化随访', value: r.followupDigestive },
-    { title: '影像随访', value: r.followupImaging },
-    { title: '肿瘤标志物随访', value: r.followupTumorMarkers },
-    { title: '不良反应随访', value: r.followupAdverseReactions },
-    { title: '并发症随访', value: r.followupComplications },
-    { title: '长期随访', value: r.followupLongTerm }
+    { title: '病史信息', value: r.medicalHistory },
+   
+  ].filter((item) => !isMissing(item.value))
+})
+const surgeryBlocks = computed(() => {
+  const r = record.value || {}
+  return [
+    { title: '手术记录', value: r.surgeryHistoryDetail },
+   
   ].filter((item) => !isMissing(item.value))
 })
 
@@ -145,18 +122,9 @@ const attachments = computed(() => {
         </div>
       </section>
 
-      <section v-if="historyFlags.length" class="info-section">
-        <h4>既往史</h4>
-        <div class="info-card grid">
-          <div v-for="item in historyFlags" :key="item.label" class="cell">
-            <label>{{ item.label }}</label>
-            <p :class="{ 'text-green': item.value === '无' }">{{ item.value }}</p>
-          </div>
-        </div>
-      </section>
-
+     
       <section v-if="textBlocks.length" class="info-section">
-        <h4>诊疗信息</h4>
+        <h4>病例信息</h4>
         <div class="info-card">
           <div v-for="item in textBlocks" :key="item.title" class="text-block">
             <label>{{ item.title }}</label>
@@ -166,7 +134,7 @@ const attachments = computed(() => {
       </section>
 
       <section v-if="rehabBlocks.length" class="info-section">
-        <h4>康复与随访</h4>
+        <h4>病史</h4>
         <div class="info-card grid">
           <div v-for="item in rehabBlocks" :key="item.title" class="cell">
             <label>{{ item.title }}</label>
@@ -174,22 +142,16 @@ const attachments = computed(() => {
           </div>
         </div>
       </section>
-
-      <section v-if="attachments.length" class="info-section">
-        <h4>档案附件</h4>
-        <div class="info-card">
-          <a
-            v-for="(file, index) in attachments"
-            :key="index"
-            class="attach-link"
-            :href="resolveFileUrl(file.url || file)"
-            target="_blank"
-            rel="noopener"
-          >
-            {{ file.fileName || file.name || `附件 ${index + 1}` }}
-          </a>
+<section v-if="rehabBlocks.length" class="info-section">
+        <h4>手术史</h4>
+        <div class="info-card grid">
+          <div v-for="item in surgeryBlocks" :key="item.title" class="cell">
+            <label>{{ item.title }}</label>
+            <p>{{ item.value }}</p>
+          </div>
         </div>
       </section>
+      
 
       <el-empty
         v-if="!gridCells.some((c) => !isMissing(c.value)) && !historyFlags.length && !textBlocks.length && !rehabBlocks.length && !attachments.length"

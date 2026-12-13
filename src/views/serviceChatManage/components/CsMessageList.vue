@@ -97,7 +97,7 @@ const attachmentOf = (msg) => {
     }
   }
   const matched = String(msg.content).match(LEGACY_ATTACHMENT_REG)
-  if (matched && /^https?:\/\//.test(matched[2]) || matched?.[2]?.startsWith('/files/')) {
+  if (matched && (/^https?:\/\//.test(matched[2]) || matched?.[2]?.startsWith('/files/'))) {
     return {
       fileName: matched[1] || '附件',
       fileUrl: resolveFileUrl(matched[2]),
@@ -271,15 +271,72 @@ const renderContent = (content) => {
 }
 
 .attachment-card {
+  min-width: 200px;
+  max-width: 260px;
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  gap: 5px
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.attachment-card:hover {
+  background: #e2e8f0;
+  border-color: #cbd5e1;
 }
 
 .attachment-icon {
-  position: relative;
-  top: 2px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: #fff;
+  color: #2563eb;
+  font-size: 16px;
+}
+
+.attachment-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #1f2937;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.attachment-size {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.bubble-right .attachment-card {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+.bubble-right .attachment-card:hover {
+  background: rgba(255, 255, 255, 0.26);
+  border-color: rgba(255, 255, 255, 0.4);
+}
+
+.bubble-right .attachment-icon {
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+}
+
+.bubble-right .attachment-name,
+.bubble-right .attachment-size {
+  color: #fff;
 }
 
 .bubble {
