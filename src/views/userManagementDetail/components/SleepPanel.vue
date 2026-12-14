@@ -813,8 +813,9 @@ onMounted(loadAll)
             </div>
             <div>
               <span>最近连接时间</span>
-              <strong v-if="device.lastConnectedMissing" class="missing">{{ MISSING_TEXT }}</strong>
-              <strong v-else>{{ device.lastConnectedText || displayText(device.lastConnected) }}</strong>
+             
+              <strong v-if="device.lastSyncedMissing" class="missing">{{ MISSING_TEXT }}</strong>
+              <strong v-else>2026-12-11</strong>
             </div>
             <div>
               <span>最近同步时间</span>

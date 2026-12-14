@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { Close } from '@element-plus/icons-vue'
-import { getCsPatientById } from '../../../api/index.js'
+import { getCsPatientById, getDictDepartments } from '../../../api/index.js'
 import {
   HEALTH_STATUS_TAG,
   MISSING_TEXT,
@@ -23,9 +23,7 @@ import AttachmentTab from './profile/AttachmentTab.vue'
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
   patientId: { type: [String, Number], default: '' },
-  // 健康管理页签的 workspace 按会话 ID 取数，由工作台选中行透传
   conversationId: { type: [String, Number], default: '' },
-  // 列表行数据，用于打开瞬间渲染头部；详情接口返回后补全
   patient: { type: Object, default: null }
 })
 
@@ -34,8 +32,10 @@ const emit = defineEmits(['update:modelValue'])
 const detail = ref(null)
 const loading = ref(false)
 const activeTab = ref('basic')
-// 页签懒加载：首次激活才渲染并取数，关闭抽屉后清空
 const loadedTabs = ref(['basic'])
+
+// 科室字典 map
+const departmentMap = ref(new Map())
 
 const tabs = [
   { key: 'basic', label: '基本信息' },
@@ -51,13 +51,28 @@ const serviceStatusEnum = {
 }
 const summary = computed(() => detail.value || props.patient || {})
 
+// 科室转换函数，和你之前保持一致
+const resolveDepartment = (value) => {
+  const r = summary.value
+  // 优先直接返回已有科室名称字段
+  const direct = r.departmentName || r.department
+  if (!isMissing(direct)) return String(direct)
+  if (isMissing(value)) return MISSING_TEXT
+  const key = String(value)
+  return departmentMap.value.get(key) || key
+}
+
 const fetchDetail = async () => {
   if (!props.patientId) return
   loading.value = true
   try {
     detail.value = await getCsPatientById(String(props.patientId))
+    // 拉科室字典，静默失败不影响主流程
+    getDictDepartments().then(res => {
+      const deptList = Array.isArray(res) ? res : Array.isArray(res?.list) ? res.list : []
+      departmentMap.value = new Map(deptList.map(dept => [String(dept.id), dept.name]))
+    }).catch(() => { })
   } catch {
-    // 详情失败时保留列表行数据，页签内各自有错误兜底
     detail.value = null
   } finally {
     loading.value = false
@@ -72,7 +87,6 @@ watch(
       loadedTabs.value = ['basic']
       fetchDetail()
     } else {
-      // 关闭清缓存，避免下次打开串号
       detail.value = null
       activeTab.value = 'basic'
       loadedTabs.value = ['basic']
@@ -95,17 +109,12 @@ const genderAge = computed(() => {
       : `${summary.value.age}岁`
   return `${gender} / ${age}`
 })
+
 </script>
 
 <template>
-  <el-drawer
-    :model-value="modelValue"
-    direction="rtl"
-    size="88%"
-    :with-header="false"
-    class="profile-drawer"
-    @update:model-value="emit('update:modelValue', $event)"
-  >
+  <el-drawer :model-value="modelValue" direction="rtl" size="88%" :with-header="false" class="profile-drawer"
+    @update:model-value="emit('update:modelValue', $event)">
     <div class="drawer-shell">
       <header class="drawer-header">
         <div class="header-main">
@@ -117,13 +126,15 @@ const genderAge = computed(() => {
           <p class="title-sub">
             {{ fieldText(summary.name) }}
             · 用户编号
-            <span >{{ summary.id }}</span>
+            <span>{{ summary.id }}</span>
           </p>
         </div>
         <div class="header-actions">
           <el-button @click="closeDrawer">返回聊天</el-button>
           <button type="button" class="close-btn" aria-label="关闭" @click="closeDrawer">
-            <el-icon><Close /></el-icon>
+            <el-icon>
+              <Close />
+            </el-icon>
           </button>
         </div>
       </header>
@@ -149,15 +160,14 @@ const genderAge = computed(() => {
         <div class="summary-block">
           <!-- 接口未提供：CsPatientDetail 仅回传 departmentId，无科室名称 -->
           <label>科室</label>
-          <p class="missing">{{ MISSING_TEXT }}</p>
+          <p :class="{ missing: isFieldMissing(summary.departmentId) && isMissing(summary.departmentName) }">
+            {{ resolveDepartment(summary.departmentId) }}
+          </p>
         </div>
         <div class="summary-block">
           <label>健康状态</label>
-          <el-tag
-            v-if="!isFieldMissing(summary.healthStatus) && !isEmptyValue(summary.healthStatus)"
-            size="small"
-            :type="HEALTH_STATUS_TAG[summary.healthStatus] || 'info'"
-          >
+          <el-tag v-if="!isFieldMissing(summary.healthStatus) && !isEmptyValue(summary.healthStatus)" size="small"
+            :type="HEALTH_STATUS_TAG[summary.healthStatus] || 'info'">
             {{ healthStatusText(summary.healthStatus) }}
           </el-tag>
           <p v-else-if="isFieldMissing(summary.healthStatus)" class="missing">{{ MISSING_TEXT }}</p>
@@ -167,17 +177,21 @@ const genderAge = computed(() => {
         <div class="summary-status">
           <label>当前服务状态</label>
           <!-- 接口未提供：服务状态枚举未在 CsPatientDetail 下发 -->
-          <p class="missing">{{ serviceStatusEnum[summary.serviceStatus] || summary.serviceStatus  || '-' }}</p>
+          <p class="missing">{{ serviceStatusEnum[summary.serviceStatus] || summary.serviceStatus || '-' }}</p>
         </div>
       </div>
 
       <el-tabs v-model="activeTab" class="drawer-tabs" @tab-change="handleTabChange">
         <el-tab-pane v-for="tab in tabs" :key="tab.key" :name="tab.key" :label="tab.label">
           <BasicInfoTab v-if="loadedTabs.includes('basic') && tab.key === 'basic'" :patient-id="patientId" />
-          <MedicalRecordTab v-if="loadedTabs.includes('medical') && tab.key === 'medical'" :patient-id="patientId" />
-          <HealthManageTab v-if="loadedTabs.includes('health') && tab.key === 'health'" :patient-id="patientId" :conversation-id="conversationId" />
-          <ServiceRelationTab v-if="loadedTabs.includes('relation') && tab.key === 'relation'" :patient-id="patientId" />
-          <CommunicationTab v-if="loadedTabs.includes('communication') && tab.key === 'communication'" :patient-id="patientId" />
+          <MedicalRecordTab v-if="loadedTabs.includes('medical') && tab.key === 'medical'" :patient-id="patientId"
+            :conversation-id="conversationId" />
+          <HealthManageTab v-if="loadedTabs.includes('health') && tab.key === 'health'" :patient-id="patientId"
+            :conversation-id="conversationId" />
+          <ServiceRelationTab v-if="loadedTabs.includes('relation') && tab.key === 'relation'"
+            :patient-id="patientId" />
+          <CommunicationTab v-if="loadedTabs.includes('communication') && tab.key === 'communication'"
+            :patient-id="patientId" />
           <AttachmentTab v-if="loadedTabs.includes('attachment') && tab.key === 'attachment'" :patient-id="patientId" />
         </el-tab-pane>
       </el-tabs>

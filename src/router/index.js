@@ -306,7 +306,7 @@ const routes = [
         meta: {
           title: '用户详情',
           hidden: true,
-          roles: ['admin', 'hospital', 'department']
+          roles: ['admin', 'hospital', 'department','station','service']
         }
       },
       {

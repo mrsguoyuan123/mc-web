@@ -138,14 +138,14 @@ defineExpose({ refresh: () => props.patientId && fetchAll(String(props.patientId
         <div class="info-row">
           <dt>所在地区</dt>
           <dd>
-            <em v-if="isFieldMissing(detail.surgeryRegion)" class="missing-text">{{ MISSING_TEXT }}</em>
-            <template v-else>{{ fieldText(detail.surgeryRegion) }}</template>
+            <em v-if="isFieldMissing(detail.region)" class="missing-text">{{ MISSING_TEXT }}</em>
+            <template v-else>{{ fieldText(detail.region) }}</template>
           </dd>
         </div>
         <div class="info-row">
           <dt>保险单号</dt>
           <!-- 接口未提供：Patient/档案无 insuranceId 字段，统一占位 - -->
-          <dd>-</dd>
+          <dd>{{ detail.insuranceId }}</dd>
         </div>
          <div class="info-row">
           <dt>疾病信息</dt>

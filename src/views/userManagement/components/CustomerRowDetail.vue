@@ -775,7 +775,7 @@ const onFooter = (action) => emit(action.key, patient.value)
             <template v-if="item.key === 'health'">
               <el-tag :type="healthTagType" effect="light" size="small">
                 {{ healthStatusText(healthStatusValue) }}
-                
+
               </el-tag>
             </template>
             <span v-else class="info-value">{{ item.value }}</span>
@@ -784,12 +784,8 @@ const onFooter = (action) => emit(action.key, patient.value)
       </el-row>
     </section>
 
-    <section
-      class="detail-card risk-card"
-      :class="`risk-card-${riskStatus}`"
-      v-loading="loading.risk"
-      v-show="riskStatus === 'ATTENTION' || riskStatus === 'ABNORMAL'"
-    >
+    <section class="detail-card risk-card" :class="`risk-card-${riskStatus}`" v-loading="loading.risk"
+      v-show="riskStatus === 'ATTENTION' || riskStatus === 'ABNORMAL'">
       <div class="risk-head">
         <el-icon class="risk-heart">
           <WarningFilled />
@@ -1043,11 +1039,13 @@ const onFooter = (action) => emit(action.key, patient.value)
       </el-form>
 
       <div class="quota-sync-tip">
-        <el-icon class="quota-sync-icon">
-          <Refresh />
-        </el-icon>
-        <div>
+        <div class="flex-start">
+          <el-icon class="quota-sync-icon">
+            <Refresh />
+          </el-icon>
           <strong>同步对象：{{ stationName }}</strong>
+        </div>
+        <div>
           <p>修改后将同步给该用户所属驻点角色，驻点角色仅可查看同步后的剩余陪诊次数。</p>
         </div>
       </div>
@@ -1060,8 +1058,8 @@ const onFooter = (action) => emit(action.key, patient.value)
       </template>
     </el-dialog>
 
-    <el-dialog v-model="quotaLogDialogVisible" class="quota-log-dialog" title="剩余陪诊次数变更记录" width="800px"
-      append-to-body @close="onQuotaLogDialogClose">
+    <el-dialog v-model="quotaLogDialogVisible" class="quota-log-dialog" title="剩余陪诊次数变更记录" width="800px" append-to-body
+      @close="onQuotaLogDialogClose">
       <p class="quota-log-subtitle">查看{{ patientName }}的陪诊次数修改及驻点同步记录。</p>
       <div v-loading="quotaLogLoading" class="quota-log-body">
         <div class="quota-log-summary">
@@ -1119,7 +1117,7 @@ const onFooter = (action) => emit(action.key, patient.value)
               <template #default="{ row }">
                 <el-tag v-if="row.isSyncd" type="success" effect="light" size="small">已同步</el-tag>
                 <el-tag v-else type="error" effect="light" size="small">未同步</el-tag>
-            
+
               </template>
             </el-table-column>
             <el-table-column label="同步时间" min-width="160">
@@ -1134,9 +1132,9 @@ const onFooter = (action) => emit(action.key, patient.value)
       </div>
       <template #footer>
         <div class="dialog-footer-bar quota-log-footer-bar">
-          <el-pagination v-if="quotaLogTotal > quotaLogPage.pageSize" small background
-            layout="total, prev, pager, next" :total="quotaLogTotal" :current-page="quotaLogPage.page"
-            :page-size="quotaLogPage.pageSize" :pager-count="5" @current-change="onQuotaLogPageChange" />
+          <el-pagination v-if="quotaLogTotal > quotaLogPage.pageSize" small background layout="total, prev, pager, next"
+            :total="quotaLogTotal" :current-page="quotaLogPage.page" :page-size="quotaLogPage.pageSize" :pager-count="5"
+            @current-change="onQuotaLogPageChange" />
           <el-button @click="quotaLogDialogVisible = false">关闭</el-button>
         </div>
       </template>
@@ -1186,7 +1184,7 @@ const onFooter = (action) => emit(action.key, patient.value)
 }
 
 .info-label {
-  width:80px;
+  width: 80px;
   color: #6b7280;
 }
 
@@ -1277,7 +1275,7 @@ const onFooter = (action) => emit(action.key, patient.value)
   padding: 0;
   list-style: none;
   display: grid;
-    grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 10px;
 }
 
@@ -1624,11 +1622,13 @@ const onFooter = (action) => emit(action.key, patient.value)
   font-weight: 700;
   color: #92400e;
 }
-.service-record-dialog .visit-notice-main div{
+
+.service-record-dialog .visit-notice-main div {
   font-size: 12px;
   color: #92400e;
 
 }
+
 .service-record-dialog .visit-notice-main p {
   margin: 0;
   font-size: 13px;
@@ -1828,26 +1828,26 @@ const onFooter = (action) => emit(action.key, patient.value)
 
 .el-dialog.quota-edit-dialog .el-dialog__header {
   margin-right: 0;
-  padding: 28px 32px 8px;
+  /* padding: 28px 32px 8px; */
 }
 
 .el-dialog.quota-edit-dialog .el-dialog__title {
-  font-size: 24px;
-  font-weight: 800;
+  font-size: 16px;
+  /* font-weight: 800; */
   color: #111111;
 }
 
 .el-dialog.quota-edit-dialog .el-dialog__body {
-  padding: 8px 32px 20px;
+  /* padding: 8px 32px 20px; */
 }
 
 .el-dialog.quota-edit-dialog .el-dialog__footer {
-  padding: 0 32px 30px;
+  /* padding: 0 32px 30px; */
 }
 
 .quota-edit-dialog .quota-subtitle {
   margin: 0 0 26px;
-  font-size: 18px;
+  font-size: 13px;
   color: #8b8f99;
 }
 
@@ -1888,32 +1888,36 @@ const onFooter = (action) => emit(action.key, patient.value)
 
 .quota-edit-dialog .quota-sync-tip {
   display: flex;
+  flex-direction: column;
   align-items: flex-start;
-  gap: 14px;
-  margin-top: 4px;
+  gap: 6px;
+  
   border: 1px solid #bfdbfe;
-  border-radius: 12px;
+  border-radius: 10px;
   background: #eff6ff;
-  padding: 18px 20px;
+  padding: 10px ;
+  margin-bottom: 15px;
   color: #1d4ed8;
 }
-
+.quota-edit-dialog .quota-sync-tip .flex-start{
+  gap:5px
+}
 .quota-edit-dialog .quota-sync-icon {
   flex: 0 0 auto;
-  margin-top: 3px;
-  font-size: 22px;
+  /* margin-top: 3px; */
+  font-size: 15px;
 }
 
 .quota-edit-dialog .quota-sync-tip strong {
   display: block;
-  margin-bottom: 8px;
-  font-size: 18px;
+  /* margin-bottom: 8px; */
+  font-size: 15px;
   font-weight: 700;
 }
 
 .quota-edit-dialog .quota-sync-tip p {
   margin: 0;
-  font-size: 16px;
+  font-size: 14px;
   line-height: 1.6;
 }
 
@@ -1923,17 +1927,17 @@ const onFooter = (action) => emit(action.key, patient.value)
   gap: 14px;
 }
 
-.quota-edit-dialog .quota-dialog-footer .el-button {
+/* .quota-edit-dialog .quota-dialog-footer .el-button {
   min-width: 96px;
   height: 46px;
   border-radius: 10px;
   font-size: 18px;
-}
+} */
 
-.quota-edit-dialog .quota-dialog-footer .el-button--primary {
+/* .quota-edit-dialog .quota-dialog-footer .el-button--primary {
   border-color: #030712;
   background: #030712;
-}
+} */
 
 .quota-edit-dialog .quota-dialog-footer .el-button--primary:hover,
 .quota-edit-dialog .quota-dialog-footer .el-button--primary:focus {
@@ -2087,13 +2091,13 @@ const onFooter = (action) => emit(action.key, patient.value)
   }
 
   .el-dialog.quota-edit-dialog .el-dialog__title {
-    font-size: 20px;
+    font-size: 15px;
   }
 
   .quota-edit-dialog .quota-subtitle,
   .quota-edit-dialog .quota-form :deep(.el-form-item__label),
   .quota-edit-dialog .quota-sync-tip strong {
-    font-size: 15px;
+    font-size: 13px;
   }
 
   .service-record-dialog .dialog-card-head,

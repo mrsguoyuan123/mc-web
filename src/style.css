@@ -589,3 +589,18 @@ font-size: 12px;
 }
 
 
+.health-manage::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.health-manage::-webkit-scrollbar-track {
+  background: transparent;
+  border-radius: 3px;
+}
+.health-manage::-webkit-scrollbar-thumb {
+  background: #d8dee8;
+  border-radius: 3px;
+}
+.health-manage::-webkit-scrollbar-thumb:hover {
+  background: #b6bcc8;
+}

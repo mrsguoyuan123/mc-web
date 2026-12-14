@@ -163,6 +163,7 @@ export function patientSurgery(patient) {
 
 // 当前症状摘要：健康快照原因优先，其次注意事项
 export function patientSymptom(patient) {
+  
   const snapshot = patient?.healthSnapshot
   const reasons = Array.isArray(snapshot?.reasons) ? snapshot.reasons.filter(Boolean) : []
   if (reasons.length) return reasons.join('、')
@@ -190,7 +191,7 @@ export function patientHealthSummary(patient) {
 export function doctorViewStatus(viewedAt, hasReplied) {
   if (hasReplied) return { key: 'REPLIED', text: '已回复', tag: 'success' }
   if (!isMissing(viewedAt)) return { key: 'VIEWED', text: '已查看', tag: 'warning' }
-  return { key: 'NONE', text: '未查看', tag: 'info' }
+  return { key: 'NONE', text: '未查看', tag: 'warning' }
 }
 
 export function displayText(value, fallback = '—') {

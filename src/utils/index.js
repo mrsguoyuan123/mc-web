@@ -209,7 +209,7 @@ export const HEALTH_STATUS_OPTIONS = ['GOOD', 'ATTENTION', 'ABNORMAL']
 
 // el-select 选项：value 为后端英文码值，label 为中文文案
 export const HEALTH_STATUS_SELECT_OPTIONS = [
-  { value: 'GOOD', label: '良好' },
+  { value: 'NORMAL', label: '良好' },
   { value: 'ATTENTION', label: '关注' },
   { value: 'ABNORMAL', label: '警告' }
 ]
@@ -259,6 +259,7 @@ export const HEALTH_STATUS_TEXT = {
 // el-tag 类型（英文码值版）
 export const HEALTH_STATUS_TAG = {
   GOOD: 'success',
+  NORMAL: 'success',
   ATTENTION: 'warning',
   ABNORMAL: 'danger'
 }
@@ -300,7 +301,7 @@ export function formatDuration(minutes) {
   if (h > 0) return `${h}小时${m}分钟`
   return `${m}分钟`
 }
-export function formatSecToMinSec(sec)  {
+export function formatSecToMinSec(sec) {
   if (!sec && sec !== 0) return ''
   const m = Math.floor(sec / 60)
   const s = sec % 60

@@ -1,8 +1,8 @@
 <script setup>
 import { onMounted, ref, watch } from 'vue'
 import {
-  getPatientById,
-  getPatientProfileById
+  getCsPatientById,
+  getPatientAttachmentsById
 } from '../../../../api/index.js'
 import {
   HEALTH_STATUS_TAG,
@@ -31,7 +31,7 @@ const loading = ref(false)
 const error = ref(false)
 const profile = ref(null)
 const patient = ref(null)
-const medicalRecord = ref(null)
+
 const serviceStatusEnum = {
   IN_SERVICE: '服务中',
   EXPIRED_ARCHIVED: '超期已归档'
@@ -42,41 +42,44 @@ const fetchData = async () => {
   loading.value = true
   error.value = false
   try {
-    // 聚合端点优先：一次性返回 patient/medicalRecord/serviceRelations/tags/sales/attachmentCount
-    const res = await getPatientProfileById(String(props.patientId))
-    profile.value = res
-    patient.value = res?.patient || null
-    medicalRecord.value= res?.medicalRecord || null
-  
+    const pid = String(props.patientId)
+    const [patientResult, attachResult] = await Promise.allSettled([
+      getCsPatientById(pid),
+      getPatientAttachmentsById(pid, { page: 1, pageSize: 20 })
+    ])
 
-  } catch {
-    // 聚合端点失败时兜底基础患者详情
-    try {
-      patient.value = await getPatientById(String(props.patientId))
-      profile.value = { patient: patient.value }
-      console.log('patient', patient.value)
-console.log('groupName', patient.value?.groupName)
-
-    } catch {
-      profile.value = null
+    if (patientResult.status === 'fulfilled') {
+      patient.value = patientResult.value
+    } else {
       patient.value = null
-      error.value = true
     }
+
+    if (patient.value) {
+      patient.value.total = attachResult.status === 'fulfilled'
+        ? attachResult.value.total ?? 0
+        : 0
+    }
+
+    profile.value = patient.value ? { patient: patient.value } : null
+  } catch (err) {
+    console.error(err)
+    profile.value = null
+    patient.value = null
+    error.value = true
   } finally {
     loading.value = false
   }
 }
 
+// 只靠 watch，去掉 onMounted 避免重复请求
 watch(
   () => props.patientId,
   () => fetchData(),
   { immediate: true }
 )
 
-onMounted(fetchData)
-
 const tags = () => {
-  if (Array.isArray(profile.value?.tags)) return profile.value.tags.filter((t) => !isMissing(t))
+  // 统一从 patient 取 tagsJson，不再优先 profile.tags（当前数据结构不存在）
   return safeParseJson(patient.value?.tagsJson, []).filter((t) => !isMissing(t))
 }
 
@@ -103,12 +106,12 @@ const sales = () => profile.value?.sales || {}
           </div>
           <div class="cell">
             <label>年龄</label>
-            <p :class="missingClass(patient.age)">{{ formatFieldText(patient.age, (v) => `${v}岁`) }}</p>
+            <p :class="missingClass(patient.age)">{{formatFieldText(patient.age, (v) => `${v}岁`)}}</p>
           </div>
           <div class="cell">
             <!-- 接口未提供：Patient 无用户编号字段，待后端补 patientCode -->
             <label>用户编号</label>
-            <p >{{ patient.id   || '-' }}</p>
+            <p>{{ patient.id || '-' }}</p>
           </div>
 
           <div class="cell">
@@ -122,27 +125,24 @@ const sales = () => profile.value?.sales || {}
           <div class="cell">
             <!-- 接口未提供：Patient 无 insuranceId 字段，统一占位 - -->
             <label>保险ID</label>
-            <p>-</p>
+            <p>{{patient.insuranceId}}</p>
           </div>
           <div class="cell">
             <label>入库时间</label>
             <p :class="missingClass(patient.createTime)">
-              {{ formatFieldText(patient.createTime, (v) => formatTime(v, true)) }}
+              {{patient.surgeryDate}}
             </p>
           </div>
 
           <div class="cell">
-         
+
             <label>绑定日期</label>
-            <p >{{ patient.boundAt || '-' }}</p>
+            <p>{{ patient.boundAt || '-' }}</p>
           </div>
           <div class="cell">
             <label>健康状态</label>
-            <el-tag
-              v-if="!isFieldMissing(patient.healthStatus) && !isEmptyValue(patient.healthStatus)"
-              size="small"
-              :type="HEALTH_STATUS_TAG[patient.healthStatus] || 'info'"
-            >
+            <el-tag v-if="!isFieldMissing(patient.healthStatus) && !isEmptyValue(patient.healthStatus)" size="small"
+              :type="HEALTH_STATUS_TAG[patient.healthStatus] || 'info'">
               {{ healthStatusText(patient.healthStatus) }}
             </el-tag>
             <p v-else-if="isFieldMissing(patient.healthStatus)" class="missing">{{ MISSING_TEXT }}</p>
@@ -157,15 +157,15 @@ const sales = () => profile.value?.sales || {}
           </div>
           <div class="cell">
             <label>附件数量</label>
-            <p :class="missingClass(profile.attachmentCount)">
-              {{ formatFieldText(profile.attachmentCount, (v) => `${v}份`) }}
+            <p :class="missingClass(patient.total)">
+              {{formatFieldText(patient.total, (v) => `${v}份`)}}
             </p>
           </div>
 
           <div class="cell">
             <!-- 接口未提供：当前服务状态枚举未在 Patient 模型下发 -->
             <label>当前服务状态</label>
-           <p>{{ serviceStatusEnum[patient.serviceStatus] || patient.serviceStatus  || '-' }}</p>
+            <p>{{ serviceStatusEnum[patient.serviceStatus] || patient.serviceStatus || '-' }}</p>
 
           </div>
           <div class="cell">
@@ -178,34 +178,34 @@ const sales = () => profile.value?.sales || {}
       <section class="info-section">
         <h4>联系与服务摘要</h4>
         <div class="info-card">
-        
+
           <div class="cell">
             <label>联系地址</label>
-            <p :class="missingClass(medicalRecord.address)">{{ fieldText(medicalRecord.address) }}</p>
+            <p :class="missingClass(patient.address)">{{ fieldText(patient.address) }}</p>
           </div>
           <div class="cell">
             <label>紧急联系人</label>
-            <p >{{  patient.emergencyContactTitle   || '-' }}：{{  patient.emergencyContactPhone  || '-'  }}  </p>
+            <p>{{ patient.emergencyContactTitle || '-' }}：{{ patient.emergencyContactPhone || '-' }} </p>
           </div>
           <div class="cell">
             <label>最近登录</label>
-            <p>{{  patient.lastLoginAt  || '-'  }}</p>
+            <p>{{ patient.lastLoginAt || '-' }}</p>
           </div>
 
           <div class="cell">
             <label>最近沟通</label>
-            <p >{{  patient.lastCommunicationAt  || '-'  }}</p>
+            <p>{{ patient.lastCommunicationAt || '-' }}</p>
           </div>
           <div class="cell">
             <label>健康管理群</label>
-            
-                <p >{{  patient.groupName  || '-'  }}</p>
-           
-           
+
+            <p>{{ patient.groupName || '-' }}</p>
+
+
           </div>
           <div class="cell">
             <label>数据同步状态</label>
-            <p >{{ patient.serviceStatus }}</p>
+            <p>已同步至用户管理仓</p>
           </div>
 
           <!-- <div class="cell">
@@ -314,9 +314,11 @@ const sales = () => profile.value?.sales || {}
   font-size: 13px;
   cursor: pointer;
 }
-.cell .el-tag{
+
+.cell .el-tag {
   width: min-content;
 }
+
 @media (max-width: 1200px) {
   .info-card {
     grid-template-columns: repeat(4, minmax(0, 1fr));

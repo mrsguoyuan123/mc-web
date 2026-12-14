@@ -165,6 +165,7 @@ const hasAnyData = computed(
   width: 28px;
   height: 28px;
   border-radius: 8px;
+  font-size: 16px;
   color: #7c3aed;
   background: rgba(124, 58, 237, 0.1);
 }

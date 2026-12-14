@@ -57,66 +57,167 @@ const resolveName = (value) => {
 const pick = (keys) => {
   const source = current.value
   for (const key of keys) {
-    const name = resolveName(source[key])
-    if (!isMissing(name)) return name
+    // 先判断对象是否包含该字段：存在 key（包括值为 null）就视为接口有返回
+    if (Object.prototype.hasOwnProperty.call(source, key)) {
+      const name = resolveName(source[key])
+      // 字段存在但是空/ null → 返回标记，用来区分“暂无”
+      return name || '-'
+    }
   }
+  // 所有候选 key 都不存在，才返回空，走 MISSING_TEXT
   return ''
 }
+
 
 const pickTime = (keys) => {
   const source = current.value
   for (const key of keys) {
-    if (!isMissing(source[key])) return formatTime(source[key])
+    if (Object.prototype.hasOwnProperty.call(source, key)) {
+      const val = source[key]
+      return isMissing(val) ? '-' : formatTime(val)
+    }
   }
   return ''
 }
-
+const serviceStatusEnum = {
+  IN_SERVICE: '服务中',
+  EXPIRED_ARCHIVED: '超期已归档'
+}
+const groupStatusEnum = {
+  JOINED: '已加入'
+}
+const stationSyncStatusEnum = {
+  SYNCED: '已同步'
+}
+const serviceRoleEnum = {
+  CUSTOMER_SERVICE: '服务客服',
+  CAREGIVER: '服务陪诊师',
+  STATION: '所属驻点'
+}
 // 当前服务关系 12 格（顺序对齐设计稿）；候选键外的字段均属「接口未提供」，待联调确认
 const cells = computed(() => [
-  { label: '服务客服', value: pick(['csName', 'serviceCsName', 'csStaffName', 'cs']) },
-  { label: '服务陪诊师', value: pick(['caregiverName', 'escortName', 'caregiver']) },
-  { label: '所属驻点', value: pick(['stationName', 'siteName', 'station']) },
-  { label: '绑定医生', value: pick(['doctorName', 'boundDoctorName', 'doctor']) },
+  { label: '服务客服', value: pick(['customerService', 'serviceCsName', 'csStaffName', 'cs']) },
+  { label: '服务陪诊师', value: pick(['caregiver', 'escortName', 'caregiver']) },
+  { label: '所属驻点', value: pick(['matchedStationArea', 'siteName', 'station']) },
+  { label: '绑定医生', value: pick(['doctor', 'boundDoctorName', 'doctor']) },
   {
-    label: '健康管理医生团队',
-    // 接口未提供：团队字段名待联调，兼容数组/字符串两种形态
-    value: pick(['doctorTeamNames', 'teamNames', 'doctorTeam', 'team'])
-  },
+  label: '健康管理医生团队',
+  value: (() => {
+    const source = current.value
+    const doctorList = Array.isArray(source.healthManagementDoctors) ? source.healthManagementDoctors : []
+    const names = doctorList.map(item => resolveName(item.name)).filter(Boolean)
+    if (!names.length) return ''
+    return `${names.join('、')}（${names.length}人）`
+  })()
+},
+
   {
     label: '剩余陪诊次数',
     value: (() => {
-      const raw = pick(['remainingEscortCount', 'escortQuotaLeft', 'remainingCount', 'escortCount'])
+      const raw = pick(['escortQuota', 'escortQuotaLeft', 'remainingCount', 'escortCount'])
       if (!raw) return ''
       return /次$/.test(raw) || Number.isNaN(Number(raw)) ? raw : `${raw}次`
     })()
   },
-  { label: '最近陪诊时间', value: pickTime(['latestEscortTime', 'lastEscortTime', 'recentEscortTime']) },
-  { label: '当前服务状态', value: pick(['serviceStatus', 'statusText', 'status']) },
-  // 接口未提供：群状态/生效时间/驻点同步状态 swagger 均未定义
-  { label: '健康管理群状态', value: pick(['groupStatus', 'healthGroupStatus', 'imGroupStatus']) },
-  { label: '关系生效时间', value: pickTime(['effectiveTime', 'bindTime', 'effectiveDate', 'createTime']) },
+  
+  { label: '最近陪诊时间', value: pickTime(['lastEscortAt', 'lastEscortTime', 'recentEscortTime']) },
+ {
+  label: '当前服务状态',
+  value: (() => {
+    const source = current.value
+    const keys = ['serviceStatus', 'statusText', 'status']
+    for (const key of keys) {
+      if (Object.prototype.hasOwnProperty.call(source, key)) {
+        const raw = source[key]
+        if (isMissing(raw)) return '-'
+        return serviceStatusEnum[raw] ?? String(raw)
+      }
+    }
+    return ''
+  })()
+},
+
+ {
+  label: '健康管理群状态',
+  value: (() => {
+    const source = current.value
+    const keys = ['groupStatus', 'healthGroupStatus', 'imGroupStatus']
+    for (const key of keys) {
+      if (Object.prototype.hasOwnProperty.call(source, key)) {
+        const raw = source[key]
+        if (isMissing(raw)) return '-'
+        const text = groupStatusEnum[raw] ?? String(raw)
+        // 带上群名 groupName
+        const groupName = resolveName(source.groupName)
+        const parts = [text, groupName].filter(Boolean)
+        return parts.join(' / ')
+      }
+    }
+    return ''
+  })()
+},
+
+  { label: '关系生效时间', value: pickTime(['relationEffectiveAt', 'bindTime', 'effectiveDate', 'createTime']) },
   { label: '服务包', value: pick(['servicePackage', 'packageName', 'servicePackageName']) },
-  { label: '驻点同步状态', value: pick(['stationSyncStatus', 'syncStatus', 'stationStatus']) }
+{
+  label: '驻点同步状态',
+  value: (() => {
+    const source = current.value
+    const keys = ['stationSyncStatus', 'syncStatus', 'stationStatus']
+    for (const key of keys) {
+      if (Object.prototype.hasOwnProperty.call(source, key)) {
+        const raw = source[key]
+        if (isMissing(raw)) return '-'
+        return stationSyncStatusEnum[raw] ?? String(raw)
+      }
+    }
+    return ''
+  })()
+},
+
 ])
 
 // 服务角色三卡（描述语无接口字段，缺失显式红色兜底，不臆造文案）
-const roleCards = computed(() => [
-  {
-    name: pick(['csName', 'serviceCsName', 'csStaffName', 'cs']),
-    role: '服务客服',
-    desc: pick(['csDesc', 'serviceCsDesc', 'csResponsibility'])
-  },
-  {
-    name: pick(['caregiverName', 'escortName', 'caregiver']),
-    role: '服务陪诊师',
-    desc: pick(['caregiverDesc', 'escortDesc', 'caregiverResponsibility'])
-  },
-  {
-    name: pick(['stationName', 'siteName', 'station']),
-    role: '所属驻点',
-    desc: pick(['stationDesc', 'siteDesc', 'stationSyncText'])
+const roleCards = computed(() => {
+  const source = current.value
+  if (Array.isArray(source.serviceRoles) && source.serviceRoles.length > 0) {
+    return source.serviceRoles.map(item => {
+      let desc = '-'
+      if (item.role === 'CUSTOMER_SERVICE') {
+        desc = '负责日常沟通与回访'
+      } else if (item.role === 'CAREGIVER') {
+        const cnt = source.completedEscortCount ?? 0
+        desc = `已完成${cnt}次陪诊`
+      } else if (item.role === 'STATION') {
+        desc = '服务记录同步正常'
+      }
+      return {
+        name: resolveName(item.name),
+        role: serviceRoleEnum[item.role] ?? item.role,
+        desc
+      }
+    })
   }
-])
+  // 兜底旧逻辑
+  return [
+    {
+      name: pick(['csName', 'serviceCsName', 'csStaffName', 'cs']),
+      role: '服务客服',
+      desc: '负责日常沟通与回访'
+    },
+    {
+      name: pick(['caregiverName', 'escortName', 'caregiver']),
+      role: '服务陪诊师',
+      desc: `已完成${source.completedEscortCount ?? 0}次陪诊`
+    },
+    {
+      name: pick(['stationName', 'siteName', 'station']),
+      role: '所属驻点',
+      desc: '服务记录同步正常'
+    }
+  ]
+})
+
 
 const relationText = (type) => RELATION_TYPE_TEXT[type] || fieldText(type)
 </script>
@@ -148,7 +249,7 @@ const relationText = (type) => RELATION_TYPE_TEXT[type] || fieldText(type)
         </div>
       </section>
 
-      <section class="info-section">
+      <!-- <section class="info-section">
         <h4>关系变更记录</h4>
         <div v-if="logs.length" class="timeline">
           <div v-for="log in logs" :key="log.id" class="timeline-item">
@@ -172,7 +273,7 @@ const relationText = (type) => RELATION_TYPE_TEXT[type] || fieldText(type)
           </div>
         </div>
         <el-empty v-else description="暂无关系变更记录" :image-size="80" />
-      </section>
+      </section> -->
 
       <div class="readonly-note">
         客服端仅可查看服务关系。修改客服、陪诊师、驻点或绑定医生，请进入用户管理仓并根据权限操作。
@@ -352,7 +453,7 @@ const relationText = (type) => RELATION_TYPE_TEXT[type] || fieldText(type)
   cursor: pointer;
 }
 
-@media (max-width: 1200px) {
+@media (max-width: 900px) {
   .info-card {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

@@ -73,9 +73,11 @@ const pick = (source, keys) => {
 }
 
 const num = (value) => {
+  if (value !== null && typeof value === 'object') return null
   const n = Number(value)
   return Number.isFinite(n) ? n : null
 }
+
 // health-summary 的趋势点与最新记录把指标值放在 metricsJson（JSON 字符串）：
 // 解析后与顶层合并，metrics 内指标优先、顶层独有字段（recordDate 等）保留
 const flattenRecord = (raw) => {
@@ -175,6 +177,7 @@ const bloodTrend = computed(() => buildBloodTrend())
 /* ---------------- 普通模块最新记录 ---------------- */
 const dietLatest = computed(() => latestOf(mod('diet')))
 const exerciseLatest = computed(() => latestOf(mod('exercise')))
+const exerciseStatus = computed(() => mod('exercise').latestStatus || {})
 const weightLatest = computed(() => latestOf(mod('weight')))
 const glucoseLatest = computed(() => latestOf(mod('bloodGlucose')))
 const pressureLatest = computed(() => latestOf(mod('bloodPressure')))
@@ -199,29 +202,38 @@ const pressureText = computed(() => {
   return `${sys}/${dia}`
 })
 
-// 运动分析信息网格（8 项）
+const arrToStr = (v) => Array.isArray(v) ? v.join('、') : v
+
 const exerciseInfo = computed(() => {
-  const latest = exerciseLatest.value
+  const source = exerciseStatus.value
+  const timeSource = exerciseLatest.value
+
+  let repsText = pick(source, ['repsPerSet', 'reps', 'timesPerGroup'])
+  if (isMissing(repsText) && source.repsPerSetRange) {
+    const { min, max } = source.repsPerSetRange
+    if (!isMissing(min) && !isMissing(max)) {
+      repsText = `${min}～${max}`
+    }
+  }
+
   return [
-    { label: '运动类型', value: pick(latest, ['exerciseType', 'type', 'types', 'sportType']) },
-    { label: '每周频次', value: pick(latest, ['weeklyFrequency', 'frequency', 'weekFrequency']) },
-    { label: '每次时长', value: pick(latest, ['durationPerTime', 'duration', 'eachDuration', 'durationMin']) },
-    { label: '目标RPE', value: pick(latest, ['targetRpe', 'rpe', 'rpeTarget']) },
-    { label: '抗阻组数', value: pick(latest, ['resistanceGroups', 'resistanceSets', 'strengthGroups']) },
-    { label: '每组次数', value: pick(latest, ['repsPerGroup', 'reps', 'timesPerGroup']) },
-    { label: '慢跑', value: pick(latest, ['jogging', 'jog', 'runningAdvice']) || '暂不建议' },
+    { label: '运动类型', value: arrToStr(pick(source, ['exerciseTypes'])) },
+    { label: '每周频次', value: pick(source, ['weeklyFreq', 'frequency', 'weekFrequency']) },
+    { label: '每次时长', value: pick(source, ['durationMin', 'duration', 'eachDuration']) },
+    { label: '每组次数', value: repsText },
     {
       label: '最近记录',
-      value: formatModuleTime(pick(latest, ['lastRecordTime', 'recordDate', 'createTime', 'time']))
+      value: formatModuleTime(pick(timeSource, ['recordedAt', 'recordDate', 'createTime', 'updateTime']))
     }
   ]
 })
-
 /* ---------------- 检验模块（肿瘤/血常规/肝功能）多结构归一化 ----------------
  * 后端存在三套结构，全部兼容：
  *  1) ClinicalLabModule：{ latestCards: IndicatorCard[], trend30d }
  *  2) LabModule：{ records: [{ indicators: LabIndicator[] }], historyTrend }
- *  3) HealthSummaryModule 扁平兜底：{ latest: { 指标键: 值 }, trend }
+ *  3) HealthSummaryModule（workspace 现行）：{ latest: { indicators: LabIndicator[] },
+ *     trend: [{ recordDate, indicators: LabIndicator[], metricsJson }] }
+ *  4) 扁平兜底：{ latest: { 指标键: 值 }, trend }
  */
 const LAB_PALETTE = ['#f59e0b', '#ef4444', '#8b5cf6', '#3b82f6', '#10b981', '#06b6d4']
 // 检验趋势图例键名规范化（后端 trend 点的指标键 → 展示名），未命中按原名
@@ -229,19 +241,40 @@ const LAB_KEY_TEXT = {
   cea: 'CEA',
   ca125: 'CA-125',
   'ca-125': 'CA-125',
+  ca199: 'CA199',
+  'ca-199': 'CA199',
   hgb: 'HGB',
   hemoglobin: 'HGB',
+  Hb: 'HGB',
   wbc: 'WBC',
   leukocyte: 'WBC',
   alb: 'ALB',
   albumin: 'ALB',
   alt: 'ALT',
   ast: 'AST',
+  plt: 'PLT',
+  PLT: 'PLT',
   totalBilirubin: '总胆红素',
-  bilirubin: '总胆红素'
+  bilirubin: '总胆红素',
+  白细胞: 'WBC',
+  中性粒细胞: '中性粒细胞',
+  血小板: 'PLT',
+  白蛋白: 'ALB'
 }
 const labKeyText = (key) => LAB_KEY_TEXT[key] || LAB_KEY_TEXT[String(key).toLowerCase()] || key
 const LAB_STATUS_TEXT = { normal: '正常', high: '偏高', low: '偏低', warning: '关注' }
+
+// 指标趋势文案：后端 indicators 不含趋势描述，按该指标在 trend 中的首末值推断（接口未提供 → 前端占位）
+const LAB_TREND_TEXT = {
+  ca125: '变化较大',
+  hgb: '下降趋势',
+  hemoglobin: '下降趋势',
+  hb: '下降趋势',
+  alb: '下降趋势',
+  albumin: '下降趋势',
+  白蛋白: '下降趋势'
+}
+const trendTextOf = (name) => LAB_TREND_TEXT[String(name || '').toLowerCase()] || LAB_TREND_TEXT[name] || ''
 
 const toneOfStatus = (status) => {
   if (!status) return 'neutral'
@@ -265,40 +298,77 @@ const labMod = (key) => {
   return mod(key)
 }
 
-const normalizeIndicator = (raw, idx) => {
+const normalizeLabCards = (module, fallbackConfigs) => {
+  if (!module || typeof module !== 'object') return []
+  // 结构一：ClinicalLabModule.latestCards
+  if (Array.isArray(module.latestCards) && module.latestCards.length) {
+    return module.latestCards.map((raw, idx) => normalizeIndicator(raw, idx, module)).filter(Boolean)
+  }
+  // 结构二：LabModule.records[0].indicators（records 按日期倒序，首条即最新）
+  const records = Array.isArray(module.records) ? module.records : []
+  const latestRecord = records.find((record) => Array.isArray(record.indicators) && record.indicators.length)
+  if (latestRecord) {
+    return latestRecord.indicators.map((raw, idx) => normalizeIndicator(raw, idx, module)).filter(Boolean)
+  }
+  // 结构三：HealthSummaryModule.latest.indicators（workspace 现行，含 name/label/value/unit/status）
+  const latestIndicators = Array.isArray(module.latest?.indicators) ? module.latest.indicators : []
+  if (latestIndicators.length) {
+    return latestIndicators.map((raw, idx) => normalizeIndicator(raw, idx, module)).filter(Boolean)
+  }
+  // 结构四：扁平 latest 兜底（按固定指标键名取值）
+  if (module.latest && typeof module.latest === 'object' && Object.keys(module.latest).length) {
+    return buildFlatCards(latestOf(module), fallbackConfigs)
+  }
+  return []
+}
+
+// 指标趋势序列：从 trend[].indicators 中按指标名抽取数值（缺数据的点补 null，保证各序列等长）
+const indicatorSeriesOf = (module, name) => {
+  const points = Array.isArray(module?.trend) ? module.trend : []
+  return points.map((point) => {
+    const found = Array.isArray(point?.indicators)
+      ? point.indicators.find((item) => item?.name === name)
+      : null
+    return found ? num(found.value) : null
+  })
+}
+
+// 趋势文案：优先用后端 reportedStatus，其次按首末值推断（下降/上升/平稳/变化较大）
+const inferTrendText = (module, raw) => {
+  const reported = pick(raw, ['reportedStatus', 'trendText', 'trend', 'remark'])
+  if (!isMissing(reported)) return String(reported)
+  const configured = trendTextOf(raw.name)
+  const values = indicatorSeriesOf(module, raw.name).filter((value) => value !== null)
+  if (values.length < 2) return configured
+  const first = values[0]
+  const last = values[values.length - 1]
+  const diff = last - first
+  if (diff === 0) return ''
+  const ratio = Math.abs(diff) / (Math.abs(first) || 1)
+  if (configured === '变化较大' && ratio >= 0.2) return configured
+  if (configured === '变化较大') return ''
+  return diff < 0 ? '下降趋势' : '上升趋势'
+}
+
+const normalizeIndicator = (raw, idx, module = null) => {
   const value = pick(raw, ['value'])
   if (isMissing(value)) return null
   const status = pick(raw, ['status'])
+  const qualifier = pick(raw, ['qualifier'])
+  const trendText = inferTrendText(module, raw)
   return {
     key: raw.name || raw.label || `lab-${idx}`,
     title: raw.label || raw.name || `指标${idx + 1}`,
     value: String(value),
     unit: raw.unit || '',
     refRange: raw.referenceRange || raw.refRange || '',
-    statusText: statusTextOf(status) || raw.referenceRange || raw.refRange || '',
+    qualifier: isMissing(qualifier) ? '' : String(qualifier),
+    statusText: statusTextOf(status),
+    trendText,
     changeRate: raw.changeRate,
     changeSignificant: raw.changeSignificant,
     tone: toneOfStatus(status)
   }
-}
-
-const normalizeLabCards = (module, fallbackConfigs) => {
-  if (!module || typeof module !== 'object') return []
-  // 结构一：ClinicalLabModule.latestCards
-  if (Array.isArray(module.latestCards) && module.latestCards.length) {
-    return module.latestCards.map(normalizeIndicator).filter(Boolean)
-  }
-  // 结构二：LabModule.records[0].indicators（records 按日期倒序，首条即最新）
-  const records = Array.isArray(module.records) ? module.records : []
-  const latestRecord = records.find((record) => Array.isArray(record.indicators) && record.indicators.length)
-  if (latestRecord) {
-    return latestRecord.indicators.map(normalizeIndicator).filter(Boolean)
-  }
-  // 结构三：扁平 latest 兜底（按固定指标键名取值）
-  if (module.latest && typeof module.latest === 'object' && Object.keys(module.latest).length) {
-    return buildFlatCards(latestOf(module), fallbackConfigs)
-  }
-  return []
 }
 
 // 扁平结构兜底指标卡
@@ -321,12 +391,39 @@ const buildFlatCards = (source, configs) =>
     })
     .filter((card) => card.value)
 
-// 检验趋势：trend30d / historyTrend / trend 三选一，动态抽取数值指标序列
+// 检验趋势：优先 trend[].indicators 指标序列；旧结构回退 trend30d/historyTrend/trend 的动态键抽取
 const normalizeLabTrend = (module) => {
   let rawPoints = []
   if (Array.isArray(module?.trend30d) && module.trend30d.length) rawPoints = module.trend30d
   else if (Array.isArray(module?.historyTrend) && module.historyTrend.length) rawPoints = module.historyTrend
   else if (Array.isArray(module?.trend) && module.trend.length) rawPoints = module.trend
+  if (!rawPoints.length) return { labels: [], series: [] }
+
+  // 新结构：每个趋势点自带 indicators，按指标名归并成等长序列
+  if (rawPoints.some((point) => Array.isArray(point?.indicators) && point.indicators.length)) {
+    const orderedNames = []
+    const nameSet = new Set()
+    rawPoints.forEach((point) => {
+      ;(point.indicators || []).forEach((item) => {
+        if (!nameSet.has(item.name)) {
+          nameSet.add(item.name)
+          orderedNames.push(item.name)
+        }
+      })
+    })
+    return {
+      labels: rawPoints.map((point) => shortLabel(point.recordDate || point.date || point.time || point.createTime || '')),
+      series: orderedNames.map((name, index) => ({
+        name: labKeyText(name),
+        color: LAB_PALETTE[index % LAB_PALETTE.length],
+        data: rawPoints.map((point) => {
+          const found = (point.indicators || []).find((item) => item?.name === name)
+          return found ? num(found.value) : null
+        })
+      }))
+    }
+  }
+
   // 检验趋势点的指标值同样埋在 metricsJson，先展开再抽序列
   const points = rawPoints.map(flattenRecord)
   if (!points.length) return { labels: [], series: [] }
@@ -348,6 +445,15 @@ const normalizeLabTrend = (module) => {
     'createTime',
     'updateTime',
     'metricsJson',
+    'indicators',
+    'targetJson',
+    'indicatorMetaJson',
+    'attachmentsJson',
+    'expertiseJson',
+    'timepoint',
+    'recordedBy',
+    'advice',
+    'advisedBy',
     // 非检验指标：deleted 为软删标记(0/1)，chemocycle 为化疗周期元数据，不参与趋势绘图
     'deleted',
     'isDeleted',
@@ -359,15 +465,19 @@ const normalizeLabTrend = (module) => {
   // ID 类字段保持原大小写敏感口径；软删/化疗周期类垃圾字段单独用大小写不敏感正则兜底
   const ID_PATTERN = /(^id$|Id$|_id$)/
   const JUNK_PATTERN = /(^deleted$|isdeleted|chemo?cycle|^cycle(no)?$)/i
-  const isMetricKey = (key) =>
-    key !== dateKey &&
-    !NON_METRIC_KEYS.has(key) &&
-    !ID_PATTERN.test(key) &&
-    !JUNK_PATTERN.test(key) &&
-    points.some((point) => {
-      const value = point[key]
-      return !isMissing(value) && Number.isFinite(Number(value))
-    })
+const isMetricKey = (key) =>
+  key !== dateKey &&
+  !NON_METRIC_KEYS.has(key) &&
+  !ID_PATTERN.test(key) &&
+  !JUNK_PATTERN.test(key) &&
+  !/json$/i.test(key) &&
+  points.some((point) => {
+    const value = point[key]
+    // 新增：对象、数组直接跳过，防止 Number(object) 抛原始值转换异常
+    if (value !== null && typeof value === 'object') return false
+    return !isMissing(value) && Number.isFinite(Number(value))
+  })
+
   const metricKeys = [
     ...new Set(points.flatMap((point) => Object.keys(point)))
   ].filter(isMetricKey)
@@ -497,8 +607,9 @@ const hasBlood = computed(() => hasModule('bloodGlucose') || hasModule('bloodPre
           <div v-if="Object.keys(dietLatest).length" class="spot-card spot-green">
             <div class="spot-line">
               <span class="spot-label">
-                最近记录 · {{ mealText(pick(dietLatest, ['mealType', 'meal'])) }}
-                <!-- <template v-if="moduleDate(mod('diet'))">·{{ formatModuleTime(moduleDate(mod('diet'))) }}</template> -->
+                最近记录 · 
+               
+                <template v-if="moduleDate(mod('diet'))">·{{ formatModuleTime(moduleDate(mod('diet'))) }}</template>
               </span>
             </div>
             <p v-if="pick(dietLatest, ['dishes', 'foodDesc', 'content'])" class="spot-dishes">
@@ -848,7 +959,7 @@ const hasBlood = computed(() => hasModule('bloodGlucose') || hasModule('bloodPre
 /* 运动信息网格 */
 .info-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
   padding: 14px 16px;
   border: 1px solid #edf1f7;
@@ -1021,5 +1132,20 @@ const hasBlood = computed(() => hasModule('bloodGlucose') || hasModule('bloodPre
   .info-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+.health-manage::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.health-manage::-webkit-scrollbar-track {
+  background: transparent;
+  border-radius: 3px;
+}
+.health-manage::-webkit-scrollbar-thumb {
+  background: #d8dee8;
+  border-radius: 3px;
+}
+.health-manage::-webkit-scrollbar-thumb:hover {
+  background: #b6bcc8;
 }
 </style>

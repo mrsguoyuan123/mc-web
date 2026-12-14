@@ -23,14 +23,15 @@ const dateRange = ref([])
 
 // 置灰项：待联调确认 messageType/senderType 字段后启用
 const disabledPills = [
-  { key: 'AI', label: '智能客服' },
-  { key: 'SYSTEM', label: '系统记录' }
+
 ]
 
 const pills = computed(() => [
   { key: '', label: '全部' },
   { key: 'MESSAGE', label: '聊天' },
-  { key: 'CALL', label: '虚拟电话' }
+  { key: 'CALL', label: '虚拟电话' },
+  { key: 'AI', label: '智能客服' },
+  { key: 'SYSTEM', label: '系统记录' }
 ])
 
 const fetchData = async () => {
@@ -42,7 +43,20 @@ const fetchData = async () => {
       page: page.value,
       pageSize: pageSize.value
     }
-    if (activeChannel.value) params.channel = activeChannel.value
+    if (activeChannel.value) {
+      if (activeChannel.value === 'MESSAGE') {
+        params.type = 'MESSAGE'
+      } else if (activeChannel.value === 'CALL') {
+        params.type = 'CALL'
+      } else if (activeChannel.value === 'AI') {
+        params.type = 'MESSAGE'
+        params.role = 'AI'
+      } else if (activeChannel.value === 'SYSTEM') {
+        params.type = 'MESSAGE'
+        params.role = 'SYSTEM'
+      }
+    }
+
     if (keyword.value.trim()) params.keyword = keyword.value.trim()
     if (Array.isArray(dateRange.value) && dateRange.value.length === 2) {
       params.from = String(dateRange.value[0]).slice(0, 10)
@@ -114,22 +128,11 @@ const typeText = (type) =>
           <p class="section-sub">按时间从近到远 · 共 {{ total }} 条</p>
         </div>
         <div class="pill-group">
-          <button
-            v-for="pill in pills"
-            :key="pill.key"
-            type="button"
-            class="pill"
-            :class="{ active: activeChannel === pill.key }"
-            @click="switchChannel(pill.key)"
-          >
+          <button v-for="pill in pills" :key="pill.key" type="button" class="pill"
+            :class="{ active: activeChannel === pill.key }" @click="switchChannel(pill.key)">
             {{ pill.label }}
           </button>
-          <el-tooltip
-            v-for="pill in disabledPills"
-            :key="pill.key"
-            content="待联调：细分分类字段待后端确认"
-            placement="top"
-          >
+          <el-tooltip v-for="pill in disabledPills" :key="pill.key" content="待联调：细分分类字段待后端确认" placement="top">
             <span class="pill-wrap">
               <button type="button" class="pill disabled" disabled>{{ pill.label }}</button>
             </span>
@@ -138,22 +141,10 @@ const typeText = (type) =>
       </div>
 
       <div class="filter-bar">
-        <el-input
-          v-model="keyword"
-          placeholder="搜索沟通内容关键字"
-          clearable
-          class="keyword-input"
-          @keyup.enter="handleSearch"
-        />
-        <el-date-picker
-          v-model="dateRange"
-          type="daterange"
-          range-separator="至"
-          start-placeholder="开始日期"
-          end-placeholder="结束日期"
-          value-format="YYYY-MM-DD"
-          class="date-picker"
-        />
+        <el-input v-model="keyword" placeholder="搜索沟通内容关键字" clearable class="keyword-input"
+          @keyup.enter="handleSearch" />
+        <el-date-picker v-model="dateRange" type="daterange" range-separator="至" start-placeholder="开始日期"
+          end-placeholder="结束日期" value-format="YYYY-MM-DD" class="date-picker" />
         <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
         <el-button @click="handleReset">重置</el-button>
       </div>
@@ -161,45 +152,39 @@ const typeText = (type) =>
       <div v-if="list.length" class="record-list">
         <div v-for="(item, index) in list" :key="`${item.time || ''}-${index}`" class="record-card">
           <span class="type-icon" :class="item.type === 'CALL' ? 'is-call' : 'is-message'">
-            <el-icon><Phone v-if="item.type === 'CALL'" /><ChatLineSquare v-else /></el-icon>
+            <el-icon>
+              <Phone v-if="item.type === 'CALL'" />
+              <ChatLineSquare v-else />
+            </el-icon>
           </span>
           <div class="record-main">
             <div class="record-head">
               <span class="type-label">{{ typeText(item.type) }}</span>
-              <el-tag
-                v-if="!isMissing(item.title)"
-                size="small"
-                :type="COMMUNICATION_TYPE_TAG[item.type] || 'info'"
-                effect="plain"
-              >
+              <el-tag v-if="!isMissing(item.title)" size="small" :type="COMMUNICATION_TYPE_TAG[item.type] || 'info'"
+                effect="plain">
                 {{ item.title }}
               </el-tag>
             </div>
             <p class="record-meta">
               <span :class="missingClass(item.operator)">{{ fieldText(item.operator) }}</span>
               <span class="dot">·</span>
-              <span>{{ formatFieldText(item.time, (v) => formatTime(v)) }}</span>
+              <span>{{formatFieldText(item.time, (v) => formatTime(v))}}</span>
             </p>
           </div>
           <div class="record-content" :title="item.content || ''">
             <span :class="missingClass(item.content)">{{ fieldText(item.content) }}</span>
-            <el-icon class="chevron"><ArrowRight /></el-icon>
+            <el-icon class="chevron">
+              <ArrowRight />
+            </el-icon>
           </div>
         </div>
       </div>
       <el-empty v-else-if="!loading" description="暂无沟通记录" :image-size="90" />
 
       <div v-if="total > 0" class="pager">
-        <el-pagination
-          background
-          layout="total, prev, pager, next, sizes"
-          :total="total"
-          :current-page="page"
-          :page-size="pageSize"
-          :page-sizes="[10, 20, 50, 100]"
-          @current-change="handlePageChange"
-          @size-change="handleSizeChange"
-        />
+        <el-pagination background layout="total, prev, pager, next, sizes" :total="total" :current-page="page"
+          :page-size="pageSize" :page-sizes="[10, 20, 50, 100]" @current-change="handlePageChange"
+          @size-change="handleSizeChange" />
       </div>
     </template>
   </div>
@@ -256,7 +241,9 @@ const typeText = (type) =>
   color: #fff;
 }
 
-.pill-wrap { display: inline-flex; }
+.pill-wrap {
+  display: inline-flex;
+}
 
 .pill.disabled {
   color: #cbd5e1;
@@ -360,7 +347,7 @@ const typeText = (type) =>
   color: #64748b;
 }
 
-.record-content > span {
+.record-content>span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -18,6 +18,8 @@ import {
 } from '../../../utils/index.js'
 import { avatarColor } from '../utils.js'
 
+
+
 const props = defineProps({
   patientId: { type: [String, Number], default: '' }
 })
@@ -51,7 +53,7 @@ const conversationId = computed(() => {
 })
 const chipType = (doctor) => {
   const title = doctor.title || ''
-  console.log(111111111,title)
+  // console.log(111111111,title)
   if (title.includes('主诊')) return 'danger'
   if (title.includes('主治')) return 'primary'
   if (title.includes('住院')) return 'success'
@@ -257,12 +259,6 @@ const handleSave = async () => {
 
 <template>
   <section v-loading="loading" class="doctors-card">
-    <div class="card-head">
-      <span class="card-icon"><el-icon>
-          <UserFilled />
-        </el-icon></span>
-      <strong>健康管理医生</strong>
-    </div>
 
     <div v-if="error" class="block-error" @click="fetchData(String(patientId))">
       医生名单加载失败，点击重试
@@ -272,9 +268,12 @@ const handleSave = async () => {
       <!-- 只读医生群：展示实际在群的健康管理医生，维护入口在下方下拉框 -->
       <div class="team-section">
         <div class="team-head">
-          <el-icon class="team-head-icon">
-            <FirstAidKit />
-          </el-icon>
+          <div class="head-icon">
+            <el-icon class="team-head-icon">
+              <FirstAidKit />
+            </el-icon>
+          </div>
+
           <span>健康管理医生团队</span>
         </div>
 
@@ -298,7 +297,7 @@ const handleSave = async () => {
 
                 <!-- <span class="team-chip" :class="chipClass(doctor)">{{ chipText(doctor) }}</span> -->
               </div>
-              <el-tag :type="chipType(doctor)"  effect="light">
+              <el-tag :type="chipType(doctor)" effect="light">
                 {{ doctor.title }}
               </el-tag>
             </div>
@@ -306,37 +305,39 @@ const handleSave = async () => {
         </div>
         <div v-else class="team-empty">暂无健康管理医生，可在下方下拉框添加</div>
       </div>
+      <div class="team-wrapper">
+        <el-divider class="team-divider" />
 
-      <el-divider class="team-divider" />
+        <el-tooltip :disabled="hasConversation" content="该患者暂无健康管理群，医生名单暂不可维护" placement="top">
+          <div class="select-wrap">
+            <el-select v-model="selectedIds" class="doctor-select" multiple filterable clearable collapse-tags
+              collapse-tags-tooltip :reserve-keyword="false" :disabled="!hasConversation" placeholder="请选择健康管理医生"
+              @change="handleChange">
+              <el-option v-for="doctor in mergedOptions" :key="String(doctor.id)" :label="optionLabel(doctor)"
+                :value="String(doctor.id)">
+                <span class="option-name">{{ displayName(doctor) }}</span>
+                <span v-if="!isMissing(doctor.title)" class="option-title">{{ doctor.title }}</span>
+                <span v-if="doctor.missing" class="option-missing">接口未提供</span>
+              </el-option>
+            </el-select>
+          </div>
+        </el-tooltip>
 
-      <el-tooltip :disabled="hasConversation" content="该患者暂无健康管理群，医生名单暂不可维护" placement="top">
-        <div class="select-wrap">
-          <el-select v-model="selectedIds" class="doctor-select" multiple filterable clearable collapse-tags
-            collapse-tags-tooltip :reserve-keyword="false" :disabled="!hasConversation" placeholder="请选择健康管理医生"
-            @change="handleChange">
-            <el-option v-for="doctor in mergedOptions" :key="String(doctor.id)" :label="optionLabel(doctor)"
-              :value="String(doctor.id)">
-              <span class="option-name">{{ displayName(doctor) }}</span>
-              <span v-if="!isMissing(doctor.title)" class="option-title">{{ doctor.title }}</span>
-              <span v-if="doctor.missing" class="option-missing">接口未提供</span>
-            </el-option>
-          </el-select>
+        <p class="card-tip">
+          已选 {{ selectedIds.length }}/{{ MAX_DOCTORS }} 人；保存后全量替换健康管理群医生名单
+        </p>
+
+        <div class="card-actions">
+          <el-button size="small" :disabled="!isDirty || saving || !hasConversation" @click="handleCancel">
+            取消
+          </el-button>
+          <el-button size="small" type="primary" :loading="saving" :disabled="!isDirty || !hasConversation"
+            @click="handleSave">
+            保存
+          </el-button>
         </div>
-      </el-tooltip>
-
-      <p class="card-tip">
-        已选 {{ selectedIds.length }}/{{ MAX_DOCTORS }} 人；保存后全量替换健康管理群医生名单
-      </p>
-
-      <div class="card-actions">
-        <el-button size="small" :disabled="!isDirty || saving || !hasConversation" @click="handleCancel">
-          取消
-        </el-button>
-        <el-button size="small" type="primary" :loading="saving" :disabled="!isDirty || !hasConversation"
-          @click="handleSave">
-          保存
-        </el-button>
       </div>
+
     </template>
   </section>
 </template>
@@ -380,17 +381,43 @@ const handleSave = async () => {
 .team-head {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   font-size: 14px;
   font-weight: 600;
-  color: #64748b;
+  color: #1f2937;
+}
+
+.head-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: #7c3aed;
+  background: rgba(124, 58, 237, 0.1);
 }
 
 .team-head-icon {
   font-size: 16px;
-  color: #64748b;
+  /* color: #64748b; */
+}
+ 
+
+.info-section .team-head {
+  display: none
 }
 
+.info-section .team-wrapper {
+  display: none
+}
+
+.info-section .team-list {
+  display: flex;
+  flex-direction: row;
+  justify-content: flex-start;
+  margin-bottom: 12px;
+}
 .team-list {
   display: flex;
   flex-direction: column;
@@ -404,7 +431,7 @@ const handleSave = async () => {
   gap: 12px;
   padding: 14px;
   border: 1px solid #edf1f7;
-  border-radius: 16px;
+  border-radius: 10px;
   background: #f8fafc;
 }
 
@@ -423,9 +450,11 @@ const handleSave = async () => {
   font-size: 13px;
   font-weight: 700;
 }
+
 .el-button+.el-button {
-    margin-left: 0;
+  margin-left: 0;
 }
+
 .avatar-fallback .el-icon {
   font-size: 20px;
 }
