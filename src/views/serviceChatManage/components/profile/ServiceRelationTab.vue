@@ -87,7 +87,8 @@ const groupStatusEnum = {
   JOINED: '已加入'
 }
 const stationSyncStatusEnum = {
-  SYNCED: '已同步'
+  SYNCED: '已同步',
+  UNAVAILABLE: 'UNAVAILABLE',
 }
 const serviceRoleEnum = {
   CUSTOMER_SERVICE: '服务客服',

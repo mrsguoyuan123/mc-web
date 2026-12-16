@@ -1,9 +1,15 @@
 <script setup>
 import { nextTick, onMounted, ref, watch } from 'vue'
 import { Search } from '@element-plus/icons-vue'
-import { getConversationPage } from '../../../api/index.js'
-import { MISSING_TEXT, formatTime, isMissing, toPage } from '../../../utils/index.js'
-import { avatarColor, normalizeConversationRow } from '../utils.js'
+import { getPatientPage } from '../../../api/index.js'
+import {
+  MISSING_TEXT,
+  formatTime,
+  isMissing,
+  normalizePhotoUrl,
+  toPage
+} from '../../../utils/index.js'
+import { avatarColor } from '../utils.js'
 
 const props = defineProps({
   currentPatientId: { type: [String, Number], default: '' }
@@ -14,9 +20,6 @@ const emit = defineEmits(['select'])
 const keyword = ref('')
 // 健康数据筛选：'' = 全部（上送时省略该参数）；ABNORMAL 数据异常 / ATTENTION 需要关注 / NORMAL 数据正常
 const healthFilter = ref('')
-// 会话状态 / 优先级筛选：'' = 全部（上送时省略）
-const statusFilter = ref('')
-const priorityFilter = ref('')
 
 const HEALTH_STATUS_OPTIONS = [
   { value: 'ABNORMAL', label: '数据异常' },
@@ -36,20 +39,12 @@ const HEALTH_STATUS_TEXT = {
   NORMAL: '数据正常'
 }
 
-const CONVERSATION_STATUS_TEXT = {
-  ACTIVE: '进行中',
-  CLOSED: '已关闭'
+const COMMUNICATION_STATUS_TEXT = {
+  PENDING: '待跟进',
+  FOLLOWED: '已跟进',
+  FOLLOW_UP: '跟进中',
+  PURCHASED: '已购买'
 }
-
-const CONVERSATION_STATUS_OPTIONS = [
-  { value: 'ACTIVE', label: '进行中' },
-  { value: 'CLOSED', label: '已关闭' }
-]
-
-const PRIORITY_OPTIONS = [
-  { value: 'NORMAL', label: '普通' },
-  { value: 'URGENT', label: '紧急' }
-]
 
 const page = ref(1)
 const pageSize = ref(20)
@@ -71,11 +66,9 @@ const fetchList = async () => {
     if (keyword.value) params.keyword = keyword.value
     // 选「全部」（''）时省略对应筛选参数
     if (healthFilter.value) params.healthStatus = healthFilter.value
-    if (statusFilter.value) params.status = statusFilter.value
-    if (priorityFilter.value) params.priority = priorityFilter.value
-    const res = await getConversationPage(params)
+    const res = await getPatientPage(params)
     const pageData = toPage(res)
-    list.value = pageData.list.map(normalizeConversationRow)
+    list.value = pageData.list.map(normalizePatientRow)
     total.value = pageData.total
     page.value = pageData.page
     pageSize.value = pageData.pageSize
@@ -97,7 +90,7 @@ watch(keyword, () => {
   }, 300)
 })
 
-watch([healthFilter, statusFilter, priorityFilter], () => {
+watch(healthFilter, () => {
   page.value = 1
   fetchList()
 })
@@ -118,11 +111,58 @@ const choosePatient = (row) => {
 }
 
 const displayName = (row) => (isMissing(row?.name) ? MISSING_TEXT : row.name)
-const initial = (row) => (isMissing(row?.name) ? '?' : String(row.name).slice(0, 1))
+const unreadCount = (row) => Math.max(0, Number(row?.unreadReplies) || 0)
+const unreadText = (row) => {
+  const count = unreadCount(row)
+  return count > 99 ? '99+' : String(count)
+}
+const initial = (row) => {
+  const first = Array.from(String(row?.name || '').trim())[0]
+  return first || '?'
+}
+
+const PATIENT_AVATAR_KEYS = [
+  'avatar',
+  'avatarUrl',
+  'headImg',
+  'headImgUrl',
+  'headImage',
+  'headImageUrl',
+  'photo',
+  'photoUrl',
+  'portrait'
+]
+
+const patientAvatarUrl = (row) => {
+  const sources = [row, row?.patient, row?.profile].filter(Boolean)
+  for (const source of sources) {
+    for (const key of PATIENT_AVATAR_KEYS) {
+      const value = source[key]
+      if (isMissing(value)) continue
+      const url = normalizePhotoUrl(value)
+      if (url) return url
+    }
+  }
+  return ''
+}
+
+function normalizePatientRow(raw) {
+  const id = String(raw?.id ?? raw?.patientId ?? '')
+  return {
+    ...raw,
+    id,
+    patientId: id,
+    name: raw?.name || raw?.patientName || '',
+    healthStatus: raw?.healthStatus || raw?.healthSnapshot?.healthStatus || '',
+    disease: raw?.diseaseIntro || raw?.disease || raw?.surgeryType || '',
+    communicateStatus: raw?.communicateStatus || ''
+  }
+}
 
 // 健康状态标签：仅在字段有值时渲染；客服只有会话权限时后端返回 null，这里不显示标签（不臆造状态）
 const healthTagType = (status) => HEALTH_STATUS_TAG[status] || 'info'
 const healthTagText = (status) => HEALTH_STATUS_TEXT[status] || status
+const communicationStatusText = (status) => COMMUNICATION_STATUS_TEXT[status] || status
 
 const isSamePatient = (row) => String(props.currentPatientId) === String(row.id)
 
@@ -138,8 +178,6 @@ const locate = async (row) => {
   if (!exists) {
     keyword.value = ''
     healthFilter.value = ''
-    statusFilter.value = ''
-    priorityFilter.value = ''
     page.value = 1
     await fetchList()
   }
@@ -154,103 +192,88 @@ defineExpose({ refresh: fetchList, locate })
 <template>
   <aside ref="rootRef" v-loading="loading" class="patient-panel">
     <div class="panel-head">
-      <h3>会话列表</h3>
-      <p>点击会话开始对话</p>
+      <h3>患者列表</h3>
+      <p>点击患者开始对话</p>
     </div>
 
     <div class="filters">
       <div class="search-box">
-        <el-icon><Search /></el-icon>
+        <el-icon>
+          <Search />
+        </el-icon>
         <input v-model.trim="keyword" type="text" placeholder="搜索用户..." />
       </div>
-      <el-select clearable v-model="statusFilter" placeholder="全部会话状态" class="filter-select">
-        <el-option label="全部会话状态" value="" />
-        <el-option
-          v-for="option in CONVERSATION_STATUS_OPTIONS"
-          :key="option.value"
-          :label="option.label"
-          :value="option.value"
-        />
-      </el-select>
-      <el-select clearable v-model="priorityFilter" placeholder="全部优先级" class="filter-select">
-        <el-option label="全部优先级" value="" />
-        <el-option
-          v-for="option in PRIORITY_OPTIONS"
-          :key="option.value"
-          :label="option.label"
-          :value="option.value"
-        />
-      </el-select>
       <el-select clearable v-model="healthFilter" placeholder="全部健康数据" class="filter-select">
         <el-option label="全部健康数据" value="" />
-        <el-option
-          v-for="option in HEALTH_STATUS_OPTIONS"
-          :key="option.value"
-          :label="option.label"
-          :value="option.value"
-        />
+        <el-option v-for="option in HEALTH_STATUS_OPTIONS" :key="option.value" :label="option.label"
+          :value="option.value" />
       </el-select>
     </div>
 
     <div v-if="error" class="block-error" @click="fetchList">加载失败，点击重试</div>
 
     <div v-else-if="list.length" class="patient-list">
-      <button
-        v-for="row in list"
-        :key="row.conversationId"
-        type="button"
-        class="patient-item"
-        :class="{ active: isSamePatient(row) }"
-        :data-patient-id="row.id"
-        @click="choosePatient(row)"
-      >
-        <span class="avatar" :style="{ background: avatarColor(row.name) }">
-          {{ initial(row) }}
+      <button v-for="row in list" :key="row.id" type="button" class="patient-item"
+        :class="{ active: isSamePatient(row) }" :data-patient-id="row.id" @click="choosePatient(row)">
+        <span class="avatar-wrap">
+          <el-avatar :size="42" :src="patientAvatarUrl(row)" class="avatar"
+            :style="{ background: avatarColor(row.name) }">
+            {{ initial(row) }}
+          </el-avatar>
+          <span v-if="unreadCount(row) > 0" class="unread-reply-badge">
+            {{ unreadText(row) }}
+          </span>
         </span>
         <span class="patient-content">
           <span class="patient-row">
             <strong :class="{ 'missing-text': isMissing(row.name) }">{{ displayName(row) }}</strong>
-            <el-tag
-              v-if="!isMissing(row.healthStatus)"
-              size="small"
-              :type="healthTagType(row.healthStatus)"
-            >
+            <el-tag v-if="!isMissing(row.healthStatus)" key="health" size="small"
+              :type="healthTagType(row.healthStatus)">
               {{ healthTagText(row.healthStatus) }}
             </el-tag>
           </span>
-          <span class="patient-tags">
-            <el-tag size="small" type="info" effect="plain">
-              {{ CONVERSATION_STATUS_TEXT[row.status] || row.status || '未知状态' }}
+          <!-- <span class="patient-tags">
+            <el-tag
+              v-if="!isMissing(row.communicateStatus)"
+              key="communication"
+              size="small"
+              :type="row.communicateStatus === 'PENDING' ? 'warning' : 'success'"
+              effect="plain"
+            >
+              {{ communicationStatusText(row.communicateStatus) }}
             </el-tag>
-            <el-tag v-if="row.priority === 'URGENT'" size="small" type="danger">
-              紧急
+            <el-tag v-if="row.disease" key="disease" size="small" type="info" effect="plain">
+              {{ row.disease }}
             </el-tag>
-          </span>
+          </span> -->
           <span class="patient-meta">
-            <template v-if="!isMissing(row.lastMessage)">{{ row.lastMessage }}</template>
-            <template v-else-if="!isMissing(row.lastMsgAt)">{{ formatTime(row.lastMsgAt) }}</template>
+           <template v-if="!isMissing(row.lastMessage)">
+                {{ row.lastMessage }}
+              </template>
+              <template v-else>
+                暂无消息
+              </template>
+
+            <!-- <template v-else-if="!isMissing(row.lastMsgAt)">{{ formatTime(row.lastMsgAt) }}</template>
+            <template v-else-if="!isMissing(row.doctorName)">医生：{{ row.doctorName }}</template>
+            <template v-else-if="!isMissing(row.phone)">{{ row.phone }}</template>
             <template v-else>
               <em class="missing-text">{{ MISSING_TEXT }}</em>
-            </template>
+            </template> -->
           </span>
+          <div class="patient-meta">
+            <template v-if="!isMissing(row.lastMessageAt)">{{ row.lastMessageAt }}</template>
+
+          </div>
         </span>
       </button>
     </div>
 
-    <el-empty v-else-if="!loading" description="暂无匹配会话" :image-size="80" class="list-empty" />
+    <el-empty v-else-if="!loading" description="暂无匹配患者" :image-size="80" class="list-empty" />
 
     <div v-if="total > 0" class="pager">
-      <el-pagination
-        small
-        background
-        layout="total, prev, pager, next"
-        :total="total"
-        :current-page="page"
-        :page-size="pageSize"
-        :page-sizes="[20, 50, 100]"
-        @current-change="onPageChange"
-        @size-change="onSizeChange"
-      />
+      <el-pagination small background layout="total, prev, pager, next" :total="total" :current-page="page"
+        :page-size="pageSize" :page-sizes="[20, 50, 100]" @current-change="onPageChange" @size-change="onSizeChange" />
     </div>
   </aside>
 </template>
@@ -325,9 +348,11 @@ defineExpose({ refresh: fetchList, locate })
   overflow-y: auto;
   padding: 0 12px;
 }
+
 .patient-list::-webkit-scrollbar {
   width: 6px;
 }
+
 .patient-list::-webkit-scrollbar-track {
   background: transparent;
   border-radius: 3px;
@@ -379,6 +404,35 @@ defineExpose({ refresh: fetchList, locate })
   color: #fff;
   font-size: 16px;
   font-weight: 700;
+}
+
+.avatar-wrap {
+  position: relative;
+  flex: 0 0 42px;
+  width: 42px;
+  height: 42px;
+}
+
+.unread-reply-badge {
+  position: absolute;
+  top: -7px;
+  right: -9px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border: 2px solid #fff;
+  border-radius: 9px;
+  background: #ef4444;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 14px;
+  white-space: nowrap;
 }
 
 .patient-content {

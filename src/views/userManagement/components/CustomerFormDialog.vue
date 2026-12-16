@@ -4,6 +4,7 @@ import { ElMessage } from 'element-plus'
 import {
   createPatient,
   updatePatientById,
+  getPatientById,
   getDictOptions,
   getDictCities
 } from '../../../api/index.js'
@@ -29,6 +30,9 @@ const createDefaultForm = () => ({
   age: '',
   gender: '男',
   phone: '',
+  address: '',
+  emergencyContactTitle: '',
+  emergencyContactPhone: '',
   region: '',
   areaId: '',
   hospitalId: '',
@@ -39,7 +43,7 @@ const createDefaultForm = () => ({
   surgeryDate: '',
   recheckTime: '',
   precautions: '',
-  healthStatus: 'GOOD',
+  healthStatus: '',
   // enableHealthManage: true
 })
 
@@ -156,7 +160,15 @@ watch(
     resetForm()
     await loadCityOptions('')
     if (props.record) {
-      const r = props.record
+      const recordId = String(props.record.id || '')
+      let r = props.record
+      if (recordId) {
+        try {
+          const detail = await getPatientById(recordId)
+          if (!props.visible || String(props.record?.id || '') !== recordId) return
+          r = { ...r, ...(detail || {}) }
+        } catch {}
+      }
       const area = (dict.value.areas || []).find((item) => String(item.id) === String(r.areaId))
       const healthStatus = getRecordHealthStatus(r)
       Object.assign(form, {
@@ -164,6 +176,9 @@ watch(
         age: r.age ?? '',
         gender: r.gender || '男',
         phone: r.phone || '',
+        address: r.address || '',
+        emergencyContactTitle: r.emergencyContactTitle || '',
+        emergencyContactPhone: r.emergencyContactPhone || '',
         region: r.region || area?.name || '',
         areaId: r.areaId ? String(r.areaId) : '',
         hospitalId: r.hospitalId ? String(r.hospitalId) : '',
@@ -229,6 +244,9 @@ const handleSubmit = async () => {
     age: Number(form.age),
     gender: form.gender,
     phone: form.phone.trim(),
+    address: form.address.trim() || undefined,
+    emergencyContactTitle: form.emergencyContactTitle.trim() || undefined,
+    emergencyContactPhone: form.emergencyContactPhone.trim() || undefined,
     region: form.region,
     areaId: form.areaId ? String(form.areaId) : undefined,
     hospitalId: form.hospitalId ? String(form.hospitalId) : undefined,
@@ -299,6 +317,21 @@ const handleSubmit = async () => {
         <el-col :span="12">
           <el-form-item label="联系电话" prop="phone">
             <el-input v-model="form.phone" placeholder="请输入电话号码" maxlength="11" clearable />
+          </el-form-item>
+        </el-col>
+        <el-col :span="24">
+          <el-form-item label="地址">
+            <el-input v-model="form.address" placeholder="请输入详细地址" maxlength="255" clearable />
+          </el-form-item>
+        </el-col>
+        <el-col :span="12">
+          <el-form-item label="紧急联系人">
+            <el-input v-model="form.emergencyContactTitle" placeholder="请输入联系人姓名或称谓" maxlength="50" clearable />
+          </el-form-item>
+        </el-col>
+        <el-col :span="12">
+          <el-form-item label="紧急联系人电话">
+            <el-input v-model="form.emergencyContactPhone" placeholder="请输入紧急联系人电话" maxlength="20" clearable />
           </el-form-item>
         </el-col>
         <el-col :span="12">

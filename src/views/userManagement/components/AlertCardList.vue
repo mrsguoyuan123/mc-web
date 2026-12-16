@@ -125,7 +125,10 @@ const onLocate = (patientId) => emit('locate', String(patientId))
             {{ displayText(patientField(item, 'hospitalName')) }}
             {{ displayText(patientField(item, 'departmentName')) }}
           </div>
-          <div class="risk-desc">{{ item.title || levelText(item) }}：{{ item.content || '暂无风险描述' }}</div>
+          <div class="risk-desc">
+            {{ item.title }}
+            <!-- {{ item.title || levelText(item) }}：{{ item.content || '暂无风险描述' }} -->
+          </div>
           <div class="metric-grid">
             <div v-for="metric in metricItems(item)" :key="metric.label" class="metric-cell">
               <span class="metric-label">{{ metric.label }}</span>

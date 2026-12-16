@@ -103,61 +103,57 @@ const fetchOverview = async (silent = false) => {
   }
 }
 
-// 集中映射：字段以联调指南 kpis 为准（departments/diseases/managedUsers/todayReach/
-// serviceCompletionRate/warningRate/riskUsers）；环比 deltas 键名后端未固定，缺失走红色「接口未提供」，0 值正常展示
+// 集中映射：主指标与环比/同比字段均读取 overview.kpis，0 为有效值
 const kpiCards = computed(() => {
   const k = overview.value?.kpis || {}
-  const deltas = k.deltas || {}
-  const deltaText = (keys) => {
-    for (const key of keys) {
-      const value = deltas[key] ?? k[key]
-      if (!isMissing(value)) return String(value)
-    }
-    return '-'
+  const deltaText = (value, unit = '') => {
+    if (isMissing(value)) return '-'
+    const text = String(value).trim()
+    const numericValue = Number(text)
+    const sign = numericValue > 0 && !text.startsWith('+') ? '+' : ''
+    return `${sign}${text}${unit}`
   }
   return [
     {
       label: '覆盖科室',
       value: k.departments,
       unit: '个',
-      sub: `本月 ${deltaText(['departmentDelta', 'departmentsDelta'])}`,
+      sub: `本月 ${deltaText(k.departmentsMonthDiff, ' 个')}`,
       tone: 'dark'
     },
     {
       label: '服务病种',
       value: k.diseases,
       unit: '个',
-      sub: `本月 ${deltaText(['diseaseDelta', 'diseasesDelta'])}`,
+      sub: `本月 ${deltaText(k.diseasesMonthDiff, ' 个')}`,
       tone: 'dark'
     },
     {
       label: '在管用户',
       value: k.managedUsers,
       unit: '人',
-      sub: `环比 ${deltaText(['managedUsersDelta', 'managedUsersRate'])}`,
+      sub: `较昨日 ${deltaText(k.managedUsersDayOverDayPct, '%')}`,
       tone: 'dark'
     },
     {
-      // 接口未提供：kpis 无今日触达字段，保留卡片与兜底位
       label: '今日服务触达',
       value: k.todayReach,
       unit: '次',
-      sub: `环比 ${deltaText(['todayReachDelta', 'todayReachRate'])}`,
+      sub: `较昨日 ${deltaText(k.todayReachDayOverDayPct, '%')}`,
       tone: 'dark'
     },
     {
-      // 接口未提供：kpis 无完成率字段（焦点对象 FocusNode 内有 completionRate，DB2 接入）
       label: '服务完成率',
       value: k.serviceCompletionRate,
       unit: '%',
-      sub: `较上周 ${deltaText(['completionRateDelta', 'completionRateWeek'])}`,
+      sub: `较上周同期 ${deltaText(k.serviceCompletionRateWeekDiffPp, ' 个百分点')}`,
       tone: 'green'
     },
     {
       label: '异常预警率',
       value: k.warningRate,
       unit: '%',
-      sub: isMissing(k.riskUsers) ? '高风险 -' : `高风险 ${Number(k.riskUsers)} 人`,
+      sub: isMissing(k.highRiskUsers) ? '高风险 -' : `高风险 ${Number(k.highRiskUsers)} 人`,
       tone: 'red'
     }
   ]
@@ -300,29 +296,92 @@ const CATEGORY_COLORS = {
 const FALLBACK_CATEGORIES = ['全部', '临床诊疗', '康复运动', '营养管理', '风险监测', '随访服务']
 const categoryColor = (name) => CATEGORY_COLORS[String(name ?? '')] || '#64748b'
 
-const graphCategories = computed(() => {
+const graphCategoryList = computed(() => {
   const raw = graphData.value?.categories
   if (Array.isArray(raw) && raw.length) {
-    const names = raw
-      .map((item) => (typeof item === 'object' ? item?.name : item))
-      .filter((value) => !isMissing(value))
-    if (names.length) return ['全部', ...names]
+    const categories = raw
+      .map((item) => {
+        if (!item || typeof item !== 'object') {
+          return isMissing(item)
+            ? null
+            : { id: String(item), label: String(item), color: categoryColor(item) }
+        }
+        const label = item.label ?? item.name ?? item.title ?? item.text
+        const id = item.id ?? item.categoryId ?? item.value ?? item.code ?? label
+        if (isMissing(id) && isMissing(label)) return null
+        return {
+          id: String(id ?? label),
+          label: String(label ?? id),
+          color: item.color || categoryColor(label ?? id)
+        }
+      })
+      .filter(Boolean)
+    if (categories.length) return categories
   }
-  return FALLBACK_CATEGORIES
+  return FALLBACK_CATEGORIES.filter((name) => name !== '全部').map((name) => ({
+    id: name,
+    label: name,
+    color: categoryColor(name)
+  }))
 })
+
+const graphCategories = computed(() => [
+  '全部',
+  ...graphCategoryList.value.map((category) => category.label)
+])
+
+const graphNodeName = (node) =>
+  node?.label ?? node?.name ?? node?.title ?? node?.text ?? node?.nodeName
+
+const normalizeGraphNode = (node, isCenter = false) => {
+  const name = graphNodeName(node)
+  const rawId = node.id ?? node.nodeId ?? node.key ?? name
+  const rawCategory = node.categoryId ?? node.category ?? node.categoryCode ?? node.type
+  const category = graphCategoryList.value.find(
+    (item) => item.id === String(rawCategory ?? '') || item.label === String(rawCategory ?? '')
+  )
+  return {
+    ...node,
+    id: isMissing(rawId) ? '' : String(rawId),
+    name: isMissing(name) ? '' : String(name),
+    category: isMissing(rawCategory) ? '' : String(rawCategory),
+    _categoryLabel: category?.label ?? (isMissing(rawCategory) ? '' : String(rawCategory)),
+    _categoryColor: category?.color || categoryColor(rawCategory),
+    _isCenter: isCenter
+  }
+}
 
 // center 为独立中心节点对象；nodes 未包含中心时前端补入，不臆造其它节点
 const graphNodes = computed(() => {
   const rawNodes = Array.isArray(graphData.value?.nodes) ? graphData.value.nodes : []
-  const list = rawNodes.map((node) => ({ ...node, _isCenter: false }))
+  const list = rawNodes.map((node) => normalizeGraphNode(node))
   const center = graphData.value?.center
-  if (center && !isMissing(center.name)) {
-    const centerId = center.id ?? center.name
-    const exists = list.some(
-      (node) => (node.id ?? node.name) === centerId || node.name === center.name
+  const centerName = graphNodeName(center)
+  if (center && !isMissing(centerName)) {
+    const centerElementId = center.id ?? center.nodeId
+    const centerId = centerElementId ?? centerName
+    const centerIndex = list.findIndex((node) =>
+      isMissing(centerElementId)
+        ? node.name === String(centerName)
+        : node.id === String(centerElementId)
     )
-    if (!exists) {
-      list.unshift({ ...center, id: center.id ?? center.name, _isCenter: true })
+    if (centerIndex < 0) {
+      list.unshift(
+        normalizeGraphNode(
+          {
+            ...center,
+            id: centerId,
+            count: center.total ?? center.count
+          },
+          true
+        )
+      )
+    } else {
+      list[centerIndex] = {
+        ...list[centerIndex],
+        _isCenter: true,
+        count: list[centerIndex].count ?? center.total ?? center.count
+      }
     }
   }
   return list
@@ -333,7 +392,7 @@ const hasGraphData = computed(() => graphNodes.value.length > 0)
 const visibleGraphNodes = computed(() => {
   if (activeCategory.value === '全部') return graphNodes.value
   return graphNodes.value.filter(
-    (node) => node._isCenter || String(node.category ?? '') === activeCategory.value
+    (node) => node._isCenter || node._categoryLabel === activeCategory.value
   )
 })
 
@@ -341,7 +400,8 @@ const visibleGraphEdges = computed(() => {
   const rawEdges = Array.isArray(graphData.value?.edges) ? graphData.value.edges : []
   const ids = new Set(visibleGraphNodes.value.map((node) => String(node.id ?? node.name)))
   return rawEdges.filter(
-    (edge) => ids.has(String(edge.source)) && ids.has(String(edge.target))
+    (edge) =>
+      ids.has(String(edge.source ?? edge.from)) && ids.has(String(edge.target ?? edge.to))
   )
 })
 
@@ -374,41 +434,54 @@ const renderGraphChart = () => {
   graphChart?.dispose()
   graphChart = echarts.init(el)
 
-  // 节点全部带 x/y 时用后端坐标（layout:none），否则力导布局并把中心节点固定在正中
+  // 节点全部带 x/y 时用后端坐标（layout:none），否则力导布局并把中心节点固定在画布正中
   const useFixedLayout = visibleGraphNodes.value.every(
     (node) => !isMissing(node.x) && !isMissing(node.y)
   )
+  const graphCenter = {
+    x: graphChart.getWidth() / 2,
+    y: graphChart.getHeight() / 2
+  }
   const seriesData = visibleGraphNodes.value.map((node) => {
     const size = node._isCenter
       ? 76
       : Math.max(30, Math.min(56, 32 + Number(node.count || 0) * 0.15))
+    const labelColor = isLight.value ? '#1e293b' : '#e2e8f0'
     const item = {
       id: String(node.id ?? node.name),
-      name: node.name,
+      name: node.name || node.id,
       count: node.count,
       symbolSize: size,
       itemStyle: node._isCenter
         ? {
-            color: new echarts.graphic.RadialGradient(0.35, 0.35, 0.85, [
-              { offset: 0, color: '#60a5fa' },
-              { offset: 1, color: '#1d4ed8' }
-            ]),
-            borderColor: 'rgba(255,255,255,0.85)',
-            borderWidth: 3,
-            shadowColor: 'rgba(37,99,235,0.45)',
-            shadowBlur: 18
-          }
+          color: new echarts.graphic.RadialGradient(0.35, 0.35, 0.85, [
+            { offset: 0, color: '#60a5fa' },
+            { offset: 1, color: '#1d4ed8' }
+          ]),
+          borderColor: 'rgba(255,255,255,0.85)',
+          borderWidth: 3,
+          shadowColor: 'rgba(37,99,235,0.45)',
+          shadowBlur: 18
+        }
         : {
-            color: categoryColor(node.category),
-            borderColor: 'rgba(255,255,255,0.7)',
-            borderWidth: 2
-          },
+          color: node._categoryColor,
+          borderColor: 'rgba(255,255,255,0.7)',
+          borderWidth: 2
+        },
       label: {
         show: true,
-        color: '#f8fafc',
+        position: 'right',
+        distance: 6,
+        formatter: node.name || node.id,
+        color: labelColor,
         fontSize: node._isCenter ? 14 : 11,
         fontWeight: node._isCenter ? 700 : 500,
-        textBorderColor: 'rgba(15,23,42,0.35)',
+        lineHeight: 16,
+        width: node._isCenter ? 150 : 110,
+        overflow: 'truncate',
+        textBorderColor: isLight.value
+          ? 'rgba(255,255,255,0.95)'
+          : 'rgba(15,23,42,0.9)',
         textBorderWidth: 3
       }
     }
@@ -416,8 +489,8 @@ const renderGraphChart = () => {
       item.x = Number(node.x)
       item.y = Number(node.y)
     } else if (node._isCenter) {
-      item.x = 0
-      item.y = 0
+      item.x = graphCenter.x
+      item.y = graphCenter.y
       item.fixed = true
     }
     return item
@@ -425,8 +498,8 @@ const renderGraphChart = () => {
 
   // 有 relation 的连线为虚线（关系强弱待后端枚举确认），无 relation 统一浅色实线
   const seriesLinks = visibleGraphEdges.value.map((edge) => ({
-    source: String(edge.source),
-    target: String(edge.target),
+    source: String(edge.source ?? edge.from),
+    target: String(edge.target ?? edge.to),
     lineStyle: {
       color: 'rgba(100,116,139,0.45)',
       width: 1.2,
@@ -443,7 +516,9 @@ const renderGraphChart = () => {
         layout: useFixedLayout ? 'none' : 'force',
         roam: true,
         draggable: true,
-        force: { repulsion: 320, edgeLength: [70, 150], gravity: 0.06, friction: 0.18 },
+        label: { show: true },
+        labelLayout: { hideOverlap: false },
+        force: { repulsion: 360, edgeLength: [70, 140], gravity: 0.08, friction: 0.18 },
         emphasis: { focus: 'adjacency', lineStyle: { width: 2 } },
         data: seriesData,
         links: seriesLinks,
@@ -460,7 +535,7 @@ const renderGraphChart = () => {
 }
 
 watch(
-  [graphData, activeCategory],
+  [graphData, activeCategory, isLight],
   async () => {
     await nextTick()
     renderGraphChart()
@@ -480,7 +555,7 @@ const graphStats = computed(() => {
   const withPercent = (value) =>
     String(value).includes('%') ? value : `${value}%`
   const nodeCount = pick(['nodeCount', 'nodes', 'nodeNum', 'totalNodes'])
-  const edgeCount = pick(['edgeCount', 'edges', 'edgeNum', 'totalEdges'])
+  const edgeCount = pick(['edgeCount', 'relationCount', 'edges', 'edgeNum', 'totalEdges'])
   return [
     {
       label: '节点',
@@ -494,14 +569,14 @@ const graphStats = computed(() => {
           ? graphData.value.edges.length
           : edgeCount
     },
-    // 接口未提供：高危热点数依赖 stats 下发，无候选键时显示红色「接口未提供」
+
     { label: '高危热点', value: pick(['highRiskCount', 'highRisk', 'riskNodes', 'hotspotCount', 'hotCount']) },
-    // 接口未提供：连通率依赖 stats 下发，无候选键时显示红色「接口未提供」
+
     {
       label: '连通率',
       value:
         pick(['connectivityRate', 'connectionRate', 'connectRate', 'connectivity']) ===
-        MISSING_TEXT
+          MISSING_TEXT
           ? MISSING_TEXT
           : withPercent(pick(['connectivityRate', 'connectionRate', 'connectRate', 'connectivity']))
     }
@@ -545,7 +620,6 @@ const focusMetrics = computed(() => {
     { label: '在管用户', value: data.count, suffix: '人' },
     // FocusNode 字段为 completionRate，兼容 serviceCompletionRate；0 是有效值正常展示
     { label: '服务完成率', value: data.completionRate ?? data.serviceCompletionRate, suffix: '%' },
-    // 接口未提供：近 7 日服务单位后端未定义，仅展示数值
     { label: '近7日服务', value: data.sevenDayServices, suffix: '' },
     { label: '异常预警', value: data.warnings, suffix: '', warn: true }
   ]
@@ -735,7 +809,9 @@ onBeforeUnmount(() => {
     <header class="db-header panel">
       <div class="brand">
         <div class="brand-logo">
-          <el-icon><WarningFilled /></el-icon>
+          <el-icon>
+            <WarningFilled />
+          </el-icon>
         </div>
         <div class="brand-meta">
           <h1>君远后台管理系统</h1>
@@ -744,22 +820,11 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="header-tools">
-        <el-select
-          v-model="selectedHospitalId"
-          class="hospital-select"
-          :popper-class="isLight ? 'db-select-popper' : 'db-select-popper is-db-dark'"
-          placeholder="医院筛选"
-          clearable
-          filterable
-          :loading="filtersLoading"
-          @change="onHospitalChange"
-        >
-          <el-option
-            v-for="item in filters.hospitals"
-            :key="String(item.id)"
-            :label="item.name"
-            :value="String(item.id)"
-          />
+        <el-select v-model="selectedHospitalId" class="hospital-select"
+          :popper-class="isLight ? 'db-select-popper' : 'db-select-popper is-db-dark'" placeholder="医院筛选" clearable
+          filterable :loading="filtersLoading" @change="onHospitalChange">
+          <el-option v-for="item in filters.hospitals" :key="String(item.id)" :label="item.name"
+            :value="String(item.id)" />
         </el-select>
 
         <el-button :icon="FullScreen" @click="toggleFullscreen">
@@ -785,11 +850,7 @@ onBeforeUnmount(() => {
         <div class="kpi-main">
           <span class="kpi-label">{{ card.label }}</span>
           <div class="kpi-value-row">
-            <strong
-              v-if="!isMissing(card.value)"
-              class="kpi-value"
-              :class="`tone-${card.tone}`"
-            >
+            <strong v-if="!isMissing(card.value)" class="kpi-value" :class="`tone-${card.tone}`">
               {{ formatKpiValue(card) }}<small class="kpi-unit">{{ card.unit }}</small>
             </strong>
             <strong v-else class="kpi-value kpi-missing">{{ MISSING_TEXT }}</strong>
@@ -804,13 +865,7 @@ onBeforeUnmount(() => {
       <div v-if="overviewError" class="panel block-error" @click="fetchOverview">
         概览加载失败，点击重试
       </div>
-      <el-tag
-        v-if="overview?.derived"
-        size="small"
-        type="info"
-        effect="plain"
-        class="derived-tag"
-      >
+      <el-tag v-if="overview?.derived" size="small" type="info" effect="plain" class="derived-tag">
         派生数据
       </el-tag>
     </section>
@@ -825,7 +880,8 @@ onBeforeUnmount(() => {
               <div>
                 <h3>30日服务规模趋势</h3>
                 <div class="trend-total">
-                  <strong>{{ isMissing(trend?.totalReach) ? MISSING_TEXT : Number(trend.totalReach).toLocaleString() }}</strong>
+                  <strong>{{ isMissing(trend?.totalReach) ? MISSING_TEXT : Number(trend.totalReach).toLocaleString()
+                    }}</strong>
                   <span>本期触达</span>
                 </div>
               </div>
@@ -846,18 +902,11 @@ onBeforeUnmount(() => {
             <div class="card-head">
               <h3>小程序服务项目活跃度</h3>
               <div class="head-right">
-                <el-tag
-                  v-if="activityData?.derived"
-                  size="small"
-                  type="info"
-                  effect="plain"
-                >
+                <el-tag v-if="activityData?.derived" size="small" type="info" effect="plain">
                   派生
                 </el-tag>
                 <div class="activity-overall">
-                  <strong
-                    :class="{ 'missing-text': isMissing(activityData?.overallCompletionRate) }"
-                  >
+                  <strong :class="{ 'missing-text': isMissing(activityData?.overallCompletionRate) }">
                     <template v-if="!isMissing(activityData?.overallCompletionRate)">
                       {{ activityData.overallCompletionRate }}<small>%</small>
                     </template>
@@ -869,39 +918,24 @@ onBeforeUnmount(() => {
             </div>
 
             <div v-if="activityItems.length" class="activity-list">
-              <div
-                v-for="(item, index) in activityItems"
-                :key="item.itemId ?? index"
-                class="activity-item"
-              >
+              <div v-for="(item, index) in activityItems" :key="item.itemId ?? index" class="activity-item">
                 <span class="activity-name">
                   <template v-if="!isMissing(item.name)">{{ item.name }}</template>
                   <span v-else class="missing-text">{{ MISSING_TEXT }}</span>
                 </span>
                 <div class="activity-bar-track">
-                  <div
-                    class="activity-bar"
-                    :style="{
-                      width: `${clampRate(item.completionRate)}%`,
-                      background: activityBarColor(item.completionRate)
-                    }"
-                  ></div>
+                  <div class="activity-bar" :style="{
+                    width: `${clampRate(item.completionRate)}%`,
+                    background: activityBarColor(item.completionRate)
+                  }"></div>
                 </div>
-                <span
-                  class="activity-rate"
-                  :class="{ 'missing-text': isMissing(item.completionRate) }"
-                >
+                <span class="activity-rate" :class="{ 'missing-text': isMissing(item.completionRate) }">
                   <template v-if="!isMissing(item.completionRate)">{{ item.completionRate }}%</template>
                   <template v-else>{{ MISSING_TEXT }}</template>
                 </span>
               </div>
             </div>
-            <el-empty
-              v-else
-              description="暂无项目活跃度数据"
-              :image-size="80"
-              class="chart-empty"
-            />
+            <el-empty v-else description="暂无项目活跃度数据" :image-size="80" class="chart-empty" />
           </template>
           <div v-else class="block-error" @click="fetchServiceActivity">
             活跃度加载失败，点击重试
@@ -931,33 +965,19 @@ onBeforeUnmount(() => {
             </div>
 
             <div class="graph-filters">
-              <button
-                v-for="cat in graphCategories"
-                :key="cat"
-                type="button"
-                class="graph-pill"
-                :class="{ active: activeCategory === cat }"
-                @click="activeCategory = cat"
-              >
+              <button v-for="cat in graphCategories" :key="cat" type="button" class="graph-pill"
+                :class="{ active: activeCategory === cat }" @click="activeCategory = cat">
                 {{ cat }}
               </button>
             </div>
 
             <div v-if="hasGraphData" ref="graphChartRef" class="graph-chart"></div>
-            <el-empty
-              v-else
-              description="图谱暂无数据"
-              :image-size="100"
-              class="chart-empty"
-            />
+            <el-empty v-else description="图谱暂无数据" :image-size="100" class="chart-empty" />
 
             <div class="graph-stats">
               <div v-for="stat in graphStats" :key="stat.label" class="graph-stat">
                 <span class="stat-label">{{ stat.label }}</span>
-                <strong
-                  class="stat-value"
-                  :class="{ 'missing-text': stat.value === MISSING_TEXT }"
-                >
+                <strong class="stat-value" :class="{ 'missing-text': stat.value === MISSING_TEXT }">
                   {{ stat.value }}
                 </strong>
               </div>
@@ -968,18 +988,18 @@ onBeforeUnmount(() => {
           </div>
         </section>
 
-      <!-- DB3：实时事件（中栏，知识图谱下方） -->
-      <section v-loading="liveLoading" class="panel live-bar">
-        <div class="live-intro">
-          <div class="live-intro-title">
-            <i class="live-pulse"></i>
-            <span>实时事件</span>
-            <small>LIVE EVENTS</small>
+        <!-- DB3：实时事件（中栏，知识图谱下方） -->
+        <section v-loading="liveLoading" class="panel live-bar">
+          <div class="live-intro">
+            <div class="live-intro-title">
+              <i class="live-pulse"></i>
+              <span>实时事件</span>
+              <small>LIVE EVENTS</small>
+            </div>
+            <!-- <p>GRAPH INTELLIGENCE · 实时计算</p> -->
           </div>
-          <!-- <p>GRAPH INTELLIGENCE · 实时计算</p> -->
-        </div>
 
-        <!-- <div class="live-stats">
+          <!-- <div class="live-stats">
           <div v-for="block in liveStatBlocks" :key="block.label" class="live-stat">
             <strong :class="{ 'missing-text': block.value === MISSING_TEXT }">
               {{ block.value }}
@@ -988,33 +1008,29 @@ onBeforeUnmount(() => {
           </div>
         </div> -->
 
-        <div class="live-stream">
-          <template v-if="!liveError">
-            <div v-if="sortedLiveEvents.length" class="live-stream-list">
-              <div
-                v-for="(event, index) in sortedLiveEvents"
-                :key="event.id ?? index"
-                class="live-event"
-              >
-                <span class="event-time">{{ formatEventTime(event.time) }}</span>
-                <span class="event-dot">·</span>
-                <span class="event-dept">
-                  {{ isMissing(event.dept) ? '-' : event.dept }}
-                </span>
-                <span class="event-dot">·</span>
-                <span class="event-message">
-                  <template v-if="!isMissing(event.message)">{{ event.message }}</template>
-                  <span v-else class="missing-text">{{ MISSING_TEXT }}</span>
-                </span>
+          <div class="live-stream">
+            <template v-if="!liveError">
+              <div v-if="sortedLiveEvents.length" class="live-stream-list">
+                <div v-for="(event, index) in sortedLiveEvents" :key="event.id ?? index" class="live-event">
+                  <span class="event-time">{{ formatEventTime(event.time) }}</span>
+                  <span class="event-dot">·</span>
+                  <span class="event-dept">
+                    {{ isMissing(event.dept) ? '-' : event.dept }}
+                  </span>
+                  <span class="event-dot">·</span>
+                  <span class="event-message">
+                    <template v-if="!isMissing(event.message)">{{ event.message }}</template>
+                    <span v-else class="missing-text">{{ MISSING_TEXT }}</span>
+                  </span>
+                </div>
               </div>
+              <el-empty v-else description="暂无实时事件" :image-size="60" class="live-empty" />
+            </template>
+            <div v-else class="block-error live-retry" @click="fetchLiveEvents">
+              事件加载失败，点击重试
             </div>
-            <el-empty v-else description="暂无实时事件" :image-size="60" class="live-empty" />
-          </template>
-          <div v-else class="block-error live-retry" @click="fetchLiveEvents">
-            事件加载失败，点击重试
           </div>
-        </div>
-      </section>
+        </section>
       </div>
 
       <!-- 右栏 -->
@@ -1027,12 +1043,7 @@ onBeforeUnmount(() => {
                 <h3>当前聚焦对象</h3>
                 <p class="card-subtitle">FOCUS NODE</p>
               </div>
-              <el-tag
-                v-if="focusData?.derived"
-                size="small"
-                type="info"
-                effect="plain"
-              >
+              <el-tag v-if="focusData?.derived" size="small" type="info" effect="plain">
                 派生
               </el-tag>
             </div>
@@ -1060,13 +1071,10 @@ onBeforeUnmount(() => {
               <div class="focus-metrics">
                 <div v-for="metric in focusMetrics" :key="metric.label" class="focus-metric">
                   <span class="metric-label">{{ metric.label }}</span>
-                  <strong
-                    class="metric-value"
-                    :class="{
-                      'missing-text': isMissing(metric.value),
-                      'metric-warn': metric.warn && !isMissing(metric.value)
-                    }"
-                  >
+                  <strong class="metric-value" :class="{
+                    'missing-text': isMissing(metric.value),
+                    'metric-warn': metric.warn && !isMissing(metric.value)
+                  }">
                     {{ isMissing(metric.value) ? MISSING_TEXT : metric.value }}
                     <small v-if="metric.suffix && !isMissing(metric.value)">{{ metric.suffix }}</small>
                   </strong>
@@ -1088,12 +1096,7 @@ onBeforeUnmount(() => {
                 <div v-else class="care-empty">-</div>
               </div>
             </div>
-            <el-empty
-              v-else
-              description="暂无聚焦对象数据"
-              :image-size="80"
-              class="chart-empty"
-            />
+            <el-empty v-else description="暂无聚焦对象数据" :image-size="80" class="chart-empty" />
           </template>
           <div v-else class="block-error" @click="fetchFocusNode">
             聚焦对象加载失败，点击重试
@@ -1114,18 +1117,16 @@ onBeforeUnmount(() => {
             </div>
 
             <div v-if="anomalyItems.length" class="anomaly-list">
-              <div
-                v-for="(item, index) in anomalyItems"
-                :key="item.type ?? index"
-                class="anomaly-item"
-              >
-                <el-icon class="anomaly-icon lv-medium"><WarnTriangleFilled /></el-icon>
+              <div v-for="(item, index) in anomalyItems" :key="item.type ?? index" class="anomaly-item">
+                <el-icon class="anomaly-icon lv-medium">
+                  <WarnTriangleFilled />
+                </el-icon>
                 <div class="anomaly-body">
                   <div class="anomaly-title">
                     <template v-if="!isMissing(item.label)">{{ item.label }}</template>
                     <span v-else class="missing-text">{{ MISSING_TEXT }}</span>
                   </div>
-                  <div v-if="!isMissing(item.type)" class="anomaly-desc">{{ item.type }}</div>
+                  <!-- <div v-if="!isMissing(item.type)" class="anomaly-desc">{{ item.type }}</div> -->
                 </div>
                 <div class="anomaly-count lv-medium">
                   <template v-if="!isMissing(item.count)">
@@ -1135,12 +1136,7 @@ onBeforeUnmount(() => {
                 </div>
               </div>
             </div>
-            <el-empty
-              v-else
-              description="暂无异常预警"
-              :image-size="80"
-              class="chart-empty"
-            />
+            <el-empty v-else description="暂无异常预警" :image-size="80" class="chart-empty" />
 
             <div class="closure-box">
               <span class="closure-label">异常闭环率</span>
@@ -1171,7 +1167,7 @@ onBeforeUnmount(() => {
   gap: 16px;
   min-height: 100%;
   padding: 4px;
-  min-width:1000px;
+  min-width: 1000px;
   color: var(--db-text);
   background: var(--db-bg);
   transition: background 0.25s ease, color 0.25s ease;
@@ -1410,8 +1406,8 @@ onBeforeUnmount(() => {
 /* 主体三栏 */
 .db-grid {
   display: grid;
-grid-template-columns: 1fr 400px 1fr;
- /* grid-template-columns: minmax(300px, 1fr) 400px minmax(280px, 1fr); */
+  grid-template-columns: 1fr 400px 1fr;
+  /* grid-template-columns: minmax(300px, 1fr) 400px minmax(280px, 1fr); */
   gap: 16px;
   align-items: stretch;
 }
@@ -1457,9 +1453,11 @@ grid-template-columns: 1fr 400px 1fr;
   padding: 18px 20px;
   min-height: 344px;
 }
-.panel{
-  margin-bottom:0
+
+.panel {
+  margin-bottom: 0
 }
+
 .trend-total {
   display: flex;
   align-items: baseline;
@@ -1499,7 +1497,7 @@ grid-template-columns: 1fr 400px 1fr;
   display: flex;
   flex-direction: column;
   padding: 18px 20px;
-  height: 520px;
+  height: 513px;
 }
 
 .graph-title {
@@ -1537,9 +1535,11 @@ grid-template-columns: 1fr 400px 1fr;
   0% {
     box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.5);
   }
+
   70% {
     box-shadow: 0 0 0 6px rgba(34, 197, 94, 0);
   }
+
   100% {
     box-shadow: 0 0 0 0 rgba(34, 197, 94, 0);
   }
@@ -1577,7 +1577,7 @@ grid-template-columns: 1fr 400px 1fr;
 .graph-chart {
   flex: 1;
   width: 100%;
-  height: 380px;
+  height: 373px;
   min-height: 320px;
 }
 
@@ -1616,6 +1616,7 @@ grid-template-columns: 1fr 400px 1fr;
 .focus-card,
 .anomaly-card {
   padding: 18px 20px;
+  overflow-y: auto;
 }
 
 .card-subtitle {
@@ -1642,6 +1643,7 @@ grid-template-columns: 1fr 400px 1fr;
 
 .focus-name-row {
   display: flex;
+  justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
@@ -1682,7 +1684,8 @@ grid-template-columns: 1fr 400px 1fr;
 
 .focus-metric {
   display: flex;
-  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
   gap: 6px;
   padding: 10px 12px;
   border: 1px solid var(--db-border);
@@ -1883,7 +1886,7 @@ grid-template-columns: 1fr 400px 1fr;
 /* DB3 服务项目活跃度 */
 .activity-card {
   padding: 18px 20px;
-  height:316px
+  height: 316px
 }
 
 .activity-overall {
@@ -1961,24 +1964,29 @@ grid-template-columns: 1fr 400px 1fr;
   flex-direction: column;
   gap: 14px;
   padding: 16px 18px;
-  height:140px;
-  overflow:auto;
+  height: 147px;
+  overflow: auto;
 }
+
 .live-bar::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
+
 .live-bar::-webkit-scrollbar-track {
   background: transparent;
   border-radius: 3px;
 }
+
 .live-bar::-webkit-scrollbar-thumb {
   background: #d8dee8;
   border-radius: 3px;
 }
+
 .live-bar::-webkit-scrollbar-thumb:hover {
   background: #b6bcc8;
 }
+
 .live-intro {
   display: flex;
   flex-direction: column;
@@ -2180,11 +2188,12 @@ grid-template-columns: 1fr 400px 1fr;
   scrollbar-width: thin;
   scrollbar-color: #33507a transparent;
 }
-.focus-card{
-  height:448px
-}
-.anomaly-card{
-  height:212px
+
+.focus-card {
+  height: 408px
 }
 
+.anomaly-card {
+  height: 252px
+}
 </style>

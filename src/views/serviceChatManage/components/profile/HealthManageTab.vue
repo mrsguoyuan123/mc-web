@@ -202,7 +202,10 @@ const pressureText = computed(() => {
   return `${sys}/${dia}`
 })
 
-const arrToStr = (v) => Array.isArray(v) ? v.join('、') : v
+const exerciseTypes = computed(() => {
+  const value = pick(exerciseStatus.value, ['exerciseTypes'])
+  return Array.isArray(value) ? value : (isMissing(value) ? [] : [value])
+})
 
 const exerciseInfo = computed(() => {
   const source = exerciseStatus.value
@@ -217,7 +220,6 @@ const exerciseInfo = computed(() => {
   }
 
   return [
-    { label: '运动类型', value: arrToStr(pick(source, ['exerciseTypes'])) },
     { label: '每周频次', value: pick(source, ['weeklyFreq', 'frequency', 'weekFrequency']) },
     { label: '每次时长', value: pick(source, ['durationMin', 'duration', 'eachDuration']) },
     { label: '每组次数', value: repsText },
@@ -263,6 +265,7 @@ const LAB_KEY_TEXT = {
 }
 const labKeyText = (key) => LAB_KEY_TEXT[key] || LAB_KEY_TEXT[String(key).toLowerCase()] || key
 const LAB_STATUS_TEXT = { normal: '正常', high: '偏高', low: '偏低', warning: '关注' }
+const LAB_STATUS_TREND = { normal: '正常', high: '升高趋势', low: '下降趋势'}
 
 // 指标趋势文案：后端 indicators 不含趋势描述，按该指标在 trend 中的首末值推断（接口未提供 → 前端占位）
 const LAB_TREND_TEXT = {
@@ -274,7 +277,7 @@ const LAB_TREND_TEXT = {
   albumin: '下降趋势',
   白蛋白: '下降趋势'
 }
-const trendTextOf = (name) => LAB_TREND_TEXT[String(name || '').toLowerCase()] || LAB_TREND_TEXT[name] || ''
+// const trendTextOf = (name) => LAB_TREND_TEXT[String(name || '').toLowerCase()] || LAB_TREND_TEXT[name] || ''
 
 const toneOfStatus = (status) => {
   if (!status) return 'neutral'
@@ -291,7 +294,11 @@ const statusTextOf = (status) => {
   const key = String(status).toLowerCase()
   return LAB_STATUS_TEXT[key] || String(status)
 }
-
+const trendTextOf = (status) => {
+  if (!status) return ''
+  const key = String(status).toLowerCase()
+  return LAB_STATUS_TREND[key] || String(status)
+}
 // 检验模块名兼容：health-summary 用 liverFunction，临床档案用 liverNutrition
 const labMod = (key) => {
   if (key === 'liverFunction') return summary.value?.liverFunction || summary.value?.liverNutrition || emptyModule()
@@ -333,28 +340,21 @@ const indicatorSeriesOf = (module, name) => {
   })
 }
 
-// 趋势文案：优先用后端 reportedStatus，其次按首末值推断（下降/上升/平稳/变化较大）
 const inferTrendText = (module, raw) => {
   const reported = pick(raw, ['reportedStatus', 'trendText', 'trend', 'remark'])
-  if (!isMissing(reported)) return String(reported)
-  const configured = trendTextOf(raw.name)
-  const values = indicatorSeriesOf(module, raw.name).filter((value) => value !== null)
-  if (values.length < 2) return configured
-  const first = values[0]
-  const last = values[values.length - 1]
-  const diff = last - first
-  if (diff === 0) return ''
-  const ratio = Math.abs(diff) / (Math.abs(first) || 1)
-  if (configured === '变化较大' && ratio >= 0.2) return configured
-  if (configured === '变化较大') return ''
-  return diff < 0 ? '下降趋势' : '上升趋势'
+  if (!isMissing(reported)) {
+    const mapped = LAB_STATUS_TREND[reported]
+    if (mapped) return mapped
+    return String(reported)
+  }
+  // 后端没有趋势字段，返回空，不伪造
+  return ''
 }
 
 const normalizeIndicator = (raw, idx, module = null) => {
   const value = pick(raw, ['value'])
   if (isMissing(value)) return null
   const status = pick(raw, ['status'])
-  const qualifier = pick(raw, ['qualifier'])
   const trendText = inferTrendText(module, raw)
   return {
     key: raw.name || raw.label || `lab-${idx}`,
@@ -362,7 +362,6 @@ const normalizeIndicator = (raw, idx, module = null) => {
     value: String(value),
     unit: raw.unit || '',
     refRange: raw.referenceRange || raw.refRange || '',
-    qualifier: isMissing(qualifier) ? '' : String(qualifier),
     statusText: statusTextOf(status),
     trendText,
     changeRate: raw.changeRate,
@@ -370,6 +369,7 @@ const normalizeIndicator = (raw, idx, module = null) => {
     tone: toneOfStatus(status)
   }
 }
+
 
 // 扁平结构兜底指标卡
 const buildFlatCards = (source, configs) =>
@@ -404,7 +404,7 @@ const normalizeLabTrend = (module) => {
     const orderedNames = []
     const nameSet = new Set()
     rawPoints.forEach((point) => {
-      ;(point.indicators || []).forEach((item) => {
+      ; (point.indicators || []).forEach((item) => {
         if (!nameSet.has(item.name)) {
           nameSet.add(item.name)
           orderedNames.push(item.name)
@@ -465,18 +465,18 @@ const normalizeLabTrend = (module) => {
   // ID 类字段保持原大小写敏感口径；软删/化疗周期类垃圾字段单独用大小写不敏感正则兜底
   const ID_PATTERN = /(^id$|Id$|_id$)/
   const JUNK_PATTERN = /(^deleted$|isdeleted|chemo?cycle|^cycle(no)?$)/i
-const isMetricKey = (key) =>
-  key !== dateKey &&
-  !NON_METRIC_KEYS.has(key) &&
-  !ID_PATTERN.test(key) &&
-  !JUNK_PATTERN.test(key) &&
-  !/json$/i.test(key) &&
-  points.some((point) => {
-    const value = point[key]
-    // 新增：对象、数组直接跳过，防止 Number(object) 抛原始值转换异常
-    if (value !== null && typeof value === 'object') return false
-    return !isMissing(value) && Number.isFinite(Number(value))
-  })
+  const isMetricKey = (key) =>
+    key !== dateKey &&
+    !NON_METRIC_KEYS.has(key) &&
+    !ID_PATTERN.test(key) &&
+    !JUNK_PATTERN.test(key) &&
+    !/json$/i.test(key) &&
+    points.some((point) => {
+      const value = point[key]
+      // 新增：对象、数组直接跳过，防止 Number(object) 抛原始值转换异常
+      if (value !== null && typeof value === 'object') return false
+      return !isMissing(value) && Number.isFinite(Number(value))
+    })
 
   const metricKeys = [
     ...new Set(points.flatMap((point) => Object.keys(point)))
@@ -600,15 +600,17 @@ const hasBlood = computed(() => hasModule('bloodGlucose') || hasModule('bloodPre
         <!-- 饮食分析 -->
         <section v-if="hasModule('diet')" class="health-card">
           <header class="card-head tone-green">
-            <el-icon><Apple /></el-icon>
+            <el-icon>
+              <Apple />
+            </el-icon>
             <h4>饮食分析</h4>
           </header>
 
           <div v-if="Object.keys(dietLatest).length" class="spot-card spot-green">
             <div class="spot-line">
               <span class="spot-label">
-                最近记录 · 
-               
+                最近记录 ·
+
                 <template v-if="moduleDate(mod('diet'))">·{{ formatModuleTime(moduleDate(mod('diet'))) }}</template>
               </span>
             </div>
@@ -627,40 +629,46 @@ const hasBlood = computed(() => hasModule('bloodGlucose') || hasModule('bloodPre
             </div>
           </div>
 
-          <HealthTrendChart
-            v-if="dietTrend.labels.length"
-            :labels="dietTrend.labels"
-            :series="dietTrend.series"
-            height="210px"
-          />
+          <HealthTrendChart v-if="dietTrend.labels.length" :labels="dietTrend.labels" :series="dietTrend.series"
+            height="210px" />
         </section>
 
         <!-- 运动分析 -->
         <section v-if="hasModule('exercise')" class="health-card">
           <header class="card-head tone-blue">
-            <el-icon><Basketball /></el-icon>
+            <el-icon>
+              <Basketball />
+            </el-icon>
             <h4>运动分析</h4>
           </header>
 
-          <div v-if="Object.keys(exerciseLatest).length" class="info-grid">
-            <div v-for="row in exerciseInfo" :key="row.label" class="info-cell">
-              <span class="info-label">{{ row.label }}</span>
-              <strong class="info-value">{{ row.value || '-' }}</strong>
+          <div v-if="Object.keys(exerciseLatest).length" class="ex-cared">
+            <div v-if="exerciseTypes.length" class="exercise-types">
+              <span class="info-label">运动类型</span>
+              <div class="exercise-tags">
+                <el-tag v-for="item in exerciseTypes" :key="item" size="small" type="primary" effect="light">
+                  {{ item }}
+                </el-tag>
+              </div>
+            </div>
+            <div class="info-grid">
+              <div v-for="row in exerciseInfo" :key="row.label" class="info-cell">
+                <span class="info-label">{{ row.label }}</span>
+                <strong class="info-value">{{ row.value || '-' }}</strong>
+              </div>
             </div>
           </div>
 
-          <HealthTrendChart
-            v-if="exerciseTrend.labels.length"
-            :labels="exerciseTrend.labels"
-            :series="exerciseTrend.series"
-            height="190px"
-          />
+          <HealthTrendChart v-if="exerciseTrend.labels.length" :labels="exerciseTrend.labels"
+            :series="exerciseTrend.series" height="190px" />
         </section>
 
         <!-- 体重动态 -->
         <section v-if="hasModule('weight')" class="health-card">
           <header class="card-head tone-purple">
-            <el-icon><Odometer /></el-icon>
+            <el-icon>
+              <Odometer />
+            </el-icon>
             <h4>体重动态</h4>
           </header>
 
@@ -676,18 +684,16 @@ const hasBlood = computed(() => hasModule('bloodGlucose') || hasModule('bloodPre
             </div>
           </div>
 
-          <HealthTrendChart
-            v-if="weightTrend.labels.length"
-            :labels="weightTrend.labels"
-            :series="weightTrend.series"
-            height="200px"
-          />
+          <HealthTrendChart v-if="weightTrend.labels.length" :labels="weightTrend.labels" :series="weightTrend.series"
+            height="200px" />
         </section>
 
         <!-- 血糖血压 -->
         <section v-if="hasBlood" class="health-card">
           <header class="card-head tone-cyan">
-            <el-icon><DataLine /></el-icon>
+            <el-icon>
+              <DataLine />
+            </el-icon>
             <h4>血糖血压</h4>
           </header>
 
@@ -709,29 +715,25 @@ const hasBlood = computed(() => hasModule('bloodGlucose') || hasModule('bloodPre
             </div>
           </div>
 
-          <HealthTrendChart
-            v-if="bloodTrend.labels.length"
-            :labels="bloodTrend.labels"
-            :series="bloodTrend.series"
-            height="200px"
-          />
+          <HealthTrendChart v-if="bloodTrend.labels.length" :labels="bloodTrend.labels" :series="bloodTrend.series"
+            height="200px" />
         </section>
 
         <!-- 肿瘤标志物 -->
         <section v-if="hasTumor" class="health-card">
           <header class="card-head tone-orange">
-            <el-icon><Histogram /></el-icon>
+            <el-icon>
+              <Histogram />
+            </el-icon>
             <h4>肿瘤标志物</h4>
           </header>
 
           <div v-if="tumorCards.length" class="metric-grid">
-            <div
-              v-for="card in tumorCards"
-              :key="card.key"
-              class="metric-card"
-              :class="`tone-${card.tone}`"
-            >
-              <span class="metric-title">{{ card.title }}</span>
+            <div v-for="card in tumorCards" :key="card.key" class="metric-card" :class="`tone-${card.tone}`">
+              <div class="flex-start" style="gap:5px">
+                <span class="metric-title">{{ card.title }}</span>
+                <span  v-if="card.trendText" class="metric-trend">{{ card.trendText }}</span>
+              </div>
               <strong>
                 {{ card.value }}<small>{{ card.unit }}</small>
                 <em v-if="card.statusText">· {{ card.statusText }}</em>
@@ -739,29 +741,25 @@ const hasBlood = computed(() => hasModule('bloodGlucose') || hasModule('bloodPre
             </div>
           </div>
 
-          <HealthTrendChart
-            v-if="tumorTrend.labels.length"
-            :labels="tumorTrend.labels"
-            :series="tumorTrend.series"
-            height="190px"
-          />
+          <HealthTrendChart v-if="tumorTrend.labels.length" :labels="tumorTrend.labels" :series="tumorTrend.series"
+            height="190px" />
         </section>
 
         <!-- 血常规 -->
         <section v-if="hasBloodRoutine" class="health-card">
           <header class="card-head tone-red">
-            <el-icon><TrendCharts /></el-icon>
+            <el-icon>
+              <TrendCharts />
+            </el-icon>
             <h4>血常规</h4>
           </header>
 
           <div v-if="bloodRoutineCards.length" class="metric-grid">
-            <div
-              v-for="card in bloodRoutineCards"
-              :key="card.key"
-              class="metric-card"
-              :class="`tone-${card.tone}`"
-            >
+            <div v-for="card in bloodRoutineCards" :key="card.key" class="metric-card" :class="`tone-${card.tone}`">
+                <div class="flex-start" style="gap:5px">
               <span class="metric-title">{{ card.title }}</span>
+              <span v-if="card.trendText" class="metric-trend">{{ card.trendText }}</span>
+            </div>
               <strong>
                 {{ card.value }}<small>{{ card.unit }}</small>
                 <em v-if="card.statusText">· {{ card.statusText }}</em>
@@ -769,29 +767,23 @@ const hasBlood = computed(() => hasModule('bloodGlucose') || hasModule('bloodPre
             </div>
           </div>
 
-          <HealthTrendChart
-            v-if="bloodRoutineTrend.labels.length"
-            :labels="bloodRoutineTrend.labels"
-            :series="bloodRoutineTrend.series"
-            height="190px"
-          />
+          <HealthTrendChart v-if="bloodRoutineTrend.labels.length" :labels="bloodRoutineTrend.labels"
+            :series="bloodRoutineTrend.series" height="190px" />
         </section>
 
         <!-- 肝功能 / 白蛋白 -->
         <section v-if="hasLiver" class="health-card wide">
           <header class="card-head tone-indigo">
-            <el-icon><FirstAidKit /></el-icon>
+            <el-icon>
+              <FirstAidKit />
+            </el-icon>
             <h4>肝功能 / 白蛋白</h4>
           </header>
 
           <div v-if="liverCards.length" class="metric-grid liver-grid">
-            <div
-              v-for="card in liverCards"
-              :key="card.key"
-              class="metric-card"
-              :class="`tone-${card.tone}`"
-            >
+            <div v-for="card in liverCards" :key="card.key" class="metric-card" :class="`tone-${card.tone}`">
               <span class="metric-title">{{ card.title }}</span>
+              <span v-if="card.trendText" class="metric-trend">{{ card.trendText }}</span>
               <strong>
                 {{ card.value }}<small>{{ card.unit }}</small>
                 <em v-if="card.statusText">· {{ card.statusText }}</em>
@@ -799,21 +791,13 @@ const hasBlood = computed(() => hasModule('bloodGlucose') || hasModule('bloodPre
             </div>
           </div>
 
-          <HealthTrendChart
-            v-if="liverTrend.labels.length"
-            :labels="liverTrend.labels"
-            :series="liverTrend.series"
-            height="210px"
-          />
+          <HealthTrendChart v-if="liverTrend.labels.length" :labels="liverTrend.labels" :series="liverTrend.series"
+            height="210px" />
         </section>
       </div>
 
-      <el-empty
-        v-if="!hasModule('diet') && !hasModule('exercise') && !hasModule('weight') && !hasBlood
-          && !hasTumor && !hasBloodRoutine && !hasLiver"
-        description="暂无健康管理数据"
-        :image-size="90"
-      />
+      <el-empty v-if="!hasModule('diet') && !hasModule('exercise') && !hasModule('weight') && !hasBlood
+        && !hasTumor && !hasBloodRoutine && !hasLiver" description="暂无健康管理数据" :image-size="90" />
     </template>
 
     <el-empty v-else-if="!loading && !conversationId" description="暂无会话关联的健康管理数据" :image-size="90" />
@@ -864,13 +848,33 @@ const hasBlood = computed(() => hasModule('bloodGlucose') || hasModule('bloodPre
   font-size: 18px;
 }
 
-.tone-green { color: #10b981; }
-.tone-blue { color: #2563eb; }
-.tone-purple { color: #8b5cf6; }
-.tone-cyan { color: #06b6d4; }
-.tone-orange { color: #f97316; }
-.tone-red { color: #ef4444; }
-.tone-indigo { color: #6366f1; }
+.tone-green {
+  color: #10b981;
+}
+
+.tone-blue {
+  color: #2563eb;
+}
+
+.tone-purple {
+  color: #8b5cf6;
+}
+
+.tone-cyan {
+  color: #06b6d4;
+}
+
+.tone-orange {
+  color: #f97316;
+}
+
+.tone-red {
+  color: #ef4444;
+}
+
+.tone-indigo {
+  color: #6366f1;
+}
 
 /* 饮食 / 体重 特色记录卡 */
 .spot-card {
@@ -957,13 +961,27 @@ const hasBlood = computed(() => hasModule('bloodGlucose') || hasModule('bloodPre
 }
 
 /* 运动信息网格 */
+.exercise-types {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px 0 16px;
+  /* border: 1px solid #edf1f7;
+  border-radius: 12px; */
+}
+
+.exercise-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .info-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
   padding: 14px 16px;
-  border: 1px solid #edf1f7;
-  border-radius: 12px;
+
 }
 
 .info-cell {
@@ -1077,6 +1095,16 @@ const hasBlood = computed(() => hasModule('bloodGlucose') || hasModule('bloodPre
   color: #d97706;
 }
 
+.metric-trend {
+  align-self: flex-start;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #d97706;
+  background: #fef3c7;
+}
+
 .metric-card strong {
   font-size: 20px;
   font-weight: 700;
@@ -1133,18 +1161,27 @@ const hasBlood = computed(() => hasModule('bloodGlucose') || hasModule('bloodPre
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.ex-cared {
+  border: 1px solid #edf1f7;
+  border-radius: 12px;
+}
+
 .health-manage::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
+
 .health-manage::-webkit-scrollbar-track {
   background: transparent;
   border-radius: 3px;
 }
+
 .health-manage::-webkit-scrollbar-thumb {
   background: #d8dee8;
   border-radius: 3px;
 }
+
 .health-manage::-webkit-scrollbar-thumb:hover {
   background: #b6bcc8;
 }

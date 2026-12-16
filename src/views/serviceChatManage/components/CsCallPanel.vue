@@ -170,7 +170,7 @@ const closeDrawer = () => emit('update:modelValue', false)
           <!-- 接口未提供：用户编号字段缺失，待后端补 patientCode -->
           <p class="header-sub">
             当前关联：{{ fieldText(patient.name) }}
-            （{{ MISSING_TEXT }}）
+            （{{ patient.id }}）
           </p>
         </div>
         <el-button text @click="closeDrawer">关闭</el-button>
@@ -184,7 +184,7 @@ const closeDrawer = () => emit('update:modelValue', false)
           {{ fieldText(patient.name) }}
         </strong>
         <p class="dark-sub">
-          {{ MISSING_TEXT }} · {{ formatFieldText(patient.phone, maskPhone) }}
+          {{ patient.id }} · {{ formatFieldText(patient.phone, maskPhone) }}
         </p>
         <p class="dark-status">{{ STATUS_TEXT[callState] }}</p>
         <p class="dark-timer">{{ timerText }}</p>
@@ -194,7 +194,7 @@ const closeDrawer = () => emit('update:modelValue', false)
         <div class="info-cell">
           <label>虚拟号码</label>
           <p :class="{ missing: !virtualNumber }">
-            {{ virtualNumber || MISSING_TEXT }}
+            {{ virtualNumber }}
           </p>
         </div>
         <div class="info-cell">
@@ -241,14 +241,14 @@ const closeDrawer = () => emit('update:modelValue', false)
         挂断
       </el-button>
 
-      <button
+      <!-- <button
         type="button"
         class="simulate-link"
         :disabled="!inCall"
         @click="simulateException"
       >
         模拟线路异常状态
-      </button>
+      </button> -->
 
       <CsCallRecordForm
         v-if="showForm && patientId"

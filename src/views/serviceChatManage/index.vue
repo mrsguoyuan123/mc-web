@@ -82,7 +82,7 @@ const handleRecorded = () => {
       <CsPatientList ref="patientListRef" class="col-left" :current-patient-id="currentPatientId"
         @select="handleSelect" />
 
-      <CsChatPanel class="col-center" :patient="currentPatient" @call="handleCall" />
+      <CsChatPanel class="col-center" :patient="currentPatient" @call="handleCall" @recorded="handleRecorded" />
 
       <aside class="col-right">
         <template v-if="currentPatientId">

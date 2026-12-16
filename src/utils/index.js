@@ -10,8 +10,8 @@ import { BASE_URL } from '../api/frontApikit.js'
 /*  通用基础工具                                                                */
 /* -------------------------------------------------------------------------- */
 
-// 字段缺失兜底文案：接口未提供（红色由模板/样式控制）
-export const MISSING_TEXT = '接口未提供'
+// 字段缺失兜底文案：暂无（红色由模板/样式控制）
+export const MISSING_TEXT = '暂无'
 
 // 通用空值判断：null / undefined / 空串视为空；0 为有效值，不判空
 // 用于脚本守卫、过滤、禁用态等逻辑判断，不区分“字段缺失”还是“明确给空”
@@ -27,7 +27,7 @@ export const isEmptyValue = (value) => value === null || value === ''
 export const displayText = (value) =>
   value === undefined || value === null || value === '' ? '-' : String(value)
 
-// 字段展示兜底：字段不存在返回「接口未提供」（红色），null / 空串返回「-」，其余原值转字符串
+// 字段展示兜底：字段不存在返回「-」（红色），null / 空串返回「-」，其余原值转字符串
 export const fieldText = (value) => {
   if (isFieldMissing(value)) return MISSING_TEXT
   if (isEmptyValue(value)) return '-'

@@ -1094,17 +1094,69 @@ async function saveEvalConfig() {
 function openPreview() {
   const form = {}
   enabledEvalFields.value.forEach((item) => {
-    form[item.localId] = item.evalType === 'MULTIPLE' ? [] : ''
+    if (item.evalType === 'MULTIPLE') {
+      form[item.localId] = []
+    } else if (item.evalType === 'NUMERIC') {
+      form[item.localId] = evalMinValue(item)
+    } else if (item.evalType === 'SINGLE' && item.options?.length) {
+      form[item.localId] = item.options[0].value
+    } else if (item.evalType === 'YESNO') {
+      form[item.localId] = 'yes'
+    } else {
+      form[item.localId] = ''
+    }
   })
   previewForm.value = form
   previewVisible.value = true
 }
 
-function numericOptions(item) {
-  const min = Number(item.minValue) || 0
-  const max = Number(item.maxValue) || 10
-  const count = Math.min(Math.max(max - min + 1, 1), 12)
-  return Array.from({ length: count }, (_, index) => min + index)
+// 小程序端预览：数字评分区间、端点文案、异常阈值（接口未提供时按 0/10 与无阈值兜底）
+function evalMinValue(field) {
+  return Number(field.minValue) || 0
+}
+
+function evalMaxValue(field) {
+  const min = evalMinValue(field)
+  const max = Number(field.maxValue)
+  return Number.isFinite(max) && max >= min ? max : Math.max(min, 10)
+}
+
+function evalEndLabels(field) {
+  const left = field.minLabel ?? field.leftLabel ?? ''
+  const right = field.maxLabel ?? field.rightLabel ?? ''
+  return { left, right }
+}
+
+function evalThreshold(field) {
+  const value = Number(field.abnormalThreshold ?? field.threshold)
+  return Number.isFinite(value) ? value : null
+}
+
+// 小程序端预览：单选/多选/是否统一为分段按钮
+function previewOptions(field) {
+  if (field.evalType === 'YESNO') {
+    return [{ label: '是', value: 'yes' }, { label: '否', value: 'no' }]
+  }
+  return Array.isArray(field.options) ? field.options : []
+}
+
+function isPreviewActive(field, value) {
+  const current = previewForm.value[field.localId]
+  return field.evalType === 'MULTIPLE'
+    ? Array.isArray(current) && current.includes(value)
+    : current === value
+}
+
+function selectPreview(field, value) {
+  if (field.evalType === 'MULTIPLE') {
+    const current = Array.isArray(previewForm.value[field.localId]) ? [...previewForm.value[field.localId]] : []
+    const index = current.indexOf(value)
+    if (index >= 0) current.splice(index, 1)
+    else current.push(value)
+    previewForm.value[field.localId] = current
+    return
+  }
+  previewForm.value[field.localId] = value
 }
 
 function resizeChart() {
@@ -1284,8 +1336,7 @@ onBeforeUnmount(() => {
                   <el-option v-for="option in MEDIA_OPTIONS" :key="option.value" :label="option.label"
                     :value="option.value" />
                 </el-select>
-                <el-button  type="primary" plain :icon="Plus"
-                  @click="addAllFilteredActions">一键添加</el-button>
+                <el-button type="primary" plain :icon="Plus" @click="addAllFilteredActions">一键添加</el-button>
 
               </div>
 
@@ -1327,14 +1378,15 @@ onBeforeUnmount(() => {
           <el-card class="config-card eval-config-card" shadow="never">
             <template #header>
               <div class="card-header">
-                <div>
+                <div class="flex-between">
                   <h3>用户自评配置</h3>
-                  <p>从右侧自评项目库拖拽或添加，配置完成后可在小程序端填写。</p>
+                  <div class="header-actions flex-end">
+                    <el-button size="small" :icon="View" @click="openPreview">预览</el-button>
+                    <el-button size="small" type="primary" :icon="Plus" @click="openCreateEvalDialog">新增项目</el-button>
+                  </div>
                 </div>
-                <div class="header-actions flex-end">
-                  <el-button size="small" :icon="View" @click="openPreview">预览</el-button>
-                  <el-button size="small" type="primary" :icon="Plus" @click="openCreateEvalDialog">新增项目</el-button>
-                </div>
+                <p>从右侧自评项目库拖拽或添加，配置完成后可在小程序端填写。</p>
+
               </div>
             </template>
 
@@ -1543,30 +1595,43 @@ onBeforeUnmount(() => {
     <el-dialog v-model="previewVisible" title="自评预览（小程序端效果）" width="430px" append-to-body destroy-on-close>
       <div class="phone-preview">
         <el-empty v-if="!enabledEvalFields.length" description="暂无已启用的自评项目" :image-size="90" />
-        <el-form v-else label-position="top" class="preview-form">
-          <el-form-item v-for="field in enabledEvalFields" :key="field.localId" :required="field.required">
-            <template #label>{{ field.name }}</template>
-            <p class="preview-prompt">{{ field.prompt }}</p>
-            <el-radio-group v-if="field.evalType === 'NUMERIC'" v-model="previewForm[field.localId]">
-              <el-radio-button v-for="score in numericOptions(field)" :key="score" :label="score">{{ score
-                }}</el-radio-button>
-            </el-radio-group>
-            <el-radio-group v-else-if="field.evalType === 'SINGLE'" v-model="previewForm[field.localId]">
-              <el-radio v-for="option in field.options" :key="option.value" :label="option.value">{{ option.label
-                }}</el-radio>
-            </el-radio-group>
-            <el-checkbox-group v-else-if="field.evalType === 'MULTIPLE'" v-model="previewForm[field.localId]">
-              <el-checkbox v-for="option in field.options" :key="option.value" :label="option.value">{{ option.label
-                }}</el-checkbox>
-            </el-checkbox-group>
-            <el-radio-group v-else-if="field.evalType === 'YESNO'" v-model="previewForm[field.localId]">
-              <el-radio label="yes">是</el-radio>
-              <el-radio label="no">否</el-radio>
-            </el-radio-group>
-            <el-input v-else v-model="previewForm[field.localId]" type="textarea" :rows="3" resize="none"
-              placeholder="请输入补充说明" />
-          </el-form-item>
-        </el-form>
+        <div v-else class="preview-form">
+          <div v-for="(field, index) in enabledEvalFields" :key="field.localId" class="preview-card">
+            <div class="preview-card-head">
+              <span class="preview-index">{{ index + 1 }}.</span>
+              <span class="preview-name">{{ field.name }}</span>
+              <span v-if="field.required" class="preview-required">必填</span>
+            </div>
+            <p v-if="field.prompt" class="preview-prompt">{{ field.prompt }}</p>
+
+            <!-- 数字评分：滑块 + 分值气泡 + 端点/异常阈值 -->
+            <div v-if="field.evalType === 'NUMERIC'" class="preview-slider-block">
+              <div class="preview-slider-top">
+                <span class="preview-endpoint">{{ evalEndLabels(field).left || '无痛' }}</span>
+                <span class="preview-score-bubble">{{ previewForm[field.localId] ?? evalMinValue(field) }} 分</span>
+                <span class="preview-endpoint preview-endpoint-right">{{ evalEndLabels(field).right || '剧痛' }}</span>
+              </div>
+              <el-slider v-model="previewForm[field.localId]" :min="evalMinValue(field)" :max="evalMaxValue(field)"
+                :step="1" class="preview-slider" />
+              <div v-if="evalThreshold(field) !== null" class="preview-threshold">
+                异常预警阈值：≥ {{ evalThreshold(field) }} 分
+              </div>
+            </div>
+
+            <!-- 单选 / 多选 / 是否：分段按钮 -->
+            <div v-else-if="['SINGLE', 'MULTIPLE', 'YESNO'].includes(field.evalType)" class="preview-options">
+              <el-button v-for="option in previewOptions(field)" :key="option.value" type="button"
+                class="preview-option" :class="{ 'is-active': isPreviewActive(field, option.value) }"
+                @click="selectPreview(field, option.value)">
+                {{ option.label }}
+              </el-button>
+            </div>
+
+            <!-- 文本补充：输入框 -->
+            <el-input v-else v-model="previewForm[field.localId]" type="textarea" :rows="2" resize="none"
+              placeholder="请输入" class="preview-textarea" />
+          </div>
+        </div>
       </div>
     </el-dialog>
   </div>
@@ -1649,17 +1714,17 @@ onBeforeUnmount(() => {
 }
 
 .card-header {
-  display: flex;
+  /* display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: 12px; */
 }
 
 .header-actions {
   display: flex;
-  gap: 8px;
+  /* gap: 8px; */
   align-items: flex-end;
-  flex-direction: column;
+  /* flex-direction: column; */
   flex-wrap: wrap;
 }
 
@@ -1998,15 +2063,115 @@ onBeforeUnmount(() => {
 }
 
 .preview-form {
-  padding: 14px;
-  background: #fff;
-  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.preview-card {
+  padding: 16px;
+  background: #f5f7fb;
+  border-radius: 14px;
+}
+
+.preview-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.preview-index {
+  font-size: 14px;
+  font-weight: 400;
+  color: #1f2937;
+}
+
+.preview-name {
+  font-size: 14px;
+  font-weight: 400;
+  color: #1f2937;
+}
+
+.preview-required {
+  font-size: 14px;
+  font-weight: 600;
+  color: #ef4444;
 }
 
 .preview-prompt {
-  margin: -4px 0 8px;
-  font-size: 12px;
+  margin: 8px 0 12px;
+  font-size: 13px;
+  line-height: 1.5;
   color: var(--exercise-muted);
+}
+
+/* 数字评分：滑块 + 分值气泡 */
+.preview-slider-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.preview-endpoint {
+  font-size: 14px;
+  color: #94a3b8;
+}
+
+.preview-endpoint-right {
+  color: #ef4444;
+}
+
+.preview-score-bubble {
+  padding: 4px 16px;
+  border: 1px solid var(--exercise-primary);
+  border-radius: 999px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--exercise-primary);
+  background: #fff;
+}
+
+.preview-slider {
+  margin: 6px 4px 0;
+}
+
+.preview-threshold {
+  margin-top: 10px;
+  text-align: right;
+  font-size: 13px;
+  color: #94a3b8;
+}
+
+/* 单选 / 多选 / 是否 分段按钮 */
+.preview-options {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.preview-option {
+  /* padding: 12px 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  color: #334155;
+  cursor: pointer;
+  transition: all 0.15s ease; */
+}
+
+/* .preview-option.is-active {
+  border-color: var(--exercise-primary);
+  background: var(--exercise-primary-light);
+  color: var(--exercise-primary);
+} */
+
+.preview-textarea :deep(.el-textarea__inner) {
+  border-radius: 12px;
 }
 
 .eval-option-editor {
@@ -2125,19 +2290,19 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   gap: 12px;
-   background: #fffbeb;
-  border:1px solid  #fde68a;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
   border-radius: 10px;
   width: 100px;
-  height:100px;
- 
+  height: 100px;
+
 }
 
 .week-wrapper {
   display: grid;
   grid-template-columns: 150px minmax(0, 1fr);
   gap: 24px;
-  align-items:center
+  align-items: center
 }
 
 @media (max-width: 900px) {

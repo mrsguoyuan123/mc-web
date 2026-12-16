@@ -1,11 +1,15 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { Search } from '@element-plus/icons-vue'
-import { getEnabledReplyTemplates } from '../../../api/index.js'
+import {
+  getDictDiseases,
+  getEnabledReplyTemplates,
+  getReplyTemplatePage
+} from '../../../api/index.js'
 import { isMissing, safeParseJson } from '../../../utils/index.js'
 
 const props = defineProps({
-  // 患者术式/疾病，映射到接口 disease 参数；为空时不带上，返回全部启用模板
+  disease: { type: String, default: '' },
   surgeryType: { type: String, default: '' }
 })
 
@@ -13,9 +17,13 @@ const emit = defineEmits(['fill'])
 
 const keyword = ref('')
 const list = ref([])
+const allTemplates = ref([])
 const loading = ref(false)
 const error = ref(false)
 const activeId = ref('')
+const selectedDisease = ref('')
+const diseaseOptions = ref([])
+let requestSeq = 0
 
 // GET /reply-templates 文档返回数组，防御式兼容分页包装 { list }
 const toArray = (res) => {
@@ -38,29 +46,61 @@ const normalize = (raw) => ({
   questionList: parseQuestions(raw.questionsJson)
 })
 
+const loadDiseaseOptions = async () => {
+  const [dictResult, templateResult] = await Promise.allSettled([
+    getDictDiseases(),
+    getReplyTemplatePage({ status: 1, role: 'CS' })
+  ])
+  const names = []
+  if (dictResult.status === 'fulfilled') {
+    toArray(dictResult.value).forEach((item) => {
+      if (item && typeof item === 'object') {
+        names.push(item.name || item.diseaseName || item.label)
+      } else {
+        names.push(item)
+      }
+    })
+  }
+  if (templateResult.status === 'fulfilled') {
+    allTemplates.value = toArray(templateResult.value).map(normalize)
+  }
+  diseaseOptions.value = names.filter((name) => !isMissing(name))
+}
+
 const fetchTemplates = async () => {
+  const seq = ++requestSeq
   loading.value = true
   error.value = false
   try {
-    // 暂不按终端/角色过滤，仅在有术式时带 disease；需要时再恢复 terminal=PC、role=CS
-    const params = {}
-    if (!isMissing(props.surgeryType)) params.disease = props.surgeryType
+    const params = { terminal: 'PC', role: 'CS' }
+    if (!isMissing(selectedDisease.value)) params.disease = selectedDisease.value.trim()
     const res = await getEnabledReplyTemplates(params)
+    if (seq !== requestSeq) return
     list.value = toArray(res).map(normalize)
     activeId.value = list.value[0]?.id || ''
   } catch {
+    if (seq !== requestSeq) return
     list.value = []
+    activeId.value = ''
     error.value = true
   } finally {
-    loading.value = false
+    if (seq === requestSeq) loading.value = false
   }
 }
 
+const patientDisease = computed(() => props.disease || props.surgeryType || '')
+
 watch(
-  () => props.surgeryType,
-  () => fetchTemplates(),
+  patientDisease,
+  (value) => {
+    selectedDisease.value = value || ''
+  },
   { immediate: true }
 )
+
+watch(selectedDisease, () => fetchTemplates(), { immediate: true })
+
+loadDiseaseOptions()
 
 // 接口不支持关键字检索，在已加载的启用模板内按名称/正文/触发问题前端过滤
 const filteredList = computed(() => {
@@ -79,8 +119,26 @@ const choose = (item) => {
 }
 
 const current = computed(() => {
-  const hit = filteredList.value.find((item) => item.id === activeId.value)
-  return hit || filteredList.value[0] || null
+  return list.value.find((item) => item.id === activeId.value) ||
+    allTemplates.value.find((item) => item.id === activeId.value) || null
+})
+
+const templateOptions = computed(() => {
+  const kw = keyword.value.trim().toLowerCase()
+  const matchedIds = new Set(filteredList.value.map((item) => item.id))
+  const source = allTemplates.value.length ? allTemplates.value : filteredList.value
+  return [...source]
+    .filter((item) => {
+      if (!kw) return true
+      return [item.name, item.content, ...(item.questionList || [])].join(' ').toLowerCase().includes(kw)
+    })
+    .sort((a, b) => Number(matchedIds.has(b.id)) - Number(matchedIds.has(a.id)))
+})
+
+watch(filteredList, (rows) => {
+  if (!rows.some((item) => item.id === activeId.value)) {
+    activeId.value = rows[0]?.id || ''
+  }
 })
 
 const fillInput = (item) => {
@@ -90,6 +148,32 @@ const fillInput = (item) => {
 
 <template>
   <div v-loading="loading" class="faq-panel">
+    <div class="faq-filters">
+      <label class="filter-field">
+        <span>疾病</span>
+        <el-select
+          v-model="selectedDisease"
+          class="full-width"
+          filterable
+          clearable
+          placeholder="全部疾病"
+        >
+          <el-option v-for="disease in diseaseOptions" :key="disease" :label="disease" :value="disease" />
+        </el-select>
+      </label>
+      <label class="filter-field">
+        <span>模板</span>
+        <el-select
+          v-model="activeId"
+          class="full-width"
+          filterable
+          :disabled="!templateOptions.length"
+          placeholder="请选择模板"
+        >
+          <el-option v-for="item in templateOptions" :key="item.id" :label="item.name" :value="item.id" />
+        </el-select>
+      </label>
+    </div>
     <div class="faq-search">
       <el-icon><Search /></el-icon>
       <input v-model.trim="keyword" type="text" placeholder="检索常用回复..." />
@@ -105,27 +189,27 @@ const fillInput = (item) => {
             :key="item.id"
             type="button"
             class="faq-question"
-            :class="{ active: current()?.id === item.id }"
+            :class="{ active: current?.id === item.id }"
             @click="choose(item)"
           >
             {{ item.name }}
           </button>
         </div>
         <div class="faq-answer">
-          <template v-if="current()">
+          <template v-if="current">
             <div class="answer-tags">
-              <el-tag v-if="current().type" size="small" effect="plain">
-                {{ current().type }}
+              <el-tag v-if="current.type" size="small" effect="plain">
+                {{ current.type }}
               </el-tag>
-              <el-tag v-if="current().surgeryType" size="small" type="info" effect="plain">
-                {{ current().surgeryType }}
+              <el-tag v-if="current.surgeryType" size="small" type="info" effect="plain">
+                {{ current.surgeryType }}
               </el-tag>
             </div>
-            <p class="answer-text">{{ current().content }}</p>
-            <ul v-if="current().questionList.length" class="similar-list">
-              <li v-for="(q, i) in current().questionList" :key="i">{{ q }}</li>
+            <p class="answer-text">{{ current.content }}</p>
+            <ul v-if="current.questionList.length" class="similar-list">
+              <li v-for="(q, i) in current.questionList" :key="i">{{ q }}</li>
             </ul>
-            <el-button type="primary" size="small" class="fill-btn" @click="fillInput(current())">
+            <el-button type="primary" size="small" class="fill-btn" @click="fillInput(current)">
               填入输入框
             </el-button>
           </template>
@@ -144,6 +228,25 @@ const fillInput = (item) => {
   gap: 12px;
   height: 100%;
   min-height: 360px;
+}
+
+.faq-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.filter-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.full-width {
+  width: 100%;
 }
 
 .faq-search {

@@ -68,6 +68,77 @@ const CALL_FAIL_TEXT = {
   INTERRUPTED: '通话中断'
 }
 
+const HEALTH_REASON_TEXT = {
+  WEIGHT_DROP_7D: '近7天体重下降',
+  WEIGHT_LOSS_7D: '近7天体重下降',
+  WEIGHT_DECREASE_7D: '近7天体重下降',
+  WEIGHT_GAIN_7D: '近7天体重增长',
+  WEIGHT_INCREASE_7D: '近7天体重增长',
+  WEIGHT_DROP: '体重下降',
+  WEIGHT_LOSS: '体重下降',
+  WEIGHT_GAIN: '体重增长',
+  BLOOD_PRESSURE_ABNORMAL: '血压异常',
+  BLOOD_PRESSURE_HIGH: '血压偏高',
+  HIGH_BLOOD_PRESSURE: '血压偏高',
+  BLOOD_PRESSURE_LOW: '血压偏低',
+  LOW_BLOOD_PRESSURE: '血压偏低',
+  BLOOD_GLUCOSE_ABNORMAL: '血糖异常',
+  BLOOD_GLUCOSE_HIGH: '血糖偏高',
+  HIGH_BLOOD_GLUCOSE: '血糖偏高',
+  BLOOD_GLUCOSE_LOW: '血糖偏低',
+  LOW_BLOOD_GLUCOSE: '血糖偏低',
+  MEDICATION_PENDING: '今日用药未确认',
+  MEDICATION_NOT_CONFIRMED: '今日用药未确认',
+  MEDICATION_MISSED: '存在漏服药物',
+  MEDICATION_ABNORMAL: '用药异常',
+  EXERCISE_PENDING: '今日运动待完成',
+  EXERCISE_NOT_COMPLETED: '今日运动未完成',
+  EXERCISE_PAUSED: '运动方案已暂停',
+  PSQI_EXPIRED: '睡眠评估已过期',
+  SLEEP_ASSESSMENT_EXPIRED: '睡眠评估已过期',
+  SLEEP_ABNORMAL: '睡眠状况异常',
+  PENDING_ALERTS: '存在待处理健康提醒',
+  HEALTH_ALERT: '存在健康异常提醒',
+  HEALTH_DATA_ABNORMAL: '健康数据异常',
+    MEDICATION_YESTERDAY_INCOMPLETE: '昨日用药未完成',
+  EXERCISE_YESTERDAY_INCOMPLETE: '昨日运动未完成',
+  RISK_ALERT_HIGH: '高风险预警',
+  RISK_ALERT_MEDIUM: '中风险预警'
+}
+
+const HEALTH_REASON_WORD_TEXT = {
+  WEIGHT: '体重',
+  BLOOD: '血液',
+  PRESSURE: '血压',
+  GLUCOSE: '血糖',
+  MEDICATION: '用药',
+  EXERCISE: '运动',
+  SLEEP: '睡眠',
+  PSQI: '睡眠评估',
+  STATUS: '状态',
+  TODAY: '今日',
+  PENDING: '待处理',
+  NOT: '未',
+  CONFIRMED: '确认',
+  COMPLETED: '完成',
+  PAUSED: '暂停',
+  ABNORMAL: '异常',
+  HIGH: '偏高',
+  LOW: '偏低',
+  DROP: '下降',
+  LOSS: '下降',
+  DECREASE: '下降',
+  GAIN: '增长',
+  INCREASE: '增长',
+  EXPIRED: '已过期',
+  ALERT: '提醒',
+  ALERTS: '提醒',
+  HEALTH: '健康',
+  DATA: '数据',
+  SEVEN_DAYS: '近7天',
+  '7D': '7天'
+}
+
 const SERVICE_TYPE_TEXT = {
   HOSPITAL_ESCORT: '院内陪诊',
   FOLLOW_UP_ESCORT: '复诊陪诊',
@@ -293,9 +364,48 @@ const metricList = computed(() => [
   { label: '运动状态', value: exerciseMetric.value }
 ])
 
-const riskDescription = computed(() =>
-  pickText(patient.value.riskDescription, latestRisk.value?.content, latestRisk.value?.title)
-)
+const parseRiskReasons = (value) => {
+  if (isMissing(value)) return []
+
+  let reasons = value
+  if (typeof value === 'string') {
+    const text = value.trim()
+    if (!text) return []
+    try {
+      const parsed = JSON.parse(text)
+      reasons = Array.isArray(parsed) ? parsed : [parsed]
+    } catch {
+      reasons = text
+    }
+  }
+
+  const list = Array.isArray(reasons) ? reasons : [reasons]
+  return list
+    .map((reason) => {
+      if (reason && typeof reason === 'object') {
+        return reason.reasonLabel || reason.label || reason.message || reason.content ||
+          reason.title || reason.description || reason.reason || reason.code || reason.type || ''
+      }
+      return reason
+    })
+    .filter((reason) => !isMissing(reason) && String(reason).trim())
+    .map((reason) => {
+      const text = String(reason).trim()
+      const normalized = text.replace(/[\s-]+/g, '_').toUpperCase()
+      if (HEALTH_REASON_TEXT[normalized]) return HEALTH_REASON_TEXT[normalized]
+      if (!/^[A-Z0-9_]+$/.test(normalized)) return text
+      const words = normalized.split('_').filter(Boolean)
+      const translated = words.map((word) => HEALTH_REASON_WORD_TEXT[word])
+      if (translated.some((word) => !word)) return text
+      return translated.join('')
+    })
+}
+
+const riskDescription = computed(() => {
+  const reasons = parseRiskReasons(patient.value.healthSnapshot?.reasons)
+  if (reasons.length) return reasons.join('；')
+  return pickText(patient.value.riskDescription, latestRisk.value?.content, latestRisk.value?.title)
+})
 
 const currentRelation = computed(() => serviceRelations.value.current || {})
 const doctorName = computed(() =>
@@ -897,7 +1007,7 @@ const onFooter = (action) => emit(action.key, patient.value)
                   <span>时长：{{ formatDuration(item.durationSec) }}</span>
                   <span>下次回访：{{ displayText(item.nextFollowDate) }}</span>
                 </div>
-                <div v-if="item.failReason" class="record-subline">失败原因：{{ displayText(item.failReason) }}</div>
+                <div v-if="item.failReason" class="record-subline">失败原因：{{ callFailText(item.failReason) }}</div>
               </div>
               <el-pagination v-if="callRecordTotal > callRecordPage.pageSize" small background
                 layout="total, prev, pager, next" :total="callRecordTotal" :current-page="callRecordPage.page"

@@ -12,16 +12,18 @@ export const CONSULT_STATUS_TEXT = {
   DOCTOR_REPLIED: '医生已回复',
   CS_PROCESSING: '客服处理中',
   RESOLVED: '已解决',
-  CLOSED: '已关闭'
+  CLOSED: '已关闭',
+  NO_REPLY:'无回复'
 }
 
 export const CONSULT_STATUS_TAG = {
-  WAIT_DOCTOR_VIEW: 'info',
+  WAIT_DOCTOR_VIEW: 'warning',
   WAIT_DOCTOR_REPLY: 'danger',
   DOCTOR_REPLIED: 'primary',
   CS_PROCESSING: 'warning',
   RESOLVED: 'success',
-  CLOSED: 'info'
+  CLOSED: 'info',
+    NO_REPLY:'info'
 }
 
 // 紧急度

@@ -6,6 +6,7 @@ import {
   getConversationPage,
   getConversationWorkspaceById,
   getConversationMessagesById,
+  getCsPatientById,
   markConversationReadById,
   sendConversationMessageById,
   uploadFile
@@ -13,13 +14,14 @@ import {
 import { fieldText, isMissing, RISK_LEVEL_TEXT } from '../../../utils/index.js'
 import CsMessageList from './CsMessageList.vue'
 import CsFaqPanel from './CsFaqPanel.vue'
+import CsCallRecordForm from './CsCallRecordForm.vue'
 
 const props = defineProps({
   // SC1 列表选中行：{ id, name, surgeryType, ... }
   patient: { type: Object, default: null }
 })
 
-const emit = defineEmits(['call'])
+const emit = defineEmits(['call', 'recorded'])
 
 const conversation = ref(null)
 const messages = ref([])
@@ -30,11 +32,16 @@ const noConversation = ref(false)
 const sending = ref(false)
 // GET /conversations/{id}/workspace 的 aiSummary（含 consultationCount 等，结构为自由 object）
 const aiSummary = ref(null)
+const patientDetail = ref(null)
 
 const draft = ref('')
 const historyVisible = ref(false)
 const enlargeVisible = ref(false)
 const faqVisible = ref(false)
+const callDialogVisible = ref(false)
+const callRecordMode = ref(false)
+const detailLoading = ref(false)
+let detailRequestId = 0
 
 // 附件/图片上传与表情
 const fileInput = ref(null)
@@ -62,7 +69,87 @@ const patientId = computed(() => (props.patient?.id ? String(props.patient.id) :
 const patientName = computed(() =>
   fieldText(props.patient?.name)
 )
-const surgeryType = computed(() => props.patient?.surgeryType || '')
+const patientDisease = computed(() =>
+  patientDetail.value?.diseaseIntro ||
+  patientDetail.value?.surgeryArchive?.diseaseIntro ||
+  props.patient?.diseaseIntro ||
+  props.patient?.disease ||
+  props.patient?.surgeryType ||
+  patientDetail.value?.surgeryType ||
+  ''
+)
+
+const patientPhone = computed(() => {
+  const sources = [
+    patientDetail.value,
+    props.patient,
+    props.patient?.patient,
+    props.patient?.profile,
+    conversation.value
+  ].filter(Boolean)
+  for (const source of sources) {
+    for (const key of ['phone', 'mobile', 'phoneNumber']) {
+      const value = source[key]
+      if (!isMissing(value) && typeof value !== 'object') return String(value).trim()
+    }
+  }
+  return ''
+})
+
+const callButtonText = computed(() => {
+  if (patientPhone.value) return `拨打电话 ${patientPhone.value}`
+  return detailLoading.value ? '电话加载中...' : '拨打电话 暂无号码'
+})
+
+const callDialogTitle = computed(() => (callRecordMode.value ? '填写沟通记录' : '拨打电话'))
+
+const loadPatientDetail = async (id = patientId.value) => {
+  if (!id) return null
+  const requestId = ++detailRequestId
+  detailLoading.value = true
+  try {
+    const detail = await getCsPatientById(id)
+    if (patientId.value === id && requestId === detailRequestId) {
+      patientDetail.value = detail || null
+    }
+    return detail || null
+  } catch {
+    return null
+  } finally {
+    if (patientId.value === id && requestId === detailRequestId) detailLoading.value = false
+  }
+}
+
+const openFaq = () => {
+  faqVisible.value = true
+  const id = patientId.value
+  if (!id || props.patient?.diseaseIntro || patientDetail.value || detailLoading.value) return
+  loadPatientDetail(id)
+}
+
+const openCallDialog = () => {
+  if (!patientPhone.value) {
+    ElMessage.warning('当前患者暂无联系电话')
+    return
+  }
+  callRecordMode.value = false
+  callDialogVisible.value = true
+}
+
+const startCallRecord = () => {
+  callRecordMode.value = true
+}
+
+const handleCallRecordSuccess = () => {
+  callDialogVisible.value = false
+  callRecordMode.value = false
+  emit('recorded')
+}
+
+const handleCallRecordCancel = () => {
+  callDialogVisible.value = false
+  callRecordMode.value = false
+}
 
 // 会话定位优先用列表行已携带的 conversationId 调 workspace 一次取齐（会话+患者+医生团队+AI 总结+健康摘要）；
 // 无 conversationId 的入口（如异常提醒进入）再退回分页匹配，避免无会话 ID 时无法定位
@@ -121,7 +208,13 @@ watch(
   patientId,
   async (id) => {
     resetState()
+    patientDetail.value = null
+    detailRequestId += 1
+    detailLoading.value = false
+    callDialogVisible.value = false
+    callRecordMode.value = false
     if (!id) return
+    if (!patientPhone.value || patientPhone.value.includes('*')) loadPatientDetail(id)
     locating.value = true
     try {
       const hit = await locateConversation(id)
@@ -312,11 +405,18 @@ const riskText = computed(() =>
 const riskTagType = computed(() => RISK_TAG_TYPE[riskLevel.value] || 'info')
 
 const onKeydown = (event) => {
-  // Enter 发送，Shift+Enter 换行
-  if (event.key === 'Enter' && !event.shiftKey) {
-    event.preventDefault()
-    sendMessage()
-  }
+  if (
+    event.key !== 'Enter' ||
+    event.shiftKey ||
+    event.ctrlKey ||
+    event.altKey ||
+    event.metaKey ||
+    event.isComposing ||
+    event.keyCode === 229
+  ) return
+  event.preventDefault()
+  if (sending.value || uploading.value) return
+  sendMessage()
 }
 
 const fillDraft = (text) => {
@@ -374,11 +474,22 @@ const retry = () => {
               <FullScreen />
             </el-icon>放大
           </button>
-          <button type="button" class="action-btn" @click="emit('call', patient)">
+          <button
+            type="button"
+            class="action-btn call-action-btn"
+            :disabled="!patientPhone"
+            :title="patientPhone ? `当前患者电话：${patientPhone}` : '当前患者暂无联系电话'"
+            @click="openCallDialog"
+          >
+            <el-icon>
+              <Phone />
+            </el-icon>{{ callButtonText }}
+          </button>
+          <!-- <button type="button" class="action-btn" @click="emit('call', patient)">
             <el-icon>
               <Phone />
             </el-icon>虚拟电话
-          </button>
+          </button> -->
         </div>
       </header>
       <div v-if="aiSummary || riskLevel" class="ai-summary-card">
@@ -475,7 +586,7 @@ const retry = () => {
                   }}</button>
               </div>
             </el-popover>
-            <button type="button" class="tool-btn primary" @click="faqVisible = true">
+            <button type="button" class="tool-btn primary" @click="openFaq">
               <el-icon>
                 <ChatLineSquare />
               </el-icon>常用回复
@@ -521,8 +632,43 @@ const retry = () => {
 
     <!-- 常用回复 FAQ 抽屉 -->
     <el-drawer v-model="faqVisible" title="常用回复" size="520px" append-to-body>
-      <CsFaqPanel :surgery-type="surgeryType" @fill="fillDraft" />
+      <CsFaqPanel :disease="patientDisease" @fill="fillDraft" />
     </el-drawer>
+
+    <el-dialog
+      v-model="callDialogVisible"
+      :title="callDialogTitle"
+      :width="callRecordMode ? '760px' : '500px'"
+      append-to-body
+      :close-on-click-modal="false"
+      class="local-call-dialog"
+      @closed="callRecordMode = false"
+    >
+      <div v-if="!callRecordMode" class="call-guide">
+        <p class="call-guide-desc">使用本机电话联系患者，通话结束后回系统填写本次沟通记录。</p>
+        <div class="call-patient-card">
+          <span class="call-patient-avatar">{{ patientName.slice(0, 1) || '?' }}</span>
+          <strong>{{ patientName || '当前患者' }}</strong>
+          <span class="call-patient-phone">{{ patientPhone }}</span>
+        </div>
+        <p class="call-number-note">仅展示电话号码，不会自动拨打或隐藏号码</p>
+        <div class="call-record-tip">
+          <strong>通话完成后，请及时记录沟通结果</strong>
+          <p>使用手机电话完成沟通后，点击下方按钮进入沟通记录流程，填写通话结果、沟通内容和后续待办事项。</p>
+        </div>
+      </div>
+      <CsCallRecordForm
+        v-else
+        :key="patientId"
+        :patient-id="patientId"
+        @success="handleCallRecordSuccess"
+        @cancel="handleCallRecordCancel"
+      />
+      <template v-if="!callRecordMode" #footer>
+        <el-button @click="callDialogVisible = false">稍后填写</el-button>
+        <el-button type="primary" @click="startCallRecord">开始填写沟通记录</el-button>
+      </template>
+    </el-dialog>
   </section>
 </template>
 
@@ -588,6 +734,17 @@ const retry = () => {
 .action-btn:hover {
   border-color: #2563eb;
   color: #2563eb;
+}
+
+.action-btn:disabled {
+  color: #94a3b8;
+  cursor: not-allowed;
+  background: #f8fafc;
+}
+
+.call-action-btn {
+  max-width: 240px;
+  white-space: nowrap;
 }
 
 .chat-loading {
@@ -822,6 +979,89 @@ const retry = () => {
   font-size: 13px;
   line-height: 1.5;
   margin: 6px 0;
+}
+
+.call-guide-desc {
+  margin: 0 0 18px;
+  color: #64748b;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.call-patient-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 20px 16px;
+  border: 1px solid #e8eef7;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #f8fbff 0%, #fff 100%);
+}
+
+.call-patient-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: #dbeafe;
+  color: #2563eb;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.call-patient-card strong {
+  color: #1f2937;
+  font-size: 15px;
+}
+
+.call-patient-phone {
+  color: #2563eb;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+
+.call-number-note {
+  margin: 10px 0 16px;
+  text-align: center;
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.call-record-tip {
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.call-record-tip strong {
+  color: #475569;
+  font-size: 13px;
+}
+
+.call-record-tip p {
+  margin: 6px 0 0;
+  color: #94a3b8;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.local-call-dialog :deep(.el-dialog__body) {
+  max-height: calc(100vh - 220px);
+  overflow-y: auto;
+}
+
+.local-call-dialog :deep(.record-form) {
+  margin-top: 0;
+  padding: 0;
+  border: 0;
+}
+
+.local-call-dialog :deep(.record-form h4) {
+  display: none;
 }
 </style>
 

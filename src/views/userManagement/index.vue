@@ -71,7 +71,7 @@ const query = reactive({
   hospitalId: '',
   departmentId: '',
   doctorId: '',
-  diseaseIntro: '',
+  disease: '',
   healthStatus: '',
   dataScope: '',
   tag: '',
@@ -153,8 +153,8 @@ const buildParams = () => {
   if (query.hospitalId) params.hospitalId = String(query.hospitalId)
   if (query.departmentId) params.departmentId = String(query.departmentId)
   if (query.doctorId) params.doctorId = String(query.doctorId)
-  const diseaseIntroVal = query.diseaseIntro?.trim()
-  if (diseaseIntroVal) params.diseaseIntro = diseaseIntroVal
+  const diseaseVal = query.disease?.trim()
+  if (diseaseVal) params.disease = diseaseVal
   if (query.healthStatus) params.healthStatus = query.healthStatus
   if (query.dataScope) params.dataScope = query.dataScope
   if (query.tag) params.tag = query.tag
@@ -312,7 +312,7 @@ const handleReset = () => {
   query.hospitalId = ''
   query.departmentId = ''
   query.doctorId = ''
-  query.diseaseIntro = ''
+  query.disease = ''
   query.healthStatus = ''
   query.dataScope = ''
   query.tag = ''
@@ -772,13 +772,10 @@ watch(expandedId, () => {
             <el-option v-for="item in doctorOptions" :key="String(item.id)" :label="item.name"
               :value="String(item.id)" />
           </el-select>
-          <el-select @change="handleSearch" class="filter-select" v-model="query.diseaseIntro" placeholder="请选择疾病" clearable
+          <el-select @change="handleSearch" class="filter-select" v-model="query.disease" placeholder="请选择疾病" clearable
             filterable>
-            <el-option v-for="item in diseaseOptions" :key="item.id" :label="item.name" :value="String(item.id)" />
+            <el-option v-for="item in diseaseOptions" :key="item.id" :label="item.name" :value="item.name" />
           </el-select>
-
-
-
           <el-select @change="handleSearch" v-model="query.healthStatus" class="filter-select" size="" clearable
             placeholder="健康状态">
             <el-option v-for="item in HEALTH_STATUS_SELECT_OPTIONS" :key="item.value" :label="item.label"
@@ -838,7 +835,7 @@ watch(expandedId, () => {
         </el-table-column>
         <el-table-column type="selection" width="30" align="center" reserve-selection />
 
-        <el-table-column label="用户姓名" min-width="170">
+        <el-table-column label="用户姓名" min-width="250">
           <template #default="{ row }">
             <div class="name-cell">
               <!-- <el-avatar :size="34">{{ (row.name || '-').slice(0, 1) }}</el-avatar> -->

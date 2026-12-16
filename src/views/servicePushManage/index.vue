@@ -58,26 +58,29 @@
         <div v-loading="patientLoading" class="patient-scroll">
           <button v-for="item in filteredPatientCards" :key="item.patientId" type="button" class="patient-card"
             :class="{ selected: String(selectedPatientId) === String(item.patientId) }" @click="selectPatient(item)">
-            <div class="patient-avatar" :style="{ background: avatarColor(item.patientName) }">
+            <el-avatar :size="40" class="patient-avatar" :src="patientAvatarUrl(item)"
+              :style="{ background: avatarColor(item.patientName) }" :alt="item.patientName || '患者头像'">
               {{ (item.patientName || '?').slice(0, 1) }}
-            </div>
+            </el-avatar>
             <div class="patient-main">
               <div class="patient-title-row">
                 <span class="patient-name">{{ item.patientName || MISSING_TEXT }}</span>
+                <!-- <el-tag :type="HEALTH_STATUS_TAG[item.healthStatus] || 'info'" size="small" effect="light">
+                  {{ HEALTH_STATUS_TEXT[item.healthStatus] || item.healthStatus || MISSING_TEXT }}
+                </el-tag> -->
                 <el-tag :type="CONSULT_STATUS_TAG[item.doctorReplyStatus] || 'info'" size="small" effect="light">
                   {{ CONSULT_STATUS_TEXT[item.doctorReplyStatus] || item.doctorReplyStatus || MISSING_TEXT }}
                 </el-tag>
-
-                <!-- <span v-if="item.unreadReplies > 0" class="red-dot-tag">有新回复</span>
-                <span v-else-if="item.replyCount > 0" class="blue-tag">医生已回复</span> -->
+                <span v-if="item.unreadReplies > 0" class="red-dot-tag">有新回复</span>
+                <!-- <span v-else-if="item.replyCount > 0" class="blue-tag">医生已回复</span>  -->
               </div>
               <div class="patient-meta">
                 <div>{{ item.patientId }}</div>
                 <div>{{ item.gender }}</div>
-                <div>{{ item.age }}</div>
+                <div v-if="item.age">{{ item.age }}岁</div>
               </div>
               <div class="patient-disease">{{ item.disease }}</div>
-              <div class="patient-foot">绑定医生 {{ item.doctorCount || 0 }} 位</div>
+              <div v-if="item.healthManagementDoctorCount" class="patient-foot">绑定医生{{ item.healthManagementDoctorCount   || 0 }}名</div>
             </div>
           </button>
           <el-empty v-if="!patientLoading && filteredPatientCards.length === 0" description="暂无匹配用户" :image-size="70" />
@@ -132,7 +135,7 @@
               </div>
               <div class="row-item">
                 <div class="label">主要症状：</div>
-                <div class="value">{{ displayText(selectedPatient?.symptoms) }}</div>
+                <div class="value">{{ displayText(selectedPatientConsultSummary.symptoms) }}</div>
               </div>
             </div>
 
@@ -145,7 +148,7 @@
                 历史沟通摘要
               </div>
               <div class="summary-text">
-                {{ displayText(selectedPatient?.recentCommunicationSummary) }}
+                {{ displayText(selectedPatientConsultSummary.recentCommunicationSummary) }}
               </div>
             </div>
             <div class="history-summary-card">
@@ -166,11 +169,11 @@
                 </div>
                 <div class="row-item">
                   <div class="label">主要症状：</div>
-                  <div class="value">{{ displayText(selectedPatient?.symptoms) }}</div>
+                  <div class="value">{{ displayText(selectedPatientConsultSummary.symptoms) }}</div>
                 </div>
                 <div class="row-item">
                   <div class="label">最近沟通摘要：</div>
-                  <div class="value">{{ displayText(selectedPatient?.recentCommunicationSummary) }}</div>
+                  <div class="value">{{ displayText(selectedPatientConsultSummary.recentCommunicationSummary) }}</div>
                 </div>
               </div>
             </div>
@@ -356,7 +359,7 @@
                 </div>
                 <div class="grid-item">
                   <span class="grid-label">关联原留言</span>
-                  <span>{{ detailData?.consultation.subject ||'—' }}</span>
+                  <span>{{ detailData?.consultation.subject || '—' }}</span>
                 </div>
               </div>
               <div v-if="detailAttachments.length" class="attach-block">
@@ -449,13 +452,12 @@
                     </template>
                   </div>
                   <div class="reply-footer">
-                    <el-button  :icon="CopyDocument" @click="copyReply(reply)">复制回复</el-button>
-                    <el-button type="primary" plain :icon="Promotion"
-                      @click="forwardReply(reply)">发送给用户</el-button>
+                    <el-button :icon="CopyDocument" @click="copyReply(reply)">复制回复</el-button>
+                    <el-button type="primary" plain :icon="Promotion" @click="forwardReply(reply)">发送给用户</el-button>
                   </div>
                 </div>
               </div>
-              <el-empty v-else description="暂无医生回复，可通过医生小程序预览提交回复" :image-size="80" />
+              <el-empty v-else description="暂无医生回复" :image-size="80" />
             </div>
             <!-- 客服处理结果 -->
             <div class="content-card detail-section">
@@ -475,7 +477,7 @@
           <el-empty v-else-if="!detailLoading" description="留言不存在或已被删除" :image-size="100" />
         </section>
       </main>
-        <el-empty v-else description="暂无留言" :image-size="90" />
+      <el-empty v-else description="暂无留言" :image-size="90" />
     </div>
 
     <!-- 用户完整资料弹窗 -->
@@ -497,9 +499,9 @@
           <div class="profile-item profile-span-2"><span class="profile-label">手术情况</span><strong>{{
             displayText(patientSurgery(detailData.patient)) }}</strong></div>
           <div class="profile-item profile-span-2"><span class="profile-label">当前症状摘要</span><strong>{{
-           detailData.currentSymptomsSummary || '-' }}</strong></div>
+            detailData.currentSymptomsSummary || '-' }}</strong></div>
           <div class="profile-item profile-span-2"><span class="profile-label">健康管理摘要</span><strong>{{
-              detailData.healthManagementSummary  || '-' }}</strong></div>
+            detailData.healthManagementSummary || '-' }}</strong></div>
         </div>
         <div class="profile-doctor-head">健康管理医生</div>
         <div class="profile-doctor-list">
@@ -715,6 +717,7 @@ import {
   forwardConsultationReplyToUserById,
   getConsultationById,
   getConsultationPage,
+  getPatientPage,
   getConsultationStats,
   getConsultationsByPatientId,
   markConsultationReplyReadById,
@@ -725,7 +728,14 @@ import {
   getDictDepartmentList,
   uploadFile
 } from '../../api/index.js'
-import { formatTime, isMissing, resolveFileUrl, toPage } from '../../utils/index.js'
+import {
+  HEALTH_STATUS_TAG,
+  HEALTH_STATUS_TEXT,
+  formatTime,
+  isMissing,
+  resolveFileUrl,
+  toPage
+} from '../../utils/index.js'
 import {
   CONSULT_STATUS_TAG,
   CONSULT_STATUS_TEXT,
@@ -767,9 +777,13 @@ const patientKeyword = ref('')
 const patientLoading = ref(false)
 const patientCards = ref([])
 const selectedPatientId = ref('')
-// ✅ 当前选中患者完整对象
+//  当前选中患者完整对象
 const selectedPatient = ref(null)
 const selectedPatientCache = ref({})
+const patientConsultSummaries = ref({})
+const selectedPatientConsultSummary = computed(
+  () => patientConsultSummaries.value[String(selectedPatientId.value)] || {}
+)
 
 // 右侧 tab 与留言记录
 const activeTab = ref('create')
@@ -893,6 +907,34 @@ const doctorOptionLabel = (doc) => {
   const dept = departmentMap.value.get(String(doc.departmentId))?.name
   return [doc.name, [doc.title, dept].filter(Boolean).join('·')].filter(Boolean).join('｜')
 }
+
+const patientAvatarUrl = (patient) => {
+  const patientId = String(patient?.patientId || patient?.id || '')
+  const cached = patientId ? selectedPatientCache.value[patientId] : null
+  const sources = [patient, cached, patient?.profile, patient?.patient].filter(Boolean)
+  const avatarKeys = [
+    'avatar',
+    'avatarUrl',
+    'headImg',
+    'headImgUrl',
+    'headImage',
+    'headImageUrl',
+    'photo',
+    'photoUrl',
+    'portrait'
+  ]
+  for (const source of sources) {
+    for (const key of avatarKeys) {
+      const value = source[key]
+      const url = typeof value === 'object' && value !== null
+        ? value.fileUrl || value.url || value.path
+        : value
+      if (!isMissing(url)) return resolveFileUrl(url)
+    }
+  }
+  return ''
+}
+
 /* ----------------------------- 数据加载 ----------------------------- */
 const fetchGlobalStats = async () => {
   try {
@@ -927,30 +969,32 @@ const fetchPatientStats = async (pid) => {
 }
 
 
-// 患者列表由咨询分页结果按 patientId 去重聚合而来（无独立患者列表接口）
+// 左侧用户列表直接使用患者分页接口，并兼容页面沿用的 patientId/patientName 字段
 const fetchPatientCards = async () => {
   patientLoading.value = true
   try {
-    const data = await getConsultationPage({ page: 1, pageSize: 100 })
+    const data = await getPatientPage({ page: 1, pageSize: 100 })
     const page = toPage(data)
     const merged = new Map()
     page.list.forEach((row) => {
-      const pid = String(row.patientId)
-      const existing = merged.get(pid)
-      if (existing) {
-        // 统计值取合并，原始字段保留最新一条
-        existing.doctorCount = Math.max(Number(existing.doctorCount) || 0, Number(row.doctorCount) || 0)
-        existing.replyCount = Math.max(Number(existing.replyCount) || 0, Number(row.replyCount) || 0)
-        existing.unreadReplies = (Number(existing.unreadReplies) || 0) + (Number(row.unreadReplies) || 0)
-        // 其余患者基础信息用最新行覆盖
-        Object.assign(existing, row)
-      } else {
-        // 直接存整行，不再手动 pick 字段
-        merged.set(pid, { ...row })
-      }
+      const rawPatientId = row?.id ?? row?.patientId
+      if (rawPatientId === undefined || rawPatientId === null || rawPatientId === '') return
+      const patientId = String(rawPatientId)
+      merged.set(patientId, {
+        ...row,
+        id: patientId,
+        patientId,
+        patientName: row.name || row.patientName || '',
+        disease: row.diseaseIntro || row.disease || ''
+      })
     })
     patientCards.value = Array.from(merged.values())
+    if (selectedPatientId.value) {
+      const latestSelected = merged.get(String(selectedPatientId.value))
+      if (latestSelected) selectedPatient.value = latestSelected
+    }
   } catch (error) {
+    patientCards.value = []
     ElMessage.error('用户列表加载失败')
   } finally {
     patientLoading.value = false
@@ -960,14 +1004,28 @@ const fetchPatientCards = async () => {
 
 const fetchRecords = async () => {
   recordLoading.value = true
+  const patientId = String(selectedPatientId.value || '')
   try {
     const params = { page: recordPage.value, pageSize: recordPageSize.value }
-    const data = selectedPatientId.value
-      ? await getConsultationsByPatientId(String(selectedPatientId.value), params)
+    const data = patientId
+      ? await getConsultationsByPatientId(patientId, params)
       : await getConsultationPage(params)
     const page = toPage(data)
     recordList.value = page.list
     recordTotal.value = page.total
+    if (patientId && patientId === String(selectedPatientId.value)) {
+      const summarySource = page.list.find(
+        (item) => String(item.patientId ?? item.consultation?.patientId ?? '') === patientId
+      ) || page.list[0]
+      if (summarySource) {
+        const previous = patientConsultSummaries.value[patientId] || {}
+        patientConsultSummaries.value[patientId] = {
+          symptoms: summarySource.symptoms ?? previous.symptoms,
+          recentCommunicationSummary:
+            summarySource.recentCommunicationSummary ?? previous.recentCommunicationSummary
+        }
+      }
+    }
   } catch (error) {
     ElMessage.error('留言记录加载失败')
   } finally {
@@ -1007,7 +1065,7 @@ const patientCardDisease = (item) => {
 }
 
 const selectPatient = async (item) => {
-  // ✅ 保存选中患者完整对象
+  // 保存选中患者完整对象
   selectedPatient.value = item
   selectedPatientId.value = String(item.patientId)
   recordPage.value = 1
@@ -1213,11 +1271,11 @@ const forwardReply = async (reply) => {
     // 主业务成功，先给成功提示
     ElMessage.success('已发送给用户')
 
-   
+
     try {
       await Promise.all([fetchPatientCards(), fetchStats()])
     } catch (refreshErr) {
-     
+
     }
   } catch (error) {
     console.error('转发回复异常：', error)
@@ -1512,10 +1570,9 @@ onMounted(async () => {
   display: grid;
   grid-template-columns: 1fr minmax(560px, 1fr);
   gap: 16px;
-
-  /* 关键：两边一样高，且由 Grid 决定行高 */
   grid-auto-rows: 1fr;
   align-items: stretch;
+  max-height: calc(100vh - 230px);
 }
 
 /* 左侧用户面板 */
@@ -1527,15 +1584,16 @@ onMounted(async () => {
   border-radius: 12px;
   box-shadow: 0 4px 16px rgba(31, 45, 80, 0.05);
   overflow: hidden;
-  min-height: calc(100vh - 230px);
+  max-height: calc(100vh - 230px);
 }
-.el-empty{
-  min-height: calc(100vh - 230px);
-background: #fff;
-    border: 1px solid #edf1f7;
-    border-radius: 12px;
-    box-shadow: 0 4px 16px rgb(31 45 80 / 5%);
-    padding: 18px;
+
+.el-empty {
+  max-height: calc(100vh - 230px);
+  background: #fff;
+  border: 1px solid #edf1f7;
+  border-radius: 12px;
+  box-shadow: 0 4px 16px rgb(31 45 80 / 5%);
+  padding: 18px;
 }
 
 .panel-head {
@@ -1599,6 +1657,22 @@ background: #fff;
   padding: 0 12px 12px;
 }
 
+
+.patient-scroll::-webkit-scrollbar,.main-panel::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.patient-scroll::-webkit-scrollbar-track,.main-panel::-webkit-scrollbar-track {
+  background: transparent;
+  border-radius: 3px;
+}
+.patient-scroll::-webkit-scrollbar-thumb,.main-panel::-webkit-scrollbar-thumb {
+  background: #d8dee8;
+  border-radius: 3px;
+}
+.patient-scroll::-webkit-scrollbar-thumb:hover,.main-panel::-webkit-scrollbar-thumb:hover {
+  background: #b6bcc8;
+}
 .patient-card {
   display: flex;
   gap: 10px;
@@ -1685,15 +1759,16 @@ background: #fff;
 /* 右侧主面板 */
 .main-panel {
   min-width: 0;
-}
-
-.content-card {
   background: #fff;
   border: 1px solid #edf1f7;
   border-radius: 12px;
   box-shadow: 0 4px 16px rgba(31, 45, 80, 0.05);
   padding: 18px;
+   max-height: calc(100vh - 230px);
+   overflow-y: auto;
 }
+
+.content-card {}
 
 .tab-switch {
   display: flex;
@@ -1920,7 +1995,7 @@ background: #fff;
 .detail-wrap {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 20px;
 }
 
 .back-link {
@@ -1941,7 +2016,7 @@ background: #fff;
 }
 
 .detail-head {
-  padding: 18px;
+  padding:0 18px;
 }
 
 .detail-title-line {
@@ -1976,7 +2051,7 @@ background: #fff;
 }
 
 .detail-section {
-  padding: 18px;
+  padding:0 18px;
 }
 
 .section-title {
@@ -2469,6 +2544,7 @@ background: #fff;
   margin-top: 6px;
   color: #9ca3af;
   font-size: 13px;
+  gap:5px
 }
 
 .row-item {
@@ -2506,15 +2582,18 @@ background: #fff;
   color: #333;
   line-height: 1.7;
 }
-.phone-frame h3{
-  margin:0;
+
+.phone-frame h3 {
+  margin: 0;
   font-size: 15px;
-    font-weight: 700;
-    color: #1f2937;
+  font-weight: 700;
+  color: #1f2937;
 }
-.doctor-info .flex-between{
-  gap:5px
+
+.doctor-info .flex-between {
+  gap: 5px
 }
+
 /* 响应式 */
 @media (max-width: 900px) {
   .consult-layout {
