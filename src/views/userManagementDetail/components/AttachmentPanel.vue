@@ -269,6 +269,7 @@ onMounted(() => {
         <p class="panel-sub">支持 PDF、Word、Excel、图片格式，单文件不超过 20MB</p>
       </div>
       <el-button
+        v-can="'patient:attachment'"
         class="upload-btn"
         :icon="UploadFilled"
         :loading="uploading"
@@ -305,7 +306,7 @@ onMounted(() => {
             </div>
           </div>
           <div class="file-actions">
-            <el-button type="primary" size="small" :loading="uploading" @click="submitUpload">重试</el-button>
+            <el-button v-can="'patient:attachment'" type="primary" size="small" :loading="uploading" @click="submitUpload">重试</el-button>
             <el-button size="small" :disabled="uploading" @click="removePending">移除</el-button>
           </div>
         </div>
@@ -336,6 +337,7 @@ onMounted(() => {
               <el-icon><Download /></el-icon>
             </el-button>
             <el-button
+              v-can="'patient:attachment'"
               link
               type="danger"
               title="删除"

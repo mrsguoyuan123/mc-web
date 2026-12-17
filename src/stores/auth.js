@@ -67,6 +67,9 @@ export const useAuthStore = defineStore('auth', () => {
   // 权限工具：菜单、按钮统一用 can(permissionCode)，禁止硬编码 role 判断
   const can = (permissionCode) => {
     if (!permissionCode) return true
+    if (Array.isArray(permissionCode)) {
+      return permissionCode.length === 0 || permissionCode.some((code) => can(code))
+    }
     const codes = permissions.value
     if (!codes || codes.length === 0) return false
     if (codes.includes('*') || codes.includes('*:*:*')) return true

@@ -19,6 +19,7 @@ import {
   getStaffPage
 } from '../../../api/index.js'
 import { isMissing, MISSING_TEXT, fieldText, missingClass } from '../../../utils/index.js'
+import { useAuthStore } from '../../../stores/auth'
 
 const props = defineProps({
   visible: { type: Boolean, default: false },
@@ -30,13 +31,14 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['close', 'saved'])
+const auth = useAuthStore()
 
-const TABS = [
+const TABS = computed(() => [
   { key: 'basic', label: '基本信息' },
-  { key: 'permission', label: '功能权限' },
-  { key: 'data', label: '数据权限' },
+  ...(auth.can('role:permission') ? [{ key: 'permission', label: '功能权限' }] : []),
+  ...(auth.can('role:update') ? [{ key: 'data', label: '数据权限' }] : []),
   { key: 'staff', label: '关联员工' }
-]
+])
 
 const TERMINAL_OPTIONS = [
   { label: '电脑端', value: 'PC' },
@@ -249,6 +251,12 @@ const drawerTitle = computed(() => {
 })
 
 const saveButtonText = computed(() => (isEdit.value ? '保存修改' : '保存'))
+const canSaveCurrentTab = computed(() => {
+  if (isCreate.value) return auth.can('role:create')
+  if (isCopy.value) return auth.can('role:copy')
+  if (currentTab.value === 'permission') return auth.can('role:permission')
+  return auth.can('role:update')
+})
 
 /* ---------------- 数据权限页签 ---------------- */
 
@@ -526,6 +534,8 @@ const fillForm = (detail) => {
 const openDrawer = async () => {
   resetForm()
   currentTab.value = props.activeTab || 'basic'
+  if (currentTab.value === 'permission' && !auth.can('role:permission')) currentTab.value = 'basic'
+  if (currentTab.value === 'data' && !auth.can('role:update')) currentTab.value = 'basic'
   const detailTask = isCreate.value || !props.roleId
     ? Promise.resolve()
     : (async () => {
@@ -548,7 +558,7 @@ const openDrawer = async () => {
 
   await Promise.all([
     detailTask,
-    fetchPermissionData(props.mode, props.roleId),
+    ...(auth.can('role:permission') ? [fetchPermissionData(props.mode, props.roleId)] : []),
     fetchDataScope(props.mode, props.roleId)
   ])
   if (currentTab.value === 'permission') restoreChecked()
@@ -583,16 +593,17 @@ const buildPayload = () => ({
   sortNo: isMissing(form.sortNo) ? undefined : Number(form.sortNo),
   description: form.description,
   status: Number(form.status),
-  permissionCodes: buildPermissionPayload()
+  ...(auth.can('role:permission') ? { permissionCodes: buildPermissionPayload() } : {})
 })
 
 const handleSave = async () => {
+  if (!canSaveCurrentTab.value) return
   // 非基本信息页签时表单未渲染（v-if），跳过表单校验直接提交当前数据
   if (formRef.value) await formRef.value.validate()
   submitting.value = true
   try {
     if (isCreate.value) {
-      await createRole({ ...buildPayload(), permissionCodes: buildPermissionPayload() })
+      await createRole(buildPayload())
       ElMessage.success('角色创建成功')
     } else if (isCopy.value) {
       // 复制仅提交新名称/编码，权限与配置由后端按源角色克隆
@@ -622,9 +633,11 @@ const handleSave = async () => {
       rawDetail.value.scopeJson = scopePayload.scopeJson
       ElMessage.success('数据范围保存成功')
     } else {
-      await updateRoleById(String(props.roleId), { ...rawDetail.value, ...buildPayload() })
+      if (auth.can('role:update')) {
+        await updateRoleById(String(props.roleId), { ...rawDetail.value, ...buildPayload() })
+      }
       // 功能权限全量覆盖保存；权限树加载失败（为空）时跳过，避免误清空已授权限
-      if (permissionTree.value.length) {
+      if (auth.can('role:permission') && permissionTree.value.length) {
         await updateRolePermissionsById(String(props.roleId), buildPermissionPayload())
       }
       ElMessage.success('角色保存成功')
@@ -669,7 +682,7 @@ const handleSave = async () => {
       </el-tabs>
 
       <!-- 基本信息 -->
-      <el-form v-if="currentTab === 'basic'" ref="formRef" :model="form" :rules="rules" label-position="top"
+        <el-form v-if="currentTab === 'basic'" ref="formRef" :model="form" :rules="rules" :disabled="!canSaveCurrentTab" label-position="top"
         class="role-form">
         <div v-if="isEdit && isSystem" class="lock-tip">
           <el-icon>
@@ -900,7 +913,7 @@ const handleSave = async () => {
     <template #footer>
       <div class="drawer-footer">
         <el-button @click="drawerVisible = false">取消</el-button>
-        <el-button v-if="currentTab !== 'staff'" type="primary" class="save-btn" :loading="submitting"
+        <el-button v-if="currentTab !== 'staff' && canSaveCurrentTab" type="primary" class="save-btn" :loading="submitting"
           @click="handleSave">
           {{ saveButtonText }}
         </el-button>

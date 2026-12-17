@@ -14,7 +14,7 @@ import {
 import { fieldText, isMissing, RISK_LEVEL_TEXT } from '../../../utils/index.js'
 import CsMessageList from './CsMessageList.vue'
 import CsFaqPanel from './CsFaqPanel.vue'
-import CsCallRecordForm from './CsCallRecordForm.vue'
+import CallWorkflowDrawer from './CallWorkflowDrawer.vue'
 
 const props = defineProps({
   // SC1 列表选中行：{ id, name, surgeryType, ... }
@@ -39,7 +39,7 @@ const historyVisible = ref(false)
 const enlargeVisible = ref(false)
 const faqVisible = ref(false)
 const callDialogVisible = ref(false)
-const callRecordMode = ref(false)
+const workflowVisible = ref(false)
 const detailLoading = ref(false)
 let detailRequestId = 0
 
@@ -101,7 +101,12 @@ const callButtonText = computed(() => {
   return detailLoading.value ? '电话加载中...' : '拨打电话 暂无号码'
 })
 
-const callDialogTitle = computed(() => (callRecordMode.value ? '填写沟通记录' : '拨打电话'))
+const patientNo = computed(() =>
+  patientDetail.value?.patientNo ??
+  patientDetail.value?.patientCode ??
+  props.patient?.patientNo ??
+  props.patient?.patientCode
+)
 
 const loadPatientDetail = async (id = patientId.value) => {
   if (!id) return null
@@ -132,23 +137,17 @@ const openCallDialog = () => {
     ElMessage.warning('当前患者暂无联系电话')
     return
   }
-  callRecordMode.value = false
   callDialogVisible.value = true
 }
 
 const startCallRecord = () => {
-  callRecordMode.value = true
+  callDialogVisible.value = false
+  workflowVisible.value = true
 }
 
-const handleCallRecordSuccess = () => {
-  callDialogVisible.value = false
-  callRecordMode.value = false
+const handleWorkflowSuccess = () => {
+  workflowVisible.value = false
   emit('recorded')
-}
-
-const handleCallRecordCancel = () => {
-  callDialogVisible.value = false
-  callRecordMode.value = false
 }
 
 // 会话定位优先用列表行已携带的 conversationId 调 workspace 一次取齐（会话+患者+医生团队+AI 总结+健康摘要）；
@@ -212,7 +211,7 @@ watch(
     detailRequestId += 1
     detailLoading.value = false
     callDialogVisible.value = false
-    callRecordMode.value = false
+    workflowVisible.value = false
     if (!id) return
     if (!patientPhone.value || patientPhone.value.includes('*')) loadPatientDetail(id)
     locating.value = true
@@ -600,7 +599,7 @@ const retry = () => {
           <div class="input-row">
             <textarea ref="mainTextarea" v-model="draft" rows="3" placeholder="输入回复内容..." @keydown="onKeydown"
               @focus="rememberTextarea" @click="rememberTextarea"></textarea>
-            <el-button type="primary" :icon="Promotion" :loading="sending" @click="sendMessage">
+            <el-button v-can="'chat:send'" type="primary" :icon="Promotion" :loading="sending" @click="sendMessage">
               发送
             </el-button>
           </div>
@@ -623,7 +622,7 @@ const retry = () => {
         <div class="enlarge-input">
           <textarea ref="enlargeTextarea" v-model="draft" rows="3" placeholder="输入回复内容..." @keydown="onKeydown"
             @focus="rememberTextarea" @click="rememberTextarea"></textarea>
-          <el-button type="primary" :icon="Promotion" :loading="sending" @click="sendMessage">
+          <el-button v-can="'chat:send'" type="primary" :icon="Promotion" :loading="sending" @click="sendMessage">
             发送
           </el-button>
         </div>
@@ -637,14 +636,13 @@ const retry = () => {
 
     <el-dialog
       v-model="callDialogVisible"
-      :title="callDialogTitle"
-      :width="callRecordMode ? '760px' : '500px'"
+      title="拨打电话"
+      width="500px"
       append-to-body
       :close-on-click-modal="false"
       class="local-call-dialog"
-      @closed="callRecordMode = false"
     >
-      <div v-if="!callRecordMode" class="call-guide">
+      <div class="call-guide">
         <p class="call-guide-desc">使用本机电话联系患者，通话结束后回系统填写本次沟通记录。</p>
         <div class="call-patient-card">
           <span class="call-patient-avatar">{{ patientName.slice(0, 1) || '?' }}</span>
@@ -657,18 +655,18 @@ const retry = () => {
           <p>使用手机电话完成沟通后，点击下方按钮进入沟通记录流程，填写通话结果、沟通内容和后续待办事项。</p>
         </div>
       </div>
-      <CsCallRecordForm
-        v-else
-        :key="patientId"
-        :patient-id="patientId"
-        @success="handleCallRecordSuccess"
-        @cancel="handleCallRecordCancel"
-      />
-      <template v-if="!callRecordMode" #footer>
-        <el-button @click="callDialogVisible = false">稍后填写</el-button>
+      <template #footer>
         <el-button type="primary" @click="startCallRecord">开始填写沟通记录</el-button>
       </template>
     </el-dialog>
+
+    <CallWorkflowDrawer
+      v-model="workflowVisible"
+      :patient-id="patientId"
+      :patient-name="patientName"
+      :patient-no="patientNo"
+      @success="handleWorkflowSuccess"
+    />
   </section>
 </template>
 

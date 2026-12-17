@@ -146,6 +146,33 @@ export function createCsCallRecordById(id, data) {
 }
 
 /**
+ * 保存电话回访工作流草稿
+ * 路径：PUT /cs/patients/{id}/calls/draft
+ * @param {string} id 患者 ID（雪花 ID 字符串）
+ * @param {Object} data 工作流草稿，结构与正式提交一致
+ * @returns {Promise<Object|null>} 草稿保存结果
+ */
+export function saveCsCallDraftById(id, data) {
+  return http.put(`/cs/patients/${encodeURIComponent(String(id))}/calls/draft`, data)
+}
+
+/**
+ * 获取当前客服保存的电话回访工作流草稿
+ * 路径：GET /cs/patients/{id}/calls/draft
+ */
+export function getCsCallDraftById(id) {
+  return http.get(`/cs/patients/${encodeURIComponent(String(id))}/calls/draft`)
+}
+
+/**
+ * 清除电话回访工作流草稿
+ * 路径：DELETE /cs/patients/{id}/calls/draft
+ */
+export function clearCsCallDraftById(id) {
+  return http.delete(`/cs/patients/${encodeURIComponent(String(id))}/calls/draft`)
+}
+
+/**
  * 发起双呼（JWT 接口，通过虚拟保护号联系患者，隐藏双方真实号码）
  * 路径：POST /cs/patients/{id}/call
  * @param {string} id 患者 ID（必填，路径参数，雪花 ID 字符串）
@@ -153,6 +180,14 @@ export function createCsCallRecordById(id, data) {
  */
 export function startCsCallById(id) {
   return http.post(`/cs/patients/${encodeURIComponent(String(id))}/call`)
+}
+/**
+ * 获取该患者可指派的回访负责人候选
+ * GET /cs/patients/{id}/call-assignees
+ * @param {string} id 患者id
+ */
+export function getCsCallAssigneesById(id) {
+  return http.get(`/cs/patients/${encodeURIComponent(String(id))}/call-assignees`)
 }
 
 export default {
@@ -164,7 +199,11 @@ export default {
   getCsPatientPhoneStatusById,
   getCsFaq,
   createCsCallRecordById,
-  startCsCallById
+  saveCsCallDraftById,
+  getCsCallDraftById,
+  clearCsCallDraftById,
+  startCsCallById,
+  getCsCallAssigneesById
 }
 
 /* ===== merge3 ===== */

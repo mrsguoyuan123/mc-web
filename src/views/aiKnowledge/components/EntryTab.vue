@@ -418,19 +418,19 @@ defineExpose({ refresh: fetchList })
         </el-select>
       </div>
       <div class="toolbar-right">
-        <el-button @click="downloadTemplate">
+        <el-button v-can="'kb:import'" @click="downloadTemplate">
           <el-icon>
             <Download />
           </el-icon>下载导入模板
         </el-button>
         <el-upload class="import-upload" accept=".csv" :show-file-list="false" :http-request="handleImportFile">
-          <el-button :loading="importing">
+          <el-button v-can="'kb:import'" :loading="importing">
             <el-icon>
               <Upload />
             </el-icon>批量导入
           </el-button>
         </el-upload>
-        <el-button type="primary" @click="openAdd">
+        <el-button v-can="'kb:create'" type="primary" @click="openAdd">
           <el-icon>
             <Plus />
           </el-icon>新建问答
@@ -440,9 +440,9 @@ defineExpose({ refresh: fetchList })
 
     <div v-if="selectedRows.length" class="panel batch-bar">
       <span>已选 {{ selectedRows.length }} 条</span>
-      <el-button size="small" @click="handleBatchStatus('PUBLISHED')">批量发布</el-button>
-      <el-button size="small" @click="handleBatchStatus('DRAFT')">转草稿</el-button>
-      <el-button size="small" type="danger" plain @click="handleBatchDelete">批量删除</el-button>
+      <el-button v-can="'kb:publish'" size="small" @click="handleBatchStatus('PUBLISHED')">批量发布</el-button>
+      <el-button v-can="'kb:publish'" size="small" @click="handleBatchStatus('DRAFT')">转草稿</el-button>
+      <el-button v-can="'kb:delete'" size="small" type="danger" plain @click="handleBatchDelete">批量删除</el-button>
     </div>
 
     <div class="panel table-card">
@@ -483,8 +483,8 @@ defineExpose({ refresh: fetchList })
         <el-table-column label="操作" width="170" fixed="right">
           <template #default="{ row }">
             <el-button type="primary" link @click="openDetail(row)">详情</el-button>
-            <el-button type="primary" link @click="openEdit(row)">编辑</el-button>
-            <el-button type="danger" link @click="handleDelete(row)">删除</el-button>
+            <el-button v-can="'kb:update'" type="primary" link @click="openEdit(row)">编辑</el-button>
+            <el-button v-can="'kb:delete'" type="danger" link @click="handleDelete(row)">删除</el-button>
           </template>
         </el-table-column>
         <template #empty>

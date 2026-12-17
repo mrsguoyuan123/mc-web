@@ -264,7 +264,7 @@ onMounted(() => {
               <el-button type="primary" link :icon="View" @click="openDetail(row)">详情</el-button>
               <el-button type="primary" link :icon="User" @click="goUserManagement(row)">服务用户</el-button>
               <el-button type="primary" link :icon="Calendar" @click="toEscortBookingTab(row)">陪诊预约</el-button>
-              <el-switch class="ml-10" :model-value="Number(row.status) === 1"
+              <el-switch v-can="'staff:status'" class="ml-10" :model-value="Number(row.status) === 1"
                 :loading="statusLoadingId === String(row.id)" @change="onStatusChange(row)" />
             </template>
           </el-table-column>
@@ -344,7 +344,7 @@ onMounted(() => {
         <div class="drawer-footer">
           <el-button type="primary" size="" :icon="User" @click="goUserManagement(detailRow)">查看服务用户</el-button>
           <el-button type="primary" size="" :icon="User" @click="toEscortBookingTab(row)">查看陪诊预约</el-button>
-          <el-button size="" :type="Number(detailRow.status) === 1 ? 'danger' : 'primary'"
+          <el-button v-can="'staff:status'" size="" :type="Number(detailRow.status) === 1 ? 'danger' : 'primary'"
             :loading="statusLoadingId === String(detailRow.id)" @click="onStatusChange(detailRow)">
             {{ Number(detailRow.status) === 1 ? '停用账号' : '启用账号' }}
           </el-button>

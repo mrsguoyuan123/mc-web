@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useAuthStore, roleProfiles, getHomePath } from '../stores/auth'
+import { useAuthStore, roleProfiles } from '../stores/auth'
 import { ElMessage } from 'element-plus'
 
 const auth = useAuthStore()
@@ -73,7 +73,13 @@ const groupParentPaths = ['/doctors']
 
 const visibleRoutes = computed(() =>
   adminRoute.children
-    .filter((child) => !child.meta?.hidden && (child.meta?.permission ? auth.can(child.meta.permission) : auth.hasRole(child.meta?.roles)))
+    .filter((child) => {
+      if (child.meta?.hidden) return false
+      if (child.meta?.permission && !auth.can(child.meta.permission)) return false
+      if (child.meta?.menuPermission) return auth.can(child.meta.menuPermission)
+      if (child.meta?.permission) return true
+      return auth.hasRole(child.meta?.roles)
+    })
     .sort((a, b) => menuOrder.indexOf(a.path) - menuOrder.indexOf(b.path))
 )
 
@@ -120,7 +126,7 @@ const profile = computed(() => {
   }
 })
 const breadcrumbs = computed(() => {
-  const list = [{ title: '首页', path: getHomePath(auth.role) }]
+  const list = [{ title: '首页', path: '/' }]
 
   if (route.meta.group && route.meta.group !== route.meta.title) {
     list.push({ title: route.meta.group })
@@ -156,7 +162,7 @@ const handleSwitchRole = async (roleItem) => {
   try {
     await auth.switchRole(roleItem.code)
     ElMessage.success('已切换角色：' + (roleItem.name || roleItem.code))
-    window.location.assign(getHomePath(roleItem.code))
+    window.location.assign('/')
   } catch (err) {
     ElMessage.error(err?.message || '角色切换失败')
   }

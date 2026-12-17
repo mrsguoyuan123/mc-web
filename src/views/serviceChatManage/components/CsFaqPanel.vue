@@ -209,7 +209,7 @@ const fillInput = (item) => {
             <ul v-if="current.questionList.length" class="similar-list">
               <li v-for="(q, i) in current.questionList" :key="i">{{ q }}</li>
             </ul>
-            <el-button type="primary" size="small" class="fill-btn" @click="fillInput(current)">
+            <el-button v-can="'chat:template:use'" type="primary" size="small" class="fill-btn" @click="fillInput(current)">
               填入输入框
             </el-button>
           </template>

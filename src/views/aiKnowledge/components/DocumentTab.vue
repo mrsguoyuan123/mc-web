@@ -201,7 +201,7 @@ onBeforeUnmount(() => {
         :show-file-list="false"
         :http-request="handleUpload"
       >
-        <el-button type="primary" :loading="uploading">
+        <el-button v-can="'kb:document:upload'" type="primary" :loading="uploading">
           <el-icon><Upload /></el-icon>上传文档
         </el-button>
       </el-upload>
@@ -251,9 +251,9 @@ onBeforeUnmount(() => {
         </el-table-column>
         <el-table-column label="操作" width="230" fixed="right">
           <template #default="{ row }">
-            <el-button type="primary" link @click="openChunks(row)">分块预览</el-button>
-            <el-button type="primary" link @click="handleReparse(row)">重新解析</el-button>
-            <el-button type="danger" link @click="handleDelete(row)">删除</el-button>
+            <el-button v-can="'kb:document:view'" type="primary" link @click="openChunks(row)">分块预览</el-button>
+            <el-button v-can="'kb:document:upload'" type="primary" link @click="handleReparse(row)">重新解析</el-button>
+            <el-button v-can="'kb:document:delete'" type="danger" link @click="handleDelete(row)">删除</el-button>
           </template>
         </el-table-column>
         <template #empty>

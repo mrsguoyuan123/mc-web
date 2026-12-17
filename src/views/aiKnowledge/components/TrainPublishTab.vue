@@ -229,6 +229,7 @@ onBeforeUnmount(() => {
           </template>
         </div>
         <el-button
+          v-can="'kb:version:train'"
           type="primary"
           size="large"
           :disabled="previewMissing || training || previewLoading"
@@ -273,6 +274,7 @@ onBeforeUnmount(() => {
             当前发布版本
           </el-tag>
           <el-button
+            v-can="'kb:version:publish'"
             v-else-if="row.status === 'COMPLETED'"
             type="primary"
             link
@@ -285,7 +287,7 @@ onBeforeUnmount(() => {
       <el-empty v-if="!versionsLoading && !versions.length" description="暂无版本记录" :image-size="90" />
 
       <div class="rollback-row">
-        <el-button :disabled="!rollbackTarget" @click="handleRollback">回滚到上一版本</el-button>
+        <el-button v-can="'kb:version:publish'" :disabled="!rollbackTarget" @click="handleRollback">回滚到上一版本</el-button>
       </div>
     </div>
   </div>

@@ -335,19 +335,19 @@ const onClose = () => emit('update:visible', false)
         </div>
 
         <div class="panel-actions">
-          <el-button class="replace-btn" @click="openAssign(card.key)">
+          <el-button v-can="'patient:assign'" class="replace-btn" @click="openAssign(card.key)">
             <el-icon>
               <Refresh />
             </el-icon>
             更换{{ card.shortLabel }}
           </el-button>
-          <el-button plain  type="danger" :disabled="!cardBound(card)" @click="onUnbind(card)">
+          <el-button v-can="'patient:assign'" plain  type="danger" :disabled="!cardBound(card)" @click="onUnbind(card)">
             <el-icon>
               <Delete />
             </el-icon>
             解除绑定
           </el-button>
-          <el-button plain v-if="card.key === 'CS'"  type="primary" @click="openCommunication">
+          <el-button v-can="'patient:communication'" plain v-if="card.key === 'CS'"  type="primary" @click="openCommunication">
             <el-icon>
               <ChatRound />
             </el-icon>
@@ -404,7 +404,7 @@ const onClose = () => emit('update:visible', false)
       </el-form>
       <template #footer>
         <el-button @click="assignVisible = false">取消</el-button>
-        <el-button type="primary" :loading="assignSubmitting" @click="submitAssign">
+          <el-button v-can="'patient:assign'" type="primary" :loading="assignSubmitting" @click="submitAssign">
           确认更换
         </el-button>
       </template>

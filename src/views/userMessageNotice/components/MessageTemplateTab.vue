@@ -326,7 +326,7 @@ onMounted(() => {
         <div>
           <!-- <el-button type="primary" size="" @click="handleSearch">查询</el-button>
           <el-button size="" @click="handleReset">重置</el-button> -->
-          <el-button type="primary" size="" @click="openAdd">
+          <el-button v-can="'message:manage'" type="primary" size="" @click="openAdd">
             <el-icon>
               <Plus />
             </el-icon>新增模板
@@ -390,10 +390,10 @@ onMounted(() => {
         </el-table-column>
         <el-table-column label="操作" width="180" fixed="right" align="center">
           <template #default="{ row }">
-            <el-switch class="mr-10" :model-value="isEnabledStatus(row.status)" inline-prompt
+            <el-switch v-can="'message:manage'" class="mr-10" :model-value="isEnabledStatus(row.status)" inline-prompt
               @change="onStatusChange(row)" />
-            <el-button type="primary" link :icon="Edit" @click="openEdit(row)">编辑</el-button>
-            <el-button type="danger" link :icon="Delete" @click="handleDelete(row)">删除</el-button>
+            <el-button v-can="'message:manage'" type="primary" link :icon="Edit" @click="openEdit(row)">编辑</el-button>
+            <el-button v-can="'message:manage'" type="danger" link :icon="Delete" @click="handleDelete(row)">删除</el-button>
 
           </template>
         </el-table-column>
@@ -456,7 +456,7 @@ onMounted(() => {
 
       <template #footer>
         <el-button size="medium" @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" size="medium" :loading="submitting" @click="handleSubmit">保存模板</el-button>
+        <el-button v-can="'message:manage'" type="primary" size="medium" :loading="submitting" @click="handleSubmit">保存模板</el-button>
       </template>
     </el-dialog>
   </div>

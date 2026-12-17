@@ -92,7 +92,7 @@
         <section v-if="!detailData" class="content-card">
           <div class="tab-switch">
             <button type="button" class="tab-btn" :class="{ active: activeTab === 'create' }"
-              @click="activeTab = 'create'">
+              v-can="'consult:create'" @click="activeTab = 'create'">
               <el-icon>
                 <EditPen />
               </el-icon>发起留言
@@ -241,7 +241,7 @@
               </el-form-item>
               <div class="form-footer">
                 <el-button @click="resetForm">清空重填</el-button>
-                <el-button type="primary" :icon="Promotion" :loading="submitting"
+                <el-button v-can="'consult:create'" type="primary" :icon="Promotion" :loading="submitting"
                   @click="submitConsultation">提交留言</el-button>
               </div>
             </el-form>
@@ -335,8 +335,8 @@
               </div>
               <div class="detail-actions">
                 <el-button :icon="User" @click="profileVisible = true">查看完整用户资料</el-button>
-                <el-button type="primary" plain :icon="Plus" @click="openFollowUp">再次留言</el-button>
-                <el-button type="danger" plain :icon="CircleClose"
+                <el-button v-can="'consult:create'" type="primary" plain :icon="Plus" @click="openFollowUp">再次留言</el-button>
+                <el-button v-can="'consult:close'" type="danger" plain :icon="CircleClose"
                   @click="confirmClose(detailData.consultation.id)">关闭留言</el-button>
               </div>
             </div>
@@ -453,7 +453,7 @@
                   </div>
                   <div class="reply-footer">
                     <el-button :icon="CopyDocument" @click="copyReply(reply)">复制回复</el-button>
-                    <el-button type="primary" plain :icon="Promotion" @click="forwardReply(reply)">发送给用户</el-button>
+                    <el-button v-can="'consult:forward'" type="primary" plain :icon="Promotion" @click="forwardReply(reply)">发送给用户</el-button>
                   </div>
                 </div>
               </div>
@@ -466,10 +466,10 @@
               <el-input v-model="internalNote" type="textarea" :rows="3" maxlength="500" show-word-limit
                 placeholder="请输入客服内部处理备注" />
               <div class="resolve-footer">
-                <el-button :icon="Document" @click="saveInternalNote">保存内部备注</el-button>
-                <el-button type="success" plain :icon="CircleCheck"
+                <el-button v-can="'consult:internal-note'" :icon="Document" @click="saveInternalNote">保存内部备注</el-button>
+                <el-button v-can="'consult:resolve'" type="success" plain :icon="CircleCheck"
                   @click="confirmResolve(detailData.consultation.id)">标记已解决</el-button>
-                <el-button type="danger" plain :icon="CircleClose"
+                <el-button v-can="'consult:close'" type="danger" plain :icon="CircleClose"
                   @click="confirmClose(detailData.consultation.id)">关闭留言</el-button>
               </div>
             </div>
@@ -577,7 +577,7 @@
       </el-form>
       <template #footer>
         <el-button @click="followUpVisible = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="submitFollowUp">提交再次留言</el-button>
+        <el-button v-can="'consult:create'" type="primary" :loading="submitting" @click="submitFollowUp">提交再次留言</el-button>
       </template>
     </el-dialog>
     <!-- 医生小程序端回复弹窗（可真实提交回复） -->
@@ -682,7 +682,7 @@
           </template>
         </div>
         <div v-if="miniDetail" class="phone-footer">
-          <el-button type="primary" round :loading="miniSubmitting" @click="submitMiniReply">提交回复</el-button>
+          <el-button v-can="'consult:forward'" type="primary" round :loading="miniSubmitting" @click="submitMiniReply">提交回复</el-button>
         </div>
       </div>
     </el-dialog>
@@ -759,11 +759,13 @@ import {
   patientSurgery,
   patientSymptom
 } from './utils.js'
+import { useAuthStore } from './../../stores/auth'
 
 /* ----------------------------- 常量 ----------------------------- */
 const UPLOAD_ACCEPT = '.jpg,.jpeg,.png,.gif,.webp,.bmp,.pdf,.doc,.docx,.xls,.xlsx'
 const QUICK_REPLY_TIPS = ['建议复查血常规', '建议提前复诊', '继续观察症状']
 const PAGE_SIZE = 20
+const auth = useAuthStore()
 
 /* ----------------------------- 页面级状态 ----------------------------- */
 const pageLoading = ref(false)
@@ -786,7 +788,7 @@ const selectedPatientConsultSummary = computed(
 )
 
 // 右侧 tab 与留言记录
-const activeTab = ref('create')
+const activeTab = ref(auth.can('consult:create') ? 'create' : 'record')
 const recordLoading = ref(false)
 const recordList = ref([])
 const recordTotal = ref(0)

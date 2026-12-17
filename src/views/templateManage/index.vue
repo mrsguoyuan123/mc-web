@@ -562,7 +562,7 @@ onMounted(() => {
         <h1>客服回复模板</h1>
         <p class="header-sub">统一管理 PC 端与小程序端客服常用回复模板，并按疾病标签、适用场景匹配用户咨询。</p>
       </div>
-      <el-button type="primary" class="btn-dark" @click="openCreate">
+      <el-button v-can="'miniapp:template:create'" type="primary" class="btn-dark" @click="openCreate">
         <el-icon>
           <Plus />
         </el-icon>新增回复模板
@@ -658,9 +658,9 @@ onMounted(() => {
           
           <div v-if="selectedIds.length" class="batch-bar">
             已选择 {{ selectedIds.length }} 项：
-            <el-button size="small" @click="batchEnable">批量启用</el-button>
-            <el-button size="small" @click="batchDisable">批量停用</el-button>
-            <el-button size="small" @click="openBatchDiseaseDialog">设置疾病标签</el-button>
+            <el-button v-can="'miniapp:template:status'" size="small" @click="batchEnable">批量启用</el-button>
+            <el-button v-can="'miniapp:template:status'" size="small" @click="batchDisable">批量停用</el-button>
+            <el-button v-can="'miniapp:template:update'" size="small" @click="openBatchDiseaseDialog">设置疾病标签</el-button>
           </div>
           <el-dropdown trigger="click" popper-class="tpl-sort-popper" @command="handleSortChange">
             <el-button size="small" plain>
@@ -733,13 +733,13 @@ onMounted(() => {
             <el-button text size="small" @click="onCopyRow(row)"><el-icon>
                 <CopyDocument />
               </el-icon></el-button>
-            <el-button text size="small" @click="openEdit(row)"><el-icon>
+            <el-button v-can="'miniapp:template:update'" text size="small" @click="openEdit(row)"><el-icon>
                 <EditPen />
               </el-icon></el-button>
             <!-- <el-button text size="small" @click="toggleStatus(row)"><el-icon>
                 <Switch />
               </el-icon></el-button> -->
-            <el-button text size="small" class="danger" @click="onDelete(row)"><el-icon>
+            <el-button v-can="'miniapp:template:delete'" text size="small" class="danger" @click="onDelete(row)"><el-icon>
                 <Delete />
               </el-icon></el-button>
           </template>
@@ -944,12 +944,12 @@ onMounted(() => {
       <template #footer>
         <template v-if="isView">
           <el-button @click="dialogVisible = false">关闭</el-button>
-          <el-button type="primary" @click="gotoEdit">去编辑</el-button>
+          <el-button v-can="'miniapp:template:update'" type="primary" @click="gotoEdit">去编辑</el-button>
         </template>
         <template v-else>
           <el-button @click="dialogVisible = false">取消</el-button>
-          <el-button @click="saveForm(2)">保存草稿</el-button>
-          <el-button type="primary" @click="saveForm(1)">保存并启用</el-button>
+          <el-button v-can="isEdit ? 'miniapp:template:update' : 'miniapp:template:create'" @click="saveForm(2)">保存草稿</el-button>
+          <el-button v-can="isEdit ? 'miniapp:template:update' : 'miniapp:template:create'" type="primary" @click="saveForm(1)">保存并启用</el-button>
         </template>
       </template>
     </el-dialog>

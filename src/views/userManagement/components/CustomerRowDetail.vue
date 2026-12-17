@@ -33,6 +33,7 @@ import {
   normalizeHealthStatus
 } from '../../../utils/index.js'
 import VisitServiceRecordDialog from './VisitServiceRecordDialog.vue'
+import { useAuthStore } from '../../../stores/auth'
 
 const PREVIEW_PAGE_SIZE = 3
 const DIALOG_PAGE_SIZE = 5
@@ -169,6 +170,7 @@ const emit = defineEmits([
   'openCallRecord',
   'openEscortServiceRecord'
 ])
+const auth = useAuthStore()
 
 const loading = ref({
   risk: false,
@@ -866,6 +868,16 @@ const footerActions = [
   { key: 'view-communications', label: '查看沟通记录', icon: ChatRound },
   { key: 'attachment-manage', label: '附件管理', icon: Folder }
 ]
+const footerPermissionMap = {
+  'edit-doctor': 'doctor:patients',
+  'group-manage': ['patient:assign', 'chat:assign'],
+  'service-relation': 'patient:assign',
+  'view-communications': 'patient:communication',
+  'attachment-manage': 'patient:attachment'
+}
+const visibleFooterActions = computed(() =>
+  footerActions.filter((action) => !footerPermissionMap[action.key] || auth.can(footerPermissionMap[action.key]))
+)
 const onFooter = (action) => emit(action.key, patient.value)
 </script>
 
@@ -936,11 +948,11 @@ const onFooter = (action) => emit(action.key, patient.value)
               <li>
                 <span class="info-label">剩余陪诊次数</span>
                 <span class="info-value quota-value">{{ remainingQuota }} 次</span>
-                <el-button link type="primary" size="small" @click="onEditQuota">修改</el-button>
+                <el-button v-can="'patient:escort-quota'" link type="primary" size="small" @click="onEditQuota">修改</el-button>
               </li>
               <li>
                 <span class="info-label">变更记录</span>
-                <el-button link type="primary" size="small" @click="onChangeLog">
+                <el-button v-can="'patient:escort-quota'" link type="primary" size="small" @click="onChangeLog">
                   查看变更记录（{{ quotaLogCount }}）
                   <el-icon class="link-icon">
                     <ArrowRight />
@@ -1063,7 +1075,7 @@ const onFooter = (action) => emit(action.key, patient.value)
     </section>
 
     <footer class="detail-footer">
-      <el-button v-for="action in footerActions" :key="action.key"
+      <el-button v-for="action in visibleFooterActions" :key="action.key"
         :type="action.key === 'view-detail' ? 'primary' : 'default'" plain @click="onFooter(action)">
         <el-icon>
           <component :is="action.icon" />

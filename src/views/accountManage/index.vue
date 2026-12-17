@@ -13,6 +13,9 @@ import {
   uploadFile
 } from '../../api/index.js'
 import { resolveFileUrl } from '../../utils/index.js'
+import { useAuthStore } from '../../stores/auth'
+
+const auth = useAuthStore()
 // 安全设置、登录日志、操作日志使用 /me 接口
 // 个人资料使用 GET /me/account/profile，密码状态使用 GET /account/password-status`r
 // 个人信息保存使用 PUT /me/account/profile，修改密码使用 PUT /auth/password`r
@@ -376,9 +379,11 @@ const onTabChange = (name) => {
 onMounted(() => {
   fetchProfile()
   fetchPasswordStatus()
-  fetchSecuritySettings()
-  fetchLoginLogs()
-  fetchOpLogs()
+  if (auth.can('account:security')) fetchSecuritySettings()
+  if (auth.can('account:logs')) {
+    fetchLoginLogs()
+    fetchOpLogs()
+  }
 })
 </script>
 
@@ -481,7 +486,7 @@ onMounted(() => {
               <h3>个人信息管理</h3>
               <p class="panel-sub">修改个人基本信息</p>
             </div>
-            <el-button type="primary" class="btn-blue" @click="openInfo">
+          <el-button type="primary" class="btn-blue" @click="openInfo">
               <el-icon>
                 <Setting />
               </el-icon>编辑信息
@@ -521,7 +526,7 @@ onMounted(() => {
       </el-tab-pane>
 
       <!-- 安全设置 -->
-      <el-tab-pane name="security">
+      <el-tab-pane v-if="auth.can('account:security')" name="security">
         <template #label>
           <span class="tab-label"><el-icon>
               <Lock />
@@ -533,7 +538,7 @@ onMounted(() => {
               <h3>密码管理</h3>
               <p class="panel-sub">修改登录密码</p>
             </div>
-            <el-button type="primary" class="btn-blue" @click="openPwd">
+          <el-button v-can="'account:security'" type="primary" class="btn-blue" @click="openPwd">
               <el-icon>
                 <Lock />
               </el-icon>修改密码
@@ -580,7 +585,7 @@ onMounted(() => {
               <h3>安全选项</h3>
               <p class="panel-sub">配置账户安全防护</p>
             </div>
-            <el-button type="primary" :loading="securitySaving" @click="saveSecurity">保存配置</el-button>
+          <el-button v-can="'account:security'" type="primary" :loading="securitySaving" @click="saveSecurity">保存配置</el-button>
           </div>
           <div class="security-list">
             <div class="security-item">
@@ -644,7 +649,7 @@ onMounted(() => {
       </el-tab-pane>
 
       <!-- 登录日志 -->
-      <el-tab-pane name="login">
+      <el-tab-pane v-if="auth.can('account:logs')" name="login">
         <template #label>
           <span class="tab-label"><el-icon>
               <Clock />
@@ -695,7 +700,7 @@ onMounted(() => {
       </el-tab-pane>
 
       <!-- 操作日志 -->
-      <el-tab-pane name="op">
+      <el-tab-pane v-if="auth.can('account:logs')" name="op">
         <template #label>
           <span class="tab-label"><el-icon>
               <List />

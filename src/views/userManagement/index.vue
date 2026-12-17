@@ -52,7 +52,7 @@ const route = useRoute()
 // - 用户姓名 name（含展开箭头与风险标签）｜手机号 phone｜手术类型 surgeryType
 // - 入库时间 createTime｜剩余陪诊次数 escortQuota
 // - 医院/科室：列表仅返回 hospitalId/departmentId，名称由 /dict/options 字典关联，关联不到显示「接口未提供」
-// - 保险ID：接口未提供（Patient 无 insuranceId 字段），整列显示「接口未提供」
+
 const NOT_PROVIDED = '接口未提供'
 
 // 数据范围筛选项（与角色 dataScope 枚举保持一致；/patients 实际范围仍由服务端按账号权限强制收敛）
@@ -703,10 +703,10 @@ watch(expandedId, () => {
       </div>
       <div class="header-actions">
         <!-- <el-button :icon="Refresh" @click="fetchList">刷新</el-button> -->
-        <el-button type="success" plain :icon="Download" :loading="exporting" @click="handleExport">
+        <el-button v-can="'patient:export'" type="success" plain :icon="Download" :loading="exporting" @click="handleExport">
           导出用户
         </el-button>
-        <el-button type="primary" :icon="Plus" @click="openCreate">新增用户</el-button>
+        <el-button v-can="'patient:create'" type="primary" :icon="Plus" @click="openCreate">新增用户</el-button>
       </div>
     </div>
     <RecheckReminderList @view-detail="goDetail" />
@@ -809,13 +809,13 @@ watch(expandedId, () => {
           <span>已选择 {{ selectedIds.length }} 位用户</span>
         </div>
         <div class="batch-actions">
-          <el-button type="primary" plain @click="openAssignDialog">批量分配客服</el-button>
-          <el-button type="danger" plain @click="handleBatchArchive">
+          <el-button v-can="'patient:assign'" type="primary" plain @click="openAssignDialog">批量分配客服</el-button>
+          <el-button v-can="'patient:delete'" type="danger" plain @click="handleBatchArchive">
             <el-icon>
               <FolderOpened />
             </el-icon>批量归档
           </el-button>
-          <el-button :icon="Download" :loading="exporting" @click="handleExportSelected">导出所选</el-button>
+          <el-button v-can="'patient:export'" :icon="Download" :loading="exporting" @click="handleExportSelected">导出所选</el-button>
           <el-button link type="primary" class="clear-link" @click="clearSelection">取消选择</el-button>
         </div>
       </div>
@@ -885,12 +885,12 @@ watch(expandedId, () => {
         <el-table-column label="操作" width="110" fixed="right" label-class-name="operation-header-cell">
           <template #default="{ row }">
             <el-tooltip content="编辑" placement="top">
-              <el-button type="primary" link @click.stop="openEdit(row)"><el-icon>
+              <el-button v-can="'patient:update'" type="primary" link @click.stop="openEdit(row)"><el-icon>
                   <Edit />
                 </el-icon></el-button>
             </el-tooltip>
             <el-tooltip content="沟通" placement="top">
-              <el-button type="primary" link @click.stop="openChat(row)">
+              <el-button v-can="'patient:communication'" type="primary" link @click.stop="openChat(row)">
                 <el-icon>
                   <ChatDotRound />
                 </el-icon>
@@ -898,7 +898,7 @@ watch(expandedId, () => {
               </el-button>
             </el-tooltip>
             <el-tooltip content="删除" placement="top">
-              <el-button type="danger" link @click.stop="handleArchive(row)"><el-icon>
+              <el-button v-can="'patient:delete'" type="danger" link @click.stop="handleArchive(row)"><el-icon>
                   <Delete />
                 </el-icon></el-button>
             </el-tooltip>

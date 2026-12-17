@@ -203,7 +203,7 @@ onBeforeUnmount(() => {
         <h1>角色管理</h1>
         <p>管理角色权限、数据范围和关联账号。</p>
       </div>
-       <el-button type="primary" size="" @click="openDrawer('create')">
+       <el-button v-can="'role:create'" type="primary" size="" @click="openDrawer('create')">
         <el-icon>
           <Plus />
         </el-icon>
@@ -342,17 +342,19 @@ onBeforeUnmount(() => {
         <el-table-column label="操作" width="320" fixed="right" label-class-name="operation-header-cell">
           <template #default="{ row }">
             <div class="op-cell">
-              <el-button link type="primary" :icon="Edit" @click="openDrawer('edit', row)">编辑</el-button>
-              <el-button link type="primary" :icon="Key" @click="openDrawer('edit', row, 'permission')">权限配置</el-button>
-              <el-button link type="primary" :icon="CopyDocument" @click="openDrawer('copy', row)">复制</el-button>
+              <el-button v-can="'role:update'" link type="primary" :icon="Edit" @click="openDrawer('edit', row)">编辑</el-button>
+              <el-button v-can="'role:permission'" link type="primary" :icon="Key" @click="openDrawer('edit', row, 'permission')">权限配置</el-button>
+              <el-button v-can="'role:copy'" link type="primary" :icon="CopyDocument" @click="openDrawer('copy', row)">复制</el-button>
               <el-switch
+              v-can="'role:update'"
               class="ml-10 mr-10"
                 :model-value="Number(row.status) === 1"
                 inline-prompt
               
                 @change="toggleStatus(row)"
               />             
-              <el-button               
+              <el-button
+                v-can="'role:delete'"
                 link
                 type="danger"
                 :icon="Delete"

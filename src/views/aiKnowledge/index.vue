@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import OverviewTab from './components/OverviewTab.vue'
 import EntryTab from './components/EntryTab.vue'
 import DocumentTab from './components/DocumentTab.vue'
@@ -8,20 +8,22 @@ import SearchTestTab from './components/SearchTestTab.vue'
 import TrainPublishTab from './components/TrainPublishTab.vue'
 import { getKbOverview } from '../../api/index.js'
 import { isMissing } from '@/utils/index.js'
+import { useAuthStore } from '@/stores/auth'
 
 const activeTab = ref('overview')
 const pendingCount = ref(0)
 const focusId = ref('')
 const unresolvedKey = ref(0)
+const auth = useAuthStore()
 
-const tabs = [
-  { name: 'overview', label: '数据概览', icon: 'DataAnalysis' },
-  { name: 'entry', label: '问答知识', icon: 'ChatDotRound' },
-  { name: 'document', label: '文档知识', icon: 'Document' },
-  { name: 'unresolved', label: '未解决问题', icon: 'QuestionFilled' },
-  { name: 'search', label: '检索测试', icon: 'Search' },
+const tabs = computed(() => [
+  { name: 'overview', label: '数据概览', icon: 'DataAnalysis', permission: 'kb:view' },
+  { name: 'entry', label: '问答知识', icon: 'ChatDotRound', permission: 'kb:view' },
+  { name: 'document', label: '文档知识', icon: 'Document', permission: 'kb:document:view' },
+  { name: 'unresolved', label: '未解决问题', icon: 'QuestionFilled', permission: 'kb:unresolved:view' },
+  { name: 'search', label: '检索测试', icon: 'Search', permission: 'kb:test' },
   // { name: 'train', label: '训练与发布', icon: 'Promotion' }
-]
+].filter((tab) => auth.can(tab.permission)))
 
 const fetchBadge = async () => {
   try {
@@ -34,6 +36,7 @@ const fetchBadge = async () => {
 
 // 概览卡/单条「处理」：空串切 Tab；带 id 时切 Tab 并交给 UnresolvedTab 高亮
 const handleGoUnresolved = (id) => {
+  if (!auth.can('kb:unresolved:view')) return
   focusId.value = id === null || id === undefined ? '' : String(id)
   // 重新挂载未解决 Tab，保证相同 focusId 连续点击也能再次定位高亮
   unresolvedKey.value += 1

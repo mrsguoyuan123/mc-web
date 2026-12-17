@@ -409,7 +409,7 @@ onMounted(fetchAll)
         <h1>宣教管理</h1>
         <p>维护小程序用户首页“术后健康知识库”中，各术后分类排在第一位展示的宣教内容。</p>
       </div>
-      <el-button type="primary" @click="openAddDialog">
+      <el-button v-can="'miniapp:banner:create'" type="primary" @click="openAddDialog">
         <el-icon>
           <Plus />
         </el-icon>新增宣教
@@ -500,13 +500,13 @@ onMounted(fetchAll)
                   </el-icon><span>预览</span>
                 </el-button>
 
-                <el-button class="btn-mini" type="primary" @click="openEditDialog(article)">
+                <el-button v-can="'miniapp:banner:update'" class="btn-mini" type="primary" @click="openEditDialog(article)">
                   <el-icon style="font-size: 15px;">
                     <EditPen />
                   </el-icon><span>编辑</span>
                 </el-button>
 
-                <el-button class="btn-mini" type="danger" @click="removeArticle(article)">
+                <el-button v-can="'miniapp:banner:delete'" class="btn-mini" type="danger" @click="removeArticle(article)">
                   <el-icon style="font-size: 15px;">
                     <Delete />
                   </el-icon><span>删除</span>
@@ -521,7 +521,7 @@ onMounted(fetchAll)
 
       <div v-else class="edu-empty">
         <el-empty description="暂无符合条件的首位宣教">
-          <el-button type="primary" @click="openAddDialog">
+          <el-button v-can="'miniapp:banner:create'" type="primary" @click="openAddDialog">
             <el-icon>
               <Plus />
             </el-icon>新增宣教
@@ -570,7 +570,7 @@ onMounted(fetchAll)
           <div class="edu-upload-row">
             <el-input v-model="form.coverUrl" placeholder="https://example.com/cover.jpg" />
             <!-- <el-upload :show-file-list="false" :http-request="handleCoverUpload" accept=".png,.jpg,.jpeg,.webp,.gif">
-              <el-button :loading="uploadingCover">
+              <el-button v-can="isEdit ? 'miniapp:banner:update' : 'miniapp:banner:create'" :loading="uploadingCover">
                 <el-icon><Upload /></el-icon>上传封面
               </el-button>
             </el-upload> -->
@@ -603,7 +603,7 @@ onMounted(fetchAll)
           <el-icon><View /></el-icon>预览
         </el-button> -->
         <el-button @click="articleDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="handleSave">
+        <el-button v-can="isEdit ? 'miniapp:banner:update' : 'miniapp:banner:create'" type="primary" :loading="saving" @click="handleSave">
           {{ isEdit ? '保存修改' : '确认新增' }}
         </el-button>
       </template>

@@ -85,7 +85,7 @@ onMounted(() => {
             <el-icon class="rule-icon"><Bell /></el-icon>
             <span>{{ rule.name }}</span>
           </div>
-          <el-switch :model-value="rule.enabled" @change="(value) => onEnabledChange(rule, value)" />
+          <el-switch v-can="'message:manage'" :model-value="rule.enabled" @change="(value) => onEnabledChange(rule, value)" />
         </div>
         <div class="rule-target">{{ rule.target }}</div>
         <div class="rule-roles">

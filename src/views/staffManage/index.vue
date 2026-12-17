@@ -314,7 +314,7 @@ onMounted(() => {
         <h1>员工管理</h1>
         <p>管理员工账号、权限角色、人员类型和账号状态。</p>
       </div>
-      <el-button type="primary" :icon="Plus" @click="openAdd">新增员工</el-button>
+      <el-button v-can="'staff:create'" type="primary" :icon="Plus" @click="openAdd">新增员工</el-button>
     </div>
 
     <div class="panel filter-card">
@@ -395,9 +395,9 @@ onMounted(() => {
         </el-table-column> -->
         <el-table-column label="操作" width="240" fixed="right">
           <template #default="{ row }">
-            <el-button type="primary" link :icon="Edit" @click="openEdit(row)">编辑</el-button>
-            <el-button type="warning" link :icon="Key" @click="handleResetPassword(row)">重置密码</el-button>
-            <el-switch :model-value="Number(row.status) === 1" :loading="statusLoadingId === String(row.id)"
+            <el-button v-can="'staff:update'" type="primary" link :icon="Edit" @click="openEdit(row)">编辑</el-button>
+            <el-button v-can="'staff:password'" type="warning" link :icon="Key" @click="handleResetPassword(row)">重置密码</el-button>
+            <el-switch v-can="'staff:status'" :model-value="Number(row.status) === 1" :loading="statusLoadingId === String(row.id)"
               @change="onStatusChange(row)" class="ml-10" />
           </template>
         </el-table-column>

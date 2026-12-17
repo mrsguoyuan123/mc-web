@@ -68,6 +68,7 @@ const runTest = async () => {
           @keyup.enter="runTest"
         />
         <el-button
+          v-can="'kb:test'"
           type="primary"
           size="large"
           :disabled="!canSubmit"

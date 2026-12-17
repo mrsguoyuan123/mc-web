@@ -489,7 +489,7 @@ onMounted(async () => {
         <h1>医生注册与管理</h1>
         <p>管理员录入医生资料后直接完成注册，无需驻点再次审核；小程序首页“我的健康管理团队”展示主诊医生资料。</p>
       </div>
-      <el-button type="primary" :icon="Plus" @click="openCreate">注册医生</el-button>
+      <el-button v-can="'doctor:create'" type="primary" :icon="Plus" @click="openCreate">注册医生</el-button>
     </div>
 
     <div class="rule-banner">
@@ -631,7 +631,7 @@ onMounted(async () => {
           <template #default="{ row }">
             <div class="op-cell">
             <el-tooltip content="编辑" placement="top">
-              <el-button class="mr-10" type="primary" link @click="openEdit(row)">
+              <el-button v-can="'doctor:update'" class="mr-10" type="primary" link @click="openEdit(row)">
                 <el-icon>
                   <Edit />
                 </el-icon>
@@ -639,6 +639,7 @@ onMounted(async () => {
             </el-tooltip>
             <el-tooltip :content="row.doctorStatus === 'ACTIVE' ? '停用' : '启用'" placement="top">
               <el-switch
+                v-can="'doctor:status'"
                 class="mr-10"
                 :model-value="row.doctorStatus === 'ACTIVE'"
                 :loading="String(statusLoadingId) === String(row.id)"
@@ -647,6 +648,7 @@ onMounted(async () => {
             </el-tooltip>
             <el-tooltip content="删除" placement="top">
               <el-button
+                v-can="'doctor:update'"
                 type="danger"
                 link
                 :loading="String(deletingId) === String(row.id)"

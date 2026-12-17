@@ -218,7 +218,7 @@ onMounted(() => {
         <h1>医院管理</h1>
         <p>管理医疗机构信息</p>
       </div>
-      <el-button type="primary" @click="openAdd" class="add-btn">
+      <el-button v-can="'org:hospital:create'" type="primary" @click="openAdd" class="add-btn">
         <el-icon>
           <Plus />
         </el-icon>
@@ -294,14 +294,14 @@ onMounted(() => {
         <el-table-column label="操作" width="110" fixed="right" align="center">
           <template #default="{ row }">
             <el-tooltip content="编辑" placement="top" >
-              <el-button class="mr-10" type="primary" link @click="openEdit(row)">
+              <el-button v-can="'org:hospital:update'" class="mr-10" type="primary" link @click="openEdit(row)">
                 <el-icon>
                   <Edit />
                 </el-icon>
               </el-button>
             </el-tooltip>
             <el-tooltip content="删除" placement="top">
-              <el-button type="danger" link @click="handleDelete(row)">
+              <el-button v-can="'org:hospital:delete'" type="danger" link @click="handleDelete(row)">
                 <el-icon>
                   <Delete />
                 </el-icon>

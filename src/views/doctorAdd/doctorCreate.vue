@@ -433,7 +433,7 @@ onMounted(() => {
 
             <el-form-item class="form-actions">
               <el-button @click="resetForm">重置</el-button>
-              <el-button type="primary" :loading="submitting" :disabled="submitting" @click="handleSubmit">
+              <el-button v-can="['doctor:create', 'doctor:entry']" type="primary" :loading="submitting" :disabled="submitting" @click="handleSubmit">
                 确认添加医生角色
               </el-button>
             </el-form-item>

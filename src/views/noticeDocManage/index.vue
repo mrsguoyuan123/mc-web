@@ -164,10 +164,10 @@ onMounted(fetchList)
             <el-button size="small" @click="onPreview(row)">
               <el-icon><View /></el-icon>预览
             </el-button>
-            <el-button size="small" @click="onEdit(row)">
+            <el-button v-can="'miniapp:agreement:update'" size="small" @click="onEdit(row)">
               <el-icon><EditPen /></el-icon>编辑
             </el-button>
-             <el-button size="small"  @click="onToggleEnabled(row)">
+             <el-button v-can="'miniapp:agreement:update'" size="small"  @click="onToggleEnabled(row)">
               {{ row.enabled ? '停用' : '启用' }}
             </el-button>
             <el-tag size="small" type="success" effect="plain" round>登录必需</el-tag>
@@ -209,7 +209,7 @@ onMounted(fetchList)
       <div class="preview-content" v-html="previewContent"></div>
       <template #footer>
         <el-button @click="previewVisible = false" class="mr-10">关闭</el-button>
-        <el-button type="primary" @click="previewToEdit">
+        <el-button v-can="'miniapp:agreement:update'" type="primary" @click="previewToEdit">
           <el-icon><EditPen /></el-icon>编辑内容
         </el-button>
       </template>
@@ -241,7 +241,7 @@ onMounted(fetchList)
       </el-form>
       <template #footer>
         <el-button @click="editVisible = false" class="mr-10">取消</el-button>
-        <el-button type="primary" @click="saveEdit">
+        <el-button v-can="'miniapp:agreement:update'" type="primary" @click="saveEdit">
           <el-icon><EditPen /></el-icon>保存修改
         </el-button>
       </template>

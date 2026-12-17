@@ -118,7 +118,7 @@ const handleSubmit = async () => {
 
     <template #footer>
       <el-button @click="handleClose">取消</el-button>
-      <el-button type="primary" :loading="submitting" @click="handleSubmit">确认修改</el-button>
+      <el-button v-can="'doctor:patients'" type="primary" :loading="submitting" @click="handleSubmit">确认修改</el-button>
     </template>
   </el-dialog>
 </template>

@@ -309,10 +309,10 @@ defineExpose({ refresh: fetchList })
         <el-table-column label="操作" width="210" fixed="right">
           <template #default="{ row }">
             <template v-if="row.status === 'PENDING'">
-              <el-button type="primary" link @click="openConvert(row)">转问答</el-button>
-              <el-button type="primary" link @click="openMerge(row)">合并</el-button>
-              <el-button type="warning" link @click="handleIgnore(row)">忽略</el-button>
-              <el-button type="primary" link @click="openDetail(row)">查看</el-button>
+              <el-button v-can="'kb:unresolved:handle'" type="primary" link @click="openConvert(row)">转问答</el-button>
+              <el-button v-can="'kb:unresolved:handle'" type="primary" link @click="openMerge(row)">合并</el-button>
+              <el-button v-can="'kb:unresolved:handle'" type="warning" link @click="handleIgnore(row)">忽略</el-button>
+              <el-button v-can="'kb:unresolved:view'" type="primary" link @click="openDetail(row)">查看</el-button>
             </template>
           </template>
         </el-table-column>

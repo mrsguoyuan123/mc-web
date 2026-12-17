@@ -1260,11 +1260,11 @@ onBeforeUnmount(() => {
                   全选
                 </el-checkbox>
                 <div>
-                  <el-button size="small" :disabled="!selectedPlanCount" :loading="archiving"
+                  <el-button v-can="'patient:exercise-delete'" size="small" :disabled="!selectedPlanCount" :loading="archiving"
                     @click="archiveSelectedPlans">
                     批量归档
                   </el-button>
-                  <el-button size="small" type="primary" :icon="Plus" @click="openCreatePlanDialog">新增条目</el-button>
+                  <el-button v-can="'patient:exercise-edit'" size="small" type="primary" :icon="Plus" @click="openCreatePlanDialog">新增条目</el-button>
 
                 </div>
               </div>
@@ -1295,10 +1295,10 @@ onBeforeUnmount(() => {
                     <p>{{ item.description || item.notes || '暂无训练说明' }}</p>
                   </div>
                   <div class="card-actions">
-                    <el-button link type="primary" :icon="Edit" @click="openEditPlanDialog(item)"></el-button>
-                    <el-switch size="small" :model-value="isPlanActive(item)" inline-prompt
+                    <el-button v-can="'patient:exercise-edit'" link type="primary" :icon="Edit" @click="openEditPlanDialog(item)"></el-button>
+                    <el-switch v-can="'patient:exercise-edit'" size="small" :model-value="isPlanActive(item)" inline-prompt
                       @change="togglePlanEnabled(item)" />
-                    <el-button link type="danger" :icon="Delete" :loading="archiving"
+                    <el-button v-can="'patient:exercise-delete'" link type="danger" :icon="Delete" :loading="archiving"
                       @click="archivePlanItem(item)"></el-button>
                   </div>
                 </div>
@@ -1308,7 +1308,7 @@ onBeforeUnmount(() => {
             <div class="save-bar">
               <el-tag v-if="planDirty" type="warning" effect="light">有未保存的修改</el-tag>
               <el-tag v-else type="success" effect="light">配置已同步</el-tag>
-              <el-button type="primary" :loading="planSaving" :disabled="!planDirty" @click="savePlan">保存方案</el-button>
+              <el-button v-can="'patient:exercise-edit'" type="primary" :loading="planSaving" :disabled="!planDirty" @click="savePlan">保存方案</el-button>
             </div>
           </el-card>
 
@@ -1382,7 +1382,7 @@ onBeforeUnmount(() => {
                   <h3>用户自评配置</h3>
                   <div class="header-actions flex-end">
                     <el-button size="small" :icon="View" @click="openPreview">预览</el-button>
-                    <el-button size="small" type="primary" :icon="Plus" @click="openCreateEvalDialog">新增项目</el-button>
+                    <el-button v-can="'patient:exercise-edit'" size="small" type="primary" :icon="Plus" @click="openCreateEvalDialog">新增项目</el-button>
                   </div>
                 </div>
                 <p>从右侧自评项目库拖拽或添加，配置完成后可在小程序端填写。</p>
@@ -1418,10 +1418,10 @@ onBeforeUnmount(() => {
                 </div>
 
                 <div class="card-actions">
-                  <el-button link type="primary" :icon="Edit" @click="openEditEvalDialog(field)"></el-button>
-                  <el-switch size="small" :model-value="Number(field.enabled) === 1" inline-prompt
+                  <el-button v-can="'patient:exercise-edit'" link type="primary" :icon="Edit" @click="openEditEvalDialog(field)"></el-button>
+                  <el-switch v-can="'patient:exercise-edit'" size="small" :model-value="Number(field.enabled) === 1" inline-prompt
                     @change="toggleEvalEnabled(field)" />
-                  <el-button link type="danger" :icon="Delete" @click="deleteEvalField(field)"></el-button>
+                  <el-button v-can="'patient:exercise-delete'" link type="danger" :icon="Delete" @click="deleteEvalField(field)"></el-button>
                 </div>
               </div>
             </div>
@@ -1429,7 +1429,7 @@ onBeforeUnmount(() => {
             <div class="save-bar">
               <el-tag v-if="evalDirty" type="warning" effect="light">有未保存的修改</el-tag>
               <el-tag v-else type="success" effect="light">配置已同步</el-tag>
-              <el-button type="primary" :loading="evalSaving" :disabled="!evalDirty" @click="saveEvalConfig">
+              <el-button v-can="'patient:exercise-edit'" type="primary" :loading="evalSaving" :disabled="!evalDirty" @click="saveEvalConfig">
                 保存配置
               </el-button>
             </div>

@@ -9,13 +9,13 @@
         <el-tag type="success" effect="plain" class="enabled-tag">
           已启用 {{ enabledCount }} / 6 餐
         </el-tag>
-        <el-button :loading="resetLoading" :disabled="pageLoading" @click="handleReset">
+        <el-button v-can="'miniapp:diet-six-meals:update'" :loading="resetLoading" :disabled="pageLoading" @click="handleReset">
           <el-icon>
             <RefreshLeft />
           </el-icon>
           <span>恢复默认</span>
         </el-button>
-        <el-button type="primary" class="save-btn" :loading="saveLoading" :disabled="pageLoading" @click="handleSave">
+        <el-button v-can="'miniapp:diet-six-meals:update'" type="primary" class="save-btn" :loading="saveLoading" :disabled="pageLoading" @click="handleSave">
           <el-icon>
             <Check />
           </el-icon>
@@ -91,7 +91,7 @@
               </el-input>
               <el-upload accept=".png,.jpg,.jpeg,.webp,.gif" :show-file-list="false"
                 :http-request="(option) => handleMediaUpload(option, currentMeal, 'IMAGE')">
-                <el-button :loading="getUploadLoading(currentMeal.code, 'IMAGE')">
+                <el-button v-can="'miniapp:diet-six-meals:update'" :loading="getUploadLoading(currentMeal.code, 'IMAGE')">
                   <el-icon><Upload /></el-icon>
                   <span>上传图片</span>
                 </el-button>
@@ -108,7 +108,7 @@
               </el-input>
               <el-upload accept=".mp4,.mov,.webm" :show-file-list="false"
                 :http-request="(option) => handleMediaUpload(option, currentMeal, 'VIDEO')">
-                <el-button :loading="getUploadLoading(currentMeal.code, 'VIDEO')">
+                <el-button v-can="'miniapp:diet-six-meals:update'" :loading="getUploadLoading(currentMeal.code, 'VIDEO')">
                   <el-icon><Upload /></el-icon>
                   <span>上传视频</span>
                 </el-button>

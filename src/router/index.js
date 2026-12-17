@@ -46,7 +46,7 @@ import DietPlanView from '../views/dietPlan/index.vue'
 
 
 
-import { useAuthStore, getHomePath } from '../stores/auth'
+import { useAuthStore } from '../stores/auth'
 import { tokenStore } from '../api/frontApikit.js'
 
 export const placeholderRoutes = []
@@ -64,7 +64,11 @@ const routes = [
   {
     path: '/',
     component: AdminLayout,
-    redirect: () => getHomePath(useAuthStore().role),
+    redirect: async () => {
+      const auth = useAuthStore()
+      if (tokenStore.getToken() && !auth.sessionRestored) await auth.restore()
+      return resolveHomePath(auth)
+    },
     children: [
       {
         path: '/dashboard',
@@ -74,6 +78,8 @@ const routes = [
           title: '数据看板',
           icon: 'DataLine',
           groupIcon: 'DataAnalysis',
+          menuPermission: 'menu:dashboard',
+          permission: 'dashboard:view',
           roles: ['admin', 'doctor']
         }
       },
@@ -203,6 +209,8 @@ const routes = [
           icon: 'OfficeBuilding',
           group: '机构管理',
           groupIcon: 'Coin',
+          menuPermission: 'menu:organization',
+          permission: 'page:org:hospital',
           roles: ['admin']
         }
       },
@@ -215,6 +223,8 @@ const routes = [
           icon: 'Grid',
           group: '机构管理',
           groupIcon: 'Coin',
+          menuPermission: 'menu:organization',
+          permission: 'page:org:department',
           roles: ['admin']
         }
       },
@@ -225,6 +235,8 @@ const routes = [
         meta: {
           title: '智能客服知识库',
           icon: 'Connection',
+          menuPermission: 'menu:ai',
+          permission: 'kb:view',
           roles: ['admin']
         }
       },
@@ -258,7 +270,8 @@ const routes = [
         meta: {
           title: '客服工作台',
           icon: 'ChatDotRound',
-         
+          menuPermission: 'menu:chat',
+          permission: 'chat:view',
           roles: ['service'],
           servicePage: true,
           description: '接待用户咨询，查看智能客服和人工客服的沟通记录'
@@ -271,7 +284,8 @@ const routes = [
         meta: {
           title: '专业咨询/医生留言',
           icon: 'Bell',
-      
+          menuPermission: 'menu:consult',
+          permission: 'consult:view',
           roles: ['service']
         }
       },
@@ -294,7 +308,8 @@ const routes = [
         meta: {
           title: '用户管理仓',
           icon: 'User',
-        
+          menuPermission: 'menu:users',
+          permission: 'patient:view',
           roles: ['admin', 'hospital', 'department','station','service']
         }
       },
@@ -306,6 +321,7 @@ const routes = [
         meta: {
           title: '用户详情',
           hidden: true,
+          permission: 'patient:view',
           roles: ['admin', 'hospital', 'department','station','service']
         }
       },
@@ -318,6 +334,8 @@ const routes = [
           icon: 'Files',
           group: '小程序管理',
           groupIcon: 'Document',
+          menuPermission: 'menu:miniapp',
+          permission: 'page:miniapp:template',
           roles: ['admin']
         }
       },
@@ -330,6 +348,8 @@ const routes = [
           icon: 'Files',
           group: '小程序管理',
           groupIcon: 'Document',
+          menuPermission: 'menu:miniapp',
+          permission: 'page:miniapp:banner',
           roles: ['admin']
         }
       },
@@ -342,6 +362,8 @@ const routes = [
           icon: 'Food',
           group: '小程序管理',
           groupIcon: 'Document',
+          menuPermission: 'menu:miniapp',
+          permission: 'page:miniapp:diet-six-meals',
           roles: ['admin']
         }
       },
@@ -378,6 +400,8 @@ const routes = [
           icon: 'Tickets',
           group: '小程序管理',
           groupIcon: 'Document',
+          menuPermission: 'menu:miniapp',
+          permission: 'page:miniapp:agreement',
           roles: ['admin']
         }
       },
@@ -390,6 +414,8 @@ const routes = [
           icon: 'Bell',
           group: '小程序管理',
           groupIcon: 'Document',
+          menuPermission: 'menu:miniapp',
+          permission: 'message:manage',
           roles: ['admin']
         }
       },
@@ -413,6 +439,7 @@ const routes = [
           title: '患者健康档案',
           group: '人员管理',
           hidden: true,
+          permission: 'patient:view',
           roles: ['admin']
         }
       },
@@ -425,6 +452,8 @@ const routes = [
           icon: 'FirstAidKit',
           group: '医生管理仓',
           groupIcon: 'Stethoscope',
+          menuPermission: 'menu:doctors',
+          permission: 'page:doctor:list',
           roles: ['admin']
         }
       },
@@ -449,6 +478,8 @@ const routes = [
           icon: 'Avatar',
           group: '人员管理',
           groupIcon: 'UserFilled',
+          menuPermission: 'menu:staff',
+          permission: 'page:staff:list',
           roles: ['admin']
         }
       },
@@ -461,6 +492,8 @@ const routes = [
           icon: 'UserFilled',
           group: '人员管理',
           groupIcon: 'UserFilled',
+          menuPermission: 'menu:staff',
+          permission: 'page:staff:role',
           roles: ['admin']
         }
       },
@@ -498,6 +531,7 @@ const routes = [
           group: '人员管理',
           groupIcon: 'User',
           hidden: true,
+          permission: 'service:escort:view',
           roles: ['admin']
         }
       },
@@ -510,6 +544,8 @@ const routes = [
           icon: 'Service',
           group: '服务运营',
           groupIcon: 'Briefcase',
+          menuPermission: 'menu:service',
+          permission: 'page:service:cs',
           roles: ['admin']
         }
       },
@@ -522,6 +558,8 @@ const routes = [
           icon: 'Coin',
           group: '服务运营',
           groupIcon: 'Briefcase',
+          menuPermission: 'menu:service',
+          permission: 'page:service:station',
           roles: ['admin']
         }
       },
@@ -532,6 +570,8 @@ const routes = [
         meta: {
           title: '驻点工作台',
           icon: 'ChatDotRound',
+          menuPermission: 'menu:station-chat',
+          permission: 'station-chat:view',
           roles: ['station']
         }
       },
@@ -543,6 +583,8 @@ const routes = [
         meta: {
           title: '医生角色添加',
           icon: 'UserFilled',
+          menuPermission: 'menu:station-audit',
+          permission: ['page:doctor:entry', 'doctor:entry'],
           roles: ['station']
         }
       },
@@ -554,6 +596,8 @@ const routes = [
           title: '账户系统管理',
           icon: 'Setting',
           groupIcon: 'Setting',
+          menuPermission: 'menu:account',
+          permission: 'account:view',
           roles: ['admin']
         }
       },
@@ -570,15 +614,14 @@ const routes = [
         component: PlaceholderView,
         meta: {
           title: '无权限访问',
-          hidden: true,
-          roles: ['admin', 'doctor', 'hospital', 'department', 'station']
+          hidden: true
         }
       }
     ]
   },
   {
     path: '/:pathMatch(.*)*',
-    redirect: () => getHomePath(useAuthStore().role)
+    redirect: '/'
   }
 ]
 
@@ -587,12 +630,33 @@ const router = createRouter({
   routes
 })
 
+const canAccessRoute = (record, auth) => {
+  if (record.meta?.permission) return auth.can(record.meta.permission)
+  return auth.hasRole(record.meta?.roles)
+}
+
+function resolveHomePath(auth) {
+  const rootRoute = routes.find((record) => record.path === '/')
+  const homeRoute = rootRoute.children.find(
+    (record) =>
+      !record.meta?.hidden &&
+      canAccessRoute(record, auth) &&
+      (!record.meta?.menuPermission || auth.can(record.meta.menuPermission))
+  )
+  if (!tokenStore.getToken()) return '/dashboard'
+  return homeRoute?.path || '/403'
+}
+
 router.beforeEach(async (to) => {
   const auth = useAuthStore()
 
   // 公开页（登录页）：已登录回首页，否则放行
   if (to.meta.public) {
-    return auth.isLoggedIn ? { path: getHomePath(auth.role) } : true
+    if (tokenStore.getToken() && !auth.sessionRestored) {
+      const restored = await auth.restore()
+      if (!restored) return true
+    }
+    return auth.isLoggedIn ? { path: resolveHomePath(auth) } : true
   }
 
   // 无本地 access token：直接跳登录并带回跳地址
@@ -608,20 +672,10 @@ router.beforeEach(async (to) => {
     }
   }
 
-  // 权限码控制（新规范，菜单/按钮/路由统一 can()，禁止硬编码 role）
-  if (to.meta.permission && !auth.can(to.meta.permission)) {
+  // 配置页面权限码后以权限码为准；未配置的历史页面继续使用原角色判断。
+  if (!canAccessRoute(to, auth)) {
+    if (to.path === '/403') return true
     return { path: '/403' }
-  }
-
-  // 兼容历史 meta.roles
-  if (to.meta.roles && !auth.hasRole(to.meta.roles)) {
-    // 兜底防死循环：/403 自身仍无权访问时终止导航，避免 /403 -> /403 无限重定向
-    if (to.path === '/403') return false
-    const homeRoleCodes = ['service', 'hospital', 'department', 'station']
-    // 通过 hasRole 走别名映射，兼容 pc_station / pc_customer_service 等真实角色码
-    return auth.hasRole(homeRoleCodes)
-      ? { path: getHomePath(auth.role) }
-      : { path: '/403' }
   }
 
   return true

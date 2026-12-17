@@ -598,7 +598,7 @@
     <template #footer>
       <div class="drawer-footer">
         <el-button @click="onCancel">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="onSave">保存配置</el-button>
+        <el-button v-can="['patient:assign', 'chat:assign']" type="primary" :loading="saving" @click="onSave">保存配置</el-button>
       </div>
     </template>
 
