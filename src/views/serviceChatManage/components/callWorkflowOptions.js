@@ -61,11 +61,11 @@ export const FOLLOW_UP_ACTION_OPTIONS = [
 
 export const SATISFACTION_OPTIONS = [
   { value: 'NOT_RATED', label: '未评价', rating: 0 },
-  { value: 'VERY_DISSATISFIED', label: '非常不满意', rating: 1 },
-  { value: 'DISSATISFIED', label: '不满意', rating: 2 },
-  { value: 'NEUTRAL', label: '一般', rating: 3 },
-  { value: 'SATISFIED', label: '满意', rating: 4 },
-  { value: 'VERY_SATISFIED', label: '非常满意', rating: 5 }
+  { value: 'VERY_DISSATISFIED', label: '非常不满意', rating: 2 },
+  { value: 'DISSATISFIED', label: '不满意', rating: 4 },
+  { value: 'NEUTRAL', label: '一般', rating: 6 },
+  { value: 'SATISFIED', label: '满意', rating: 8 },
+  { value: 'VERY_SATISFIED', label: '非常满意', rating: 10 }
 ]
 
 export const RESOLUTION_OPTIONS = [
