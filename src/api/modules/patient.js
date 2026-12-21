@@ -137,6 +137,24 @@ export function deletePatientById(id) {
   return http.delete(`/patients/${encodeURIComponent(String(id))}`)
 }
 
+/**
+ * 归档患者（JWT；仅将 serviceStatus 设置为 EXPIRED_ARCHIVED，不删除档案）
+ * 路径：PUT /patients/{id}/archive，无请求体，可重复调用
+ * @param {string} id 患者 ID（雪花 ID 字符串）
+ */
+export function archivePatientById(id) {
+  return http.put(`/patients/${encodeURIComponent(String(id))}/archive`)
+}
+
+/**
+ * 恢复已归档患者的服务状态（JWT）
+ * 路径：PUT /patients/{id}/restore，无请求体
+ * @param {string} id 患者 ID（雪花 ID 字符串）
+ */
+export function restorePatientById(id) {
+  return http.put(`/patients/${encodeURIComponent(String(id))}/restore`)
+}
+
 /* -------------------------------------------------------------------------- */
 /*  患者档案聚合、服务关系与健康摘要                                             */
 /* -------------------------------------------------------------------------- */
@@ -509,6 +527,8 @@ export default {
   exportPatients,
   batchAssignPatientsCs,
   batchArchivePatients,
+  archivePatientById,
+  restorePatientById,
   exportSelectedPatients,
   getPatientDetailById,
   updatePatientDetail,
@@ -661,7 +681,7 @@ export function getPatientsProfileById(id) {
   return http.get(`/patients/${encodeURIComponent(String(id))}/profile`)
 }
 
-// GET /patients/{id}/service-records · 患者的电话回访与驻点上门服务记录
+// GET /patients/{id}/service-records · 电话回访、驻点上门及院内陪诊记录；type 支持 ALL/CALL/VISIT/ESCORT
 export function getPatientsServiceRecordsById(id, params = {}) {
   return http.get(`/patients/${encodeURIComponent(String(id))}/service-records`, params)
 }

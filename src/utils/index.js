@@ -1,6 +1,6 @@
 // 全站公共工具与枚举（由 userManagement / roleManagement / doctorManage 三个模块 utils 合并）
 // 展示约定：
-//   1. 字段不存在（undefined，接口未返回该字段）才显示红色「接口未提供」
+//   1. 字段不存在（undefined，接口未返回该字段）才显示红色「暂无」
 //   2. 字段存在但值为 null / 空串，属于后端明确给空，显示普通「-」，不再标红提示
 //   3. 0 为有效值，不判空、不判缺失；全部数据以后端返回为准，前端不臆造
 
@@ -34,11 +34,60 @@ export const fieldText = (value) => {
   return String(value)
 }
 
-// 字段展示样式：仅字段不存在时标红（接口未提供），null / 空串 / 有效值均不标红
+export function getServiceAssignmentPolicy(auth) {
+  const user = auth?.user || auth || {}
+  const roleCode = String(user.roleCode || auth?.role || '')
+  const baseRole = String(user.baseRole || user.role || '')
+  const roleList = Array.isArray(user.roles) ? user.roles : []
+  const roleCodes = [roleCode, baseRole, ...roleList.flatMap((role) => [role?.code, role?.baseRole])]
+    .filter(Boolean)
+    .map((value) => String(value).toUpperCase())
+  const isCs = roleCodes.some((value) => value === 'CS' || value === 'PC_CUSTOMER_SERVICE')
+  const isStation = roleCodes.some((value) =>
+    ['CAREGIVER', 'STATION', 'PC_STATION', 'PC_STATION_MANAGER'].includes(value)
+  )
+  const selfId = user.userId ?? user.id ?? auth?.userId ?? ''
+  const selfName = user.name || user.username || '当前账号'
+  const selfStaff = selfId === '' ? null : { id: String(selfId), name: selfName }
+
+  const isSelfLocked = (type) =>
+    (type === 'CS' && isCs) || (type === 'CAREGIVER' && isStation)
+
+  return {
+    isCs,
+    isStation,
+    selfId: selfId === '' ? '' : String(selfId),
+    selfStaff,
+    isSelfLocked,
+    canAssign: (type) =>
+      isSelfLocked(type) || Boolean(auth?.can?.('patient:assign')),
+    forcedStaffId: (type) => (isSelfLocked(type) && selfStaff ? selfStaff.id : '')
+  }
+}
+
+export function normalizeServiceStaffOptions(response) {
+  const source = Array.isArray(response)
+    ? response
+    : response?.list || response?.records || response?.rows || response?.data?.list || []
+  if (!Array.isArray(source)) return []
+  const result = []
+  source.forEach((item) => {
+    if (item === undefined || item === null) return
+    if (typeof item !== 'object') return
+    const id = item.id ?? item.staffId ?? item.userId ?? item.value
+    if (id === undefined || id === null || id === '') return
+    const name = item.name || item.staffName || item.username || item.label || `人员 ${id}`
+    const value = { ...item, id: String(id), name: String(name) }
+    if (!result.some((entry) => entry.id === value.id)) result.push(value)
+  })
+  return result
+}
+
+// 字段展示样式：仅字段不存在时标红（暂无），null / 空串 / 有效值均不标红
 // 供模板 :class="{ missing: ... }" 使用
 export const missingClass = (value) => ({ missing: isFieldMissing(value) })
 
-// 带格式化的字段展示：字段不存在 → 接口未提供；null / 空串 → 「-」；有效值经 formatter 转换
+// 带格式化的字段展示：字段不存在 → 暂无；null / 空串 → 「-」；有效值经 formatter 转换
 export const formatFieldText = (value, formatter) => {
   if (isFieldMissing(value)) return MISSING_TEXT
   if (isEmptyValue(value)) return '-'

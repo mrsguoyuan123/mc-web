@@ -370,6 +370,30 @@ export function updateAppArticleById(id, data) {
 }
 
 /**
+ * 设置或取消术式首位宣教（JWT，公司管理）
+ * 路径：PUT /app/articles/{id}/first-education
+ * @param {string} id 文章 ID（雪花 ID 字符串）
+ * @param {boolean} firstEducation true 指定本术式唯一首位，false 取消指定
+ */
+export function updateAppArticlesFirstEducationById(id, firstEducation) {
+  return http.put(`/app/articles/${encodeURIComponent(String(id))}/first-education`, {
+    firstEducation: Boolean(firstEducation)
+  })
+}
+
+/**
+ * 上传宣教富文本图片或视频（JWT，公司管理，multipart 字段名 file）
+ * 路径：POST /app/articles/media
+ * @param {File|Blob} file JPEG/PNG/GIF/WebP/MP4，单文件最多 20MB
+ * @returns {Promise<{url:string, mediaType:'IMAGE'|'VIDEO', contentType:string}>}
+ */
+export function uploadAppArticlesMedia(file) {
+  const formData = new FormData()
+  formData.append('file', file)
+  return http.post('/app/articles/media', formData)
+}
+
+/**
  * 删除文章（JWT 接口，公司管理）
  * 路径：DELETE /app/articles/{id}
  * @param {string} id 文章 ID（必填，路径参数，雪花 ID 字符串）
@@ -751,12 +775,19 @@ export function resetDietSixMeals() {
  * 上传饮食六餐图片或视频到 COS
  * 路径：POST /app/diet-six-meals/media
  * @param {File|Blob} file 媒体文件，表单字段名为 file
- * @param {'IMAGE'|'VIDEO'} mediaType 媒体类型
  * @returns {Promise<string|Object>} 媒体访问地址，兼容字符串或 { url/mediaUrl/fileUrl } 对象
  */
-export function uploadDietSixMealMedia(file, mediaType) {
+export function uploadDietSixMealMedia(file) {
   const formData = new FormData()
   formData.append('file', file)
-  formData.append('mediaType', mediaType)
   return http.post('/app/diet-six-meals/media', formData)
+}
+
+/**
+ * 患者获取启用的饮食六餐指南
+ * 路径：GET /me/diet-six-meals
+ * @returns {Promise<{meals: Array<Object>}>} 仅包含已启用餐次；全部停用时 meals=[]
+ */
+export function getMeDietSixMeals() {
+  return http.get('/me/diet-six-meals')
 }

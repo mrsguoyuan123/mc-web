@@ -9,13 +9,14 @@
         <el-tag type="success" effect="plain" class="enabled-tag">
           已启用 {{ enabledCount }} / 6 餐
         </el-tag>
-        <el-button v-can="'miniapp:diet-six-meals:update'" :loading="resetLoading" :disabled="pageLoading" @click="handleReset">
+        <el-button v-can="'miniapp:diet-six-meals:update'" :loading="resetLoading"
+          :disabled="pageLoading || hasUploading || saveLoading" @click="handleReset">
           <el-icon>
             <RefreshLeft />
           </el-icon>
           <span>恢复默认</span>
         </el-button>
-        <el-button v-can="'miniapp:diet-six-meals:update'" type="primary" class="save-btn" :loading="saveLoading" :disabled="pageLoading" @click="handleSave">
+        <el-button v-can="'miniapp:diet-six-meals:update'" type="primary" class="save-btn" :loading="saveLoading" :disabled="pageLoading || hasUploading" @click="handleSave">
           <el-icon>
             <Check />
           </el-icon>
@@ -82,37 +83,103 @@
               placeholder="鸡蛋 1 个或无糖豆浆 250ml&#10;软烂粥/面 1 小碗&#10;避免空腹饮用浓茶和咖啡" />
           </el-form-item>
 
-          <el-form-item label="图片地址" required>
-            <div class="media-line">
-              <el-input v-model="currentMeal.imageUrl" clearable placeholder="https://example.com/meal.jpg">
-                <template #prepend><el-icon>
-                    <Picture />
-                  </el-icon></template>
-              </el-input>
-              <el-upload accept=".png,.jpg,.jpeg,.webp,.gif" :show-file-list="false"
-                :http-request="(option) => handleMediaUpload(option, currentMeal, 'IMAGE')">
-                <el-button v-can="'miniapp:diet-six-meals:update'" :loading="getUploadLoading(currentMeal.code, 'IMAGE')">
-                  <el-icon><Upload /></el-icon>
-                  <span>上传图片</span>
-                </el-button>
-              </el-upload>
-            </div>
-          </el-form-item>
+          <el-form-item class="diet-media-form-item">
+            <template #label>
+              <span>饮食媒体</span>
+            </template>
+            <div class="media-editor">
+              <section v-for="section in MEDIA_SECTIONS" :key="section.type" class="media-type-section">
+                <div class="media-section-head">
+                  <div class="media-section-title">
+                    <el-icon>
+                      <Picture v-if="section.type === 'IMAGE'" />
+                      <VideoCamera v-else />
+                    </el-icon>
+                    <strong>本餐{{ section.label }}</strong>
+                    <span class="media-count">（{{ getMediaCount(currentMeal, section.type) }}/{{ section.maxCount }}）</span>
+                    <em v-if="section.type === 'IMAGE'">至少 1 张</em>
+                  </div>
+                  <span v-if="getUploadLoading(currentMeal.code, section.type)" class="media-uploading-text">
+                    正在上传 {{ getUploadLoading(currentMeal.code, section.type) }} 个文件…
+                  </span>
+                </div>
 
-          <el-form-item label="视频地址（可选）">
-            <div class="media-line">
-              <el-input v-model="currentMeal.videoUrl" clearable placeholder="https://example.com/meal.mp4">
-                <template #prepend><el-icon>
-                    <VideoCamera />
-                  </el-icon></template>
-              </el-input>
-              <el-upload accept=".mp4,.mov,.webm" :show-file-list="false"
-                :http-request="(option) => handleMediaUpload(option, currentMeal, 'VIDEO')">
-                <el-button v-can="'miniapp:diet-six-meals:update'" :loading="getUploadLoading(currentMeal.code, 'VIDEO')">
-                  <el-icon><Upload /></el-icon>
-                  <span>上传视频</span>
-                </el-button>
-              </el-upload>
+                <el-upload v-can="'miniapp:diet-six-meals:update'" drag multiple :accept="section.accept"
+                  :show-file-list="false" :disabled="pageLoading || saveLoading || resetLoading"
+                  :before-upload="(file) => beforeMediaUpload(file, currentMeal, section.type)"
+                  :http-request="(option) => handleMediaUpload(option, currentMeal, section.type)"
+                  class="media-uploader">
+                  <el-icon class="el-icon--upload"><UploadFilled /></el-icon>
+                  <div class="el-upload__text">点击或拖拽添加本地{{ section.label }}</div>
+                  <template #tip>
+                    <div class="el-upload__tip">{{ section.tip }}</div>
+                  </template>
+                </el-upload>
+
+                <div class="media-url-line">
+                  <el-input v-model="mediaUrlDrafts[section.type]" maxlength="2048" clearable
+                    :placeholder="`也可粘贴${section.label}地址，支持 HTTP(S) 或 /files/... 稳定路径`"
+                    @keyup.enter="handleAddMediaUrl(currentMeal, section.type)" />
+                  <el-button v-can="'miniapp:diet-six-meals:update'"
+                    @click="handleAddMediaUrl(currentMeal, section.type)">
+                    <el-icon><Plus /></el-icon>
+                    <span>添加链接</span>
+                  </el-button>
+                </div>
+              </section>
+
+              <div v-if="currentMeal.media.length" class="media-order-panel">
+                <div class="media-order-head">
+                  <div>
+                    <strong>媒体展示顺序</strong>
+                    <span>按下列顺序在小程序中混排展示，保存后生效</span>
+                  </div>
+                  <el-tag size="small" type="info" effect="plain">共 {{ currentMeal.media.length }} 项</el-tag>
+                </div>
+
+                <div class="media-list">
+                  <div v-for="(media, index) in currentMeal.media" :key="media._key" class="media-list-item">
+                    <div class="media-thumb">
+                      <el-image v-if="media.mediaType === 'IMAGE' && resolveFileUrl(media.url)"
+                        :src="resolveFileUrl(media.url)" fit="cover">
+                        <template #error>
+                          <div class="media-thumb-placeholder"><el-icon><Picture /></el-icon></div>
+                        </template>
+                      </el-image>
+                      <div v-else class="media-thumb-placeholder">
+                        <el-icon>
+                          <VideoCamera v-if="media.mediaType === 'VIDEO'" />
+                          <Picture v-else />
+                        </el-icon>
+                      </div>
+                    </div>
+                    <div class="media-fields">
+                      <div class="media-item-toolbar">
+                        <el-select v-model="media.mediaType" size="small" style="width: 96px"
+                          :disabled="isMealUploading(currentMeal.code)">
+                          <el-option label="图片" value="IMAGE" />
+                          <el-option label="视频" value="VIDEO" />
+                        </el-select>
+                        <span>第 {{ index + 1 }} 项</span>
+                      </div>
+                      <el-input v-model="media.url" size="small" maxlength="2048" clearable
+                        placeholder="媒体地址，支持 HTTP(S) 或 /files/... 稳定路径" />
+                    </div>
+                    <div class="media-item-actions">
+                      <el-button link :disabled="index === 0" title="上移" @click="moveMedia(currentMeal, index, -1)">
+                        <el-icon><ArrowUp /></el-icon>
+                      </el-button>
+                      <el-button link :disabled="index === currentMeal.media.length - 1" title="下移"
+                        @click="moveMedia(currentMeal, index, 1)">
+                        <el-icon><ArrowDown /></el-icon>
+                      </el-button>
+                      <el-button type="danger" link title="删除" @click="removeMedia(currentMeal, index)">
+                        <el-icon><Delete /></el-icon>
+                      </el-button>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
           </el-form-item>
         </el-form>
@@ -163,22 +230,49 @@
               <span>{{ currentMeal.time || '建议时间待配置' }}</span>
             </div>
 
-            <div class="phone-cover">
-              <el-image v-if="previewImageUrl" :src="previewImageUrl" fit="cover" class="cover-image">
-                <template #error>
-                  <div class="cover-placeholder">
-                    <el-icon>
-                      <Picture />
-                    </el-icon>
-                    <span>图片加载失败</span>
+            <div v-if="previewMedia.length" class="phone-media-carousel">
+              <button type="button" class="media-carousel-arrow is-prev" title="上一个媒体"
+                :disabled="!canScrollPrev" @click="scrollPreviewMedia('prev')">
+                <el-icon><ArrowLeft /></el-icon>
+              </button>
+              <div ref="previewMediaViewportRef" class="phone-media-list" @scroll="updateMediaCarouselState">
+                <div v-for="media in previewMedia" :key="media._key" class="phone-media-slide">
+                  <div v-if="media.mediaType === 'IMAGE'" class="phone-cover">
+                    <el-image v-if="media.previewUrl" :src="media.previewUrl" fit="cover" class="cover-image">
+                      <template #error>
+                        <div class="cover-placeholder">
+                          <el-icon><Picture /></el-icon>
+                          <span>图片加载失败</span>
+                        </div>
+                      </template>
+                    </el-image>
+                    <div v-else class="cover-placeholder">
+                      <el-icon><Picture /></el-icon>
+                      <span>图片地址待配置</span>
+                    </div>
                   </div>
-                </template>
-              </el-image>
-              <div v-else class="cover-placeholder">
-                <el-icon>
-                  <Picture />
-                </el-icon>
-                <span>图片地址待配置</span>
+                  <video v-else-if="media.previewUrl" class="phone-video" :src="media.previewUrl" controls
+                    preload="metadata" />
+                  <div v-else class="phone-cover">
+                    <div class="cover-placeholder">
+                      <el-icon><VideoCamera /></el-icon>
+                      <span>视频地址待配置</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <button type="button" class="media-carousel-arrow is-next" title="下一个媒体"
+                :disabled="!canScrollNext" @click="scrollPreviewMedia('next')">
+                <el-icon><ArrowRight /></el-icon>
+              </button>
+              <div v-if="previewMedia.length > 1" class="media-carousel-indicator">
+                {{ activePreviewMediaIndex + 1 }} / {{ previewMedia.length }}
+              </div>
+            </div>
+            <div v-else class="phone-cover">
+              <div class="cover-placeholder">
+                <el-icon><Picture /></el-icon>
+                <span>暂未配置饮食媒体</span>
               </div>
             </div>
 
@@ -195,10 +289,6 @@
               </ul>
               <el-empty v-else description="暂无建议" :image-size="56" />
 
-              <template v-if="currentMeal.videoUrl">
-                <div class="phone-section-title"><span></span>指导视频</div>
-                <video class="phone-video" :src="previewVideoUrl" controls preload="metadata" />
-              </template>
             </div>
           </div>
         </div>
@@ -208,7 +298,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { resolveFileUrl, safeParseJson } from '@/utils/index.js'
 import {
@@ -228,7 +318,34 @@ const keyMap = {
 
 const codeMap = Object.fromEntries(Object.entries(keyMap).map(([code, key]) => [key, code]))
 
+const MEDIA_SECTIONS = [
+  {
+    type: 'IMAGE',
+    label: '图片',
+    accept: '.jpg,.jpeg,.png,.gif,.webp,image/jpeg,image/png,image/gif,image/webp',
+    maxCount: 12,
+    tip: '支持 JPG / PNG / GIF / WebP，单张不超过 20MB，最多 12 张'
+  },
+  {
+    type: 'VIDEO',
+    label: '视频',
+    accept: '.mp4,video/mp4',
+    maxCount: 6,
+    tip: '支持 MP4，单个不超过 20MB，最多 6 段'
+  }
+]
 
+const MAX_MEDIA_FILE_SIZE = 20 * 1024 * 1024
+let mediaKeySeed = 0
+
+function createMediaItem(mediaType = 'IMAGE', url = '') {
+  mediaKeySeed += 1
+  return {
+    _key: `diet-media-${Date.now()}-${mediaKeySeed}`,
+    mediaType,
+    url
+  }
+}
 
 const MEAL_TYPES = [
   {
@@ -290,8 +407,9 @@ const pageLoading = ref(false)
 const saveLoading = ref(false)
 const resetLoading = ref(false)
 const activeTab = ref('BREAKFAST')
-const meals = ref([])
+const meals = ref(createDefaultMeals())
 const uploadLoadingMap = ref({})
+const mediaUrlDrafts = ref({ IMAGE: '', VIDEO: '' })
 
 const currentMeal = computed(
   () => meals.value.find((item) => item.code === activeTab.value) || meals.value[0] || {}
@@ -303,13 +421,94 @@ const previewSuggestions = computed(() =>
     .map((item) => item.trim())
     .filter(Boolean)
 )
-const previewImageUrl = computed(() => resolveFileUrl(currentMeal.value.imageUrl))
-const previewVideoUrl = computed(() => resolveFileUrl(currentMeal.value.videoUrl))
+const previewMedia = computed(() =>
+  (currentMeal.value.media || []).map((media) => ({
+    ...media,
+    previewUrl: resolveFileUrl(media.url)
+  }))
+)
+const previewMediaViewportRef = ref(null)
+const canScrollPrev = ref(false)
+const canScrollNext = ref(false)
+const activePreviewMediaIndex = ref(0)
+let previewMediaResizeObserver = null
+
+function updateMediaCarouselState() {
+  const viewport = previewMediaViewportRef.value
+  if (!viewport) {
+    canScrollPrev.value = false
+    canScrollNext.value = false
+    activePreviewMediaIndex.value = 0
+    return
+  }
+
+  const maxScrollLeft = Math.max(0, viewport.scrollWidth - viewport.clientWidth)
+  canScrollPrev.value = viewport.scrollLeft > 2
+  canScrollNext.value = viewport.scrollLeft < maxScrollLeft - 2
+
+  const slides = Array.from(viewport.children)
+  if (!slides.length) {
+    activePreviewMediaIndex.value = 0
+    return
+  }
+
+  const viewportLeft = viewport.getBoundingClientRect().left
+  let nearestIndex = 0
+  let nearestDistance = Number.POSITIVE_INFINITY
+  slides.forEach((slide, index) => {
+    const distance = Math.abs(slide.getBoundingClientRect().left - viewportLeft)
+    if (distance < nearestDistance) {
+      nearestDistance = distance
+      nearestIndex = index
+    }
+  })
+  activePreviewMediaIndex.value = nearestIndex
+}
+
+function scrollPreviewMedia(direction) {
+  const viewport = previewMediaViewportRef.value
+  const slide = viewport?.querySelector('.phone-media-slide')
+  if (!viewport || !slide) return
+
+  const columnGap = Number.parseFloat(window.getComputedStyle(viewport).columnGap) || 0
+  const scrollDistance = slide.getBoundingClientRect().width + columnGap
+  viewport.scrollBy({
+    left: direction === 'prev' ? -scrollDistance : scrollDistance,
+    behavior: 'smooth'
+  })
+}
+
+async function resetPreviewMediaCarousel() {
+  await nextTick()
+  const viewport = previewMediaViewportRef.value
+  if (viewport) viewport.scrollLeft = 0
+  activePreviewMediaIndex.value = 0
+
+  if (typeof ResizeObserver !== 'undefined') {
+    if (!previewMediaResizeObserver) {
+      previewMediaResizeObserver = new ResizeObserver(updateMediaCarouselState)
+    }
+    previewMediaResizeObserver.disconnect()
+    if (viewport) previewMediaResizeObserver.observe(viewport)
+  }
+  updateMediaCarouselState()
+}
+
+watch(
+  () => [activeTab.value, previewMedia.value.map((media) => media._key).join('|')],
+  resetPreviewMediaCarousel,
+  { flush: 'post' }
+)
+
+const hasUploading = computed(() =>
+  Object.values(uploadLoadingMap.value).some((count) => Number(count) > 0)
+)
 
 function createDefaultMeal(config, index) {
   return {
     id: '',
     code: config.code,
+    key: keyMap[config.code],
     name: config.name,
     shortName: config.shortName,
     enabled: 1,
@@ -317,8 +516,7 @@ function createDefaultMeal(config, index) {
     title: config.title,
     description: config.description,
     suggestionText: config.suggestions.join('\n'),
-    imageUrl: '',
-    videoUrl: '',
+    media: [],
     sortNo: index + 1
   }
 }
@@ -357,6 +555,37 @@ function normalizeSuggestions(value) {
       .filter(Boolean)
   }
   return []
+}
+
+function normalizeMediaType(value, url = '') {
+  const type = String(value || '').toUpperCase()
+  if (type === 'IMAGE' || type === 'VIDEO') return type
+  if (type.includes('VIDEO')) return 'VIDEO'
+  if (type.includes('IMAGE') || type.includes('PICTURE') || type.includes('PHOTO')) return 'IMAGE'
+  return /\.(mp4|webm|mov|m4v)(?:[?#]|$)/i.test(String(url)) ? 'VIDEO' : 'IMAGE'
+}
+
+function normalizeMediaList(source) {
+  if (Array.isArray(source.media)) {
+    return source.media.map((item) => {
+      if (typeof item === 'string') {
+        return createMediaItem(normalizeMediaType('', item), item)
+      }
+      const url = pickValue(
+        item,
+        ['url', 'mediaUrl', 'fileUrl', 'imageUrl', 'videoUrl', 'path'],
+        ''
+      )
+      return createMediaItem(normalizeMediaType(item?.mediaType || item?.type, url), url)
+    })
+  }
+
+  const legacyMedia = []
+  const imageUrl = pickValue(source, ['imageUrl', 'image', 'coverUrl', 'picUrl', 'pictureUrl'], '')
+  const videoUrl = pickValue(source, ['videoUrl', 'video', 'mediaUrl', 'videoLink'], '')
+  if (imageUrl) legacyMedia.push(createMediaItem('IMAGE', imageUrl))
+  if (videoUrl) legacyMedia.push(createMediaItem('VIDEO', videoUrl))
+  return legacyMedia
 }
 
 function extractMealList(response) {
@@ -413,8 +642,7 @@ function normalizeMeal(item, index) {
       config.description
     ),
     suggestionText: suggestions.length ? suggestions.join('\n') : config.suggestions.join('\n'),
-    imageUrl: pickValue(source, ['imageUrl', 'image', 'coverUrl', 'picUrl', 'pictureUrl'], ''),
-    videoUrl: pickValue(source, ['videoUrl', 'video', 'mediaUrl', 'videoLink'], ''),
+    media: normalizeMediaList(source),
     sortNo: Number(source.sortNo) || index + 1
   }
 }
@@ -454,6 +682,12 @@ function buildPayload() {
       .split(/\r?\n/)
       .map((item) => item.trim())
       .filter(Boolean)
+    const media = (meal.media || []).map((item) => ({
+      mediaType: item.mediaType,
+      url: String(item.url || '').trim()
+    }))
+    const imageUrl = media.find((item) => item.mediaType === 'IMAGE')?.url || ''
+    const videoUrl = media.find((item) => item.mediaType === 'VIDEO')?.url || ''
 
     return {
       key: meal.key || keyMap[meal.code],
@@ -462,8 +696,9 @@ function buildPayload() {
       title: meal.title,
       content: meal.description,
       tips: suggestions.join('\n'),
-      imageUrl: meal.imageUrl,
-      videoUrl: meal.videoUrl,
+      media,
+      imageUrl,
+      videoUrl,
       enabled: Number(meal.enabled) === 1
     }
   })
@@ -495,16 +730,27 @@ function validateMeals() {
     if (!meal.title?.trim()) return { meal, message: '请输入本餐标题' }
     if (!meal.description?.trim()) return { meal, message: '请输入核心说明' }
     if (!suggestions.length) return { meal, message: '请至少输入一条本餐建议' }
-    if (!meal.imageUrl?.trim()) return { meal, message: '请输入或上传图片地址' }
-    if (!isMediaUrl(meal.imageUrl)) return { meal, message: '请输入有效图片地址，或先上传图片' }
-    if (meal.videoUrl && !isMediaUrl(meal.videoUrl)) {
-      return { meal, message: '请输入有效视频地址，或先上传视频' }
+    if (!getMediaCount(meal, 'IMAGE')) return { meal, message: '请至少添加一张本餐图片' }
+
+    for (const media of meal.media || []) {
+      const label = media.mediaType === 'VIDEO' ? '视频' : '图片'
+      const url = String(media.url || '').trim()
+      if (!url) return { meal, message: `请填写${label}地址，或删除空的媒体项` }
+      if (url.length > 2048) return { meal, message: `${label}地址不能超过 2048 个字符` }
+      if (!isMediaUrl(url)) {
+        return { meal, message: `${label}地址需为 HTTP(S) 链接或以 / 开头的稳定路径` }
+      }
     }
   }
   return null
 }
 
 async function handleSave() {
+  if (hasUploading.value) {
+    ElMessage.warning('媒体文件仍在上传，请等待上传完成后再保存')
+    return
+  }
+
   const invalid = validateMeals()
   if (invalid) {
     activeTab.value = invalid.meal.code
@@ -525,6 +771,11 @@ async function handleSave() {
 }
 
 async function handleReset() {
+  if (hasUploading.value) {
+    ElMessage.warning('媒体文件仍在上传，请等待上传完成后再恢复默认配置')
+    return
+  }
+
   try {
     await ElMessageBox.confirm(
       '恢复默认后，当前六个餐次的文字、图片和视频配置将被默认内容替换。确认继续吗？',
@@ -554,7 +805,106 @@ async function handleReset() {
 }
 
 function getUploadLoading(code, mediaType) {
-  return Boolean(uploadLoadingMap.value[`${code}_${mediaType}`])
+  return Number(uploadLoadingMap.value[`${code}_${mediaType}`] || 0)
+}
+
+function isMealUploading(code) {
+  return MEDIA_SECTIONS.some((section) => getUploadLoading(code, section.type) > 0)
+}
+
+function getMediaCount(meal, mediaType) {
+  return (meal?.media || []).filter((item) => item.mediaType === mediaType).length
+}
+
+function changeUploadLoading(code, mediaType, amount) {
+  const key = `${code}_${mediaType}`
+  const nextCount = Math.max(0, getUploadLoading(code, mediaType) + amount)
+  uploadLoadingMap.value[key] = nextCount
+}
+
+const uploadReservations = new WeakMap()
+
+function beforeMediaUpload(file, meal, mediaType) {
+  const section = MEDIA_SECTIONS.find((item) => item.type === mediaType)
+  if (!section) return false
+
+  const fileName = String(file?.name || '')
+  const allowedExtensions = mediaType === 'IMAGE'
+    ? /\.(jpe?g|png|gif|webp)$/i
+    : /\.mp4$/i
+  const allowedMimeTypes = mediaType === 'IMAGE'
+    ? ['image/jpeg', 'image/png', 'image/gif', 'image/webp']
+    : ['video/mp4']
+  const mimeType = String(file?.type || '').toLowerCase()
+  const validExtension = allowedExtensions.test(fileName)
+  const validMimeType = !mimeType || allowedMimeTypes.includes(mimeType)
+
+  if (!validExtension || !validMimeType) {
+    ElMessage({
+      type: 'warning',
+      grouping: true,
+      message: mediaType === 'IMAGE'
+        ? '仅支持 JPG、JPEG、PNG、GIF、WebP 格式的图片'
+        : '仅支持 MP4 格式的视频'
+    })
+    return false
+  }
+
+  if (Number(file?.size || 0) > MAX_MEDIA_FILE_SIZE) {
+    ElMessage({
+      type: 'warning',
+      grouping: true,
+      message: `${section.label}不能超过 20MB：${fileName}`
+    })
+    return false
+  }
+
+  const currentCount = getMediaCount(meal, mediaType)
+  const uploadingCount = getUploadLoading(meal.code, mediaType)
+  if (currentCount + uploadingCount >= section.maxCount) {
+    ElMessage.warning(`每餐最多添加 ${section.maxCount} ${section.label}`)
+    return false
+  }
+
+  const loadingKey = `${meal.code}_${mediaType}`
+  uploadReservations.set(file, { meal, mediaType, loadingKey })
+  changeUploadLoading(meal.code, mediaType, 1)
+  return true
+}
+
+function handleAddMediaUrl(meal, mediaType) {
+  const section = MEDIA_SECTIONS.find((item) => item.type === mediaType)
+  const url = String(mediaUrlDrafts.value[mediaType] || '').trim()
+  if (!url) {
+    ElMessage.warning(`请输入${section.label}地址`)
+    return
+  }
+  if (url.length > 2048) {
+    ElMessage.warning(`${section.label}地址不能超过 2048 个字符`)
+    return
+  }
+  if (!isMediaUrl(url)) {
+    ElMessage.warning(`请输入有效的${section.label} HTTP(S) 地址或以 / 开头的稳定路径`)
+    return
+  }
+  if (getMediaCount(meal, mediaType) + getUploadLoading(meal.code, mediaType) >= section.maxCount) {
+    ElMessage.warning(`每餐最多添加 ${section.maxCount} ${section.label}`)
+    return
+  }
+
+  meal.media.push(createMediaItem(mediaType, url))
+  mediaUrlDrafts.value[mediaType] = ''
+}
+
+function moveMedia(meal, index, direction) {
+  const targetIndex = index + direction
+  if (targetIndex < 0 || targetIndex >= meal.media.length) return
+  const [media] = meal.media.splice(index, 1)
+  meal.media.splice(targetIndex, 0, media)
+}
+
+function removeMedia(meal, index) {
+  meal.media.splice(index, 1)
 }
 
 function extractMediaUrl(response) {
@@ -599,36 +949,46 @@ function extractMediaUrl(response) {
 async function handleMediaUpload(option, meal, mediaType) {
   const file = option?.file
   if (!file) {
-    ElMessage.warning('未获取到待上传文件')
-    option?.onError?.(new Error('未获取到待上传文件'))
-    return
+    const error = new Error('未获取到待上传文件')
+    ElMessage.warning(error.message)
+    throw error
   }
 
-  const loadingKey = `${meal.code}_${mediaType}`
-  uploadLoadingMap.value[loadingKey] = true
+  const reservation = uploadReservations.get(file)
+  const targetMeal = reservation?.meal || meal
+  const targetType = reservation?.mediaType || mediaType
+  if (!reservation) changeUploadLoading(targetMeal.code, targetType, 1)
+
   try {
-    const response = await uploadDietSixMealMedia(file, mediaType)
+    const response = await uploadDietSixMealMedia(file)
     const url = extractMediaUrl(response)
     if (!url) throw new Error('上传成功但未返回媒体地址')
 
-    if (mediaType === 'IMAGE') {
-      meal.imageUrl = url
-    } else {
-      meal.videoUrl = url
-    }
-    ElMessage.success(mediaType === 'IMAGE' ? '图片上传成功' : '视频上传成功')
-    option?.onSuccess?.(response)
+    targetMeal.media.push(createMediaItem(targetType, url))
+    ElMessage.success({
+      message: targetType === 'IMAGE' ? '图片上传成功' : '视频上传成功',
+      grouping: true
+    })
   } catch (error) {
-    ElMessage.error(error?.message || `${mediaType === 'IMAGE' ? '图片' : '视频'}上传失败`)
-    option?.onError?.(error)
+    ElMessage.error(error?.message || `${targetType === 'IMAGE' ? '图片' : '视频'}上传失败`)
+    throw error
   } finally {
-    uploadLoadingMap.value[loadingKey] = false
+    uploadReservations.delete(file)
+    changeUploadLoading(targetMeal.code, targetType, -1)
   }
 }
 
 onMounted(() => {
   meals.value = createDefaultMeals()
   fetchConfig()
+  window.addEventListener('resize', updateMediaCarouselState)
+  resetPreviewMediaCarousel()
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', updateMediaCarouselState)
+  previewMediaResizeObserver?.disconnect()
+  previewMediaResizeObserver = null
 })
 </script>
 
@@ -699,6 +1059,7 @@ onMounted(() => {
 .preview-card {
   border: 1px solid #edf0f5;
   border-radius: 12px;
+  max-height: 900px;
 }
 
 :deep(.editor-card .el-card__header),
@@ -799,20 +1160,218 @@ onMounted(() => {
   color: #374151;
 }
 
-.media-line {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 10px;
+.diet-media-form-item {
+  margin-bottom: 0;
+}
+
+.diet-media-form-item :deep(.el-form-item__content) {
   width: 100%;
 }
 
-.media-line :deep(.el-upload) {
-  width: auto;
+.media-editor {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
+  gap: 16px;
+  width: 100%;
 }
 
-.media-line .el-button {
+.media-type-section {
+  min-width: 0;
+  padding: 14px;
+  background: #f8fafc;
+  border: 1px solid #e8edf3;
+  border-radius: 10px;
+}
+
+.media-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.media-section-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: #2563eb;
+}
+
+.media-section-title strong {
+  font-size: 14px;
+  font-weight: 700;
+  color: #1f2937;
+}
+
+.media-count {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.media-section-title em {
+  margin-left: 2px;
+  font-size: 11px;
+  font-style: normal;
+  color: #ef4444;
+}
+
+.media-uploading-text {
+  font-size: 12px;
+  color: #2563eb;
+}
+
+.media-uploader {
+  width: 100%;
+}
+
+.media-uploader :deep(.el-upload) {
+  width: 100%;
+}
+
+.media-uploader :deep(.el-upload-dragger) {
+  width: 100%;
+  padding: 18px 12px 14px;
+  background: #ffffff;
+  border-color: #d8e1ec;
+  border-radius: 8px;
+}
+
+.media-uploader :deep(.el-upload-dragger:hover) {
+  border-color: #2563eb;
+}
+
+.media-uploader :deep(.el-icon--upload) {
+  margin-bottom: 6px;
+  font-size: 36px;
+  color: #60a5fa;
+}
+
+.media-uploader :deep(.el-upload__text) {
+  font-size: 12px;
+  color: #4b5563;
+}
+
+.media-uploader :deep(.el-upload__tip) {
+  margin-top: 7px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #94a3b8;
+}
+
+.media-url-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.media-url-line :deep(.el-input__wrapper) {
+  background: #ffffff;
+}
+
+.media-url-line .el-button {
   height: 32px;
+  padding: 0 12px;
   white-space: nowrap;
+}
+
+.media-order-panel {
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding-top: 16px;
+  border-top: 1px dashed #dbe3ec;
+}
+
+.media-order-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.media-order-head strong {
+  display: block;
+  font-size: 14px;
+  color: #1f2937;
+}
+
+.media-order-head span {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.media-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.media-list-item {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 10px;
+  background: #ffffff;
+  border: 1px solid #e8edf3;
+  border-radius: 9px;
+}
+
+.media-thumb {
+  width: 76px;
+  height: 62px;
+  overflow: hidden;
+  background: #f1f5f9;
+  border-radius: 7px;
+}
+
+.media-thumb :deep(.el-image) {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.media-thumb-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  font-size: 24px;
+  color: #94a3b8;
+}
+
+.media-fields {
+  min-width: 0;
+}
+
+.media-item-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.media-item-toolbar > span {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.media-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.media-item-actions .el-button + .el-button {
+  margin-left: 0;
 }
 
 .preview-card :deep(.el-card__body) {
@@ -824,7 +1383,7 @@ onMounted(() => {
   position: relative;
   width: 100%;
   max-width: 340px;
-  min-height: 680px;
+  max-height: 680px;
   overflow: hidden;
   background: #f6f8fb;
   border: 8px solid #111827;
@@ -1077,6 +1636,107 @@ onMounted(() => {
   font-size: 13px;
   color: #b45309;
 }
+.phone-media-carousel {
+  position: relative;
+  min-width: 0;
+}
+
+.phone-media-list {
+  display: flex;
+  flex-direction: row;
+  gap: 8px;
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.phone-media-list::-webkit-scrollbar {
+  display: none;
+}
+
+.phone-media-slide {
+  flex: 0 0 100%;
+  min-width: 0;
+  height: 200px;
+  overflow: hidden;
+  background: #111827;
+  border-radius: 14px;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+
+.phone-media-slide .phone-cover,
+.phone-media-slide .phone-video {
+  width: 100%;
+  height: 100%;
+  flex: none;
+  border-radius: inherit;
+}
+
+.phone-media-slide .cover-image,
+.phone-media-slide .phone-video {
+  object-fit: cover;
+}
+
+.media-carousel-arrow {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: #1f2937;
+  cursor: pointer;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  border-radius: 50%;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.18);
+  transform: translateY(-50%);
+  transition: color 0.2s, background 0.2s, opacity 0.2s;
+}
+
+.media-carousel-arrow:hover:not(:disabled) {
+  color: #ffffff;
+  background: #2563eb;
+}
+
+.media-carousel-arrow.is-prev {
+  left: 8px;
+}
+
+.media-carousel-arrow.is-next {
+  right: 8px;
+}
+
+.media-carousel-arrow:disabled {
+  color: #cbd5e1;
+  cursor: not-allowed;
+  background: rgba(255, 255, 255, 0.72);
+  box-shadow: none;
+  opacity: 0.65;
+}
+
+.media-carousel-indicator {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  min-width: 34px;
+  padding: 3px 8px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #ffffff;
+  text-align: center;
+  pointer-events: none;
+  background: rgba(15, 23, 42, 0.58);
+  border-radius: 999px;
+}
 
 @media (max-width: 900px) {
   .diet-layout {
@@ -1104,13 +1764,33 @@ onMounted(() => {
   }
 
   .form-grid,
-  .media-line {
+  .media-url-line {
     grid-template-columns: 1fr;
   }
 
-  .media-line :deep(.el-upload),
-  .media-line .el-button {
+  .media-url-line .el-button {
     width: 100%;
+  }
+
+  .media-list-item {
+    grid-template-columns: 60px minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .media-thumb {
+    width: 60px;
+    height: 54px;
+  }
+
+  .media-item-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+    padding-top: 6px;
+    border-top: 1px solid #f1f5f9;
+  }
+
+  .media-order-head {
+    align-items: flex-start;
   }
 
   .phone-shell {

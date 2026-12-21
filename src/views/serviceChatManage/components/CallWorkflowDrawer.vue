@@ -655,6 +655,7 @@ const submit = async () => {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  padding-bottom:10px;
 }
 
 .drawer-heading h2 {

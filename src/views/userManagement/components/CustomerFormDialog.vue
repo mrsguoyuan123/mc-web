@@ -1,20 +1,31 @@
 <script setup>
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
+import { Connection } from '@element-plus/icons-vue'
 import {
   createPatient,
   updatePatientById,
   getPatientById,
+  getStaffPage,
   getDictOptions,
   getDictCities
 } from '../../../api/index.js'
-import { HEALTH_STATUS_SELECT_OPTIONS, normalizeHealthStatus, toPage } from '../../../utils/index.js'
+import {
+  HEALTH_STATUS_SELECT_OPTIONS,
+  getServiceAssignmentPolicy,
+  normalizeHealthStatus,
+  normalizeServiceStaffOptions,
+  toPage
+} from '../../../utils/index.js'
+import { useAuthStore } from '../../../stores/auth.js'
 
 const props = defineProps({
   visible: { type: Boolean, default: false },
   record: { type: Object, default: null }
 })
 const emit = defineEmits(['close', 'saved'])
+const auth = useAuthStore()
+const assignmentPolicy = getServiceAssignmentPolicy(auth)
 
 const formRef = ref(null)
 const submitting = ref(false)
@@ -44,6 +55,10 @@ const createDefaultForm = () => ({
   recheckTime: '',
   precautions: '',
   healthStatus: '',
+  serviceStartsAt: '',
+  serviceExpiresAt: '',
+  matchedCsId: '',
+  matchedStationId: '',
   // enableHealthManage: true
 })
 
@@ -67,8 +82,46 @@ const rules = {
   region: [{ required: true, message: '请选择区域', trigger: 'change' }],
   hospitalId: [{ required: true, message: '请选择医院', trigger: 'change' }],
   departmentId: [{ required: true, message: '请选择科室', trigger: 'change' }],
-  attendingDoctorId: [{ required: true, message: '请选择主治医生', trigger: 'change' }]
+  attendingDoctorId: [{ required: true, message: '请选择主治医生', trigger: 'change' }],
+  serviceExpiresAt: [{ required: true, message: '请选择合同到期时间', trigger: 'change' }]
 }
+
+const staffOptions = reactive({ CS: [], CAREGIVER: [] })
+const staffLoading = reactive({ CS: false, CAREGIVER: false })
+const initialServiceIds = reactive({ CS: '', CAREGIVER: '' })
+const canAssignService = computed(
+  () => assignmentPolicy.canAssign('CS') || assignmentPolicy.canAssign('CAREGIVER')
+)
+const serviceDescription = computed(() => {
+  if (assignmentPolicy.isCs) return '客服仅可将本人绑定为服务客服，驻点人员可自由选择。'
+  if (assignmentPolicy.isStation) return '驻点仅可将本人绑定为服务驻点，客服人员可自由选择。'
+  return '管理员可为用户分配任意客服和驻点人员。'
+})
+
+const buildAssignOptions = (type, selectedId) => {
+  const forcedId = assignmentPolicy.forcedStaffId(type)
+  const baseList = staffOptions[type] || []
+  const list = forcedId
+    ? baseList.filter((item) => item.id === forcedId || item.id === String(selectedId || ''))
+    : [...baseList]
+  if (forcedId && !list.some((item) => item.id === forcedId) && assignmentPolicy.selfStaff) {
+    list.unshift({ ...assignmentPolicy.selfStaff })
+  }
+  if (selectedId && !list.some((item) => item.id === String(selectedId))) {
+    list.unshift({
+      id: String(selectedId),
+      name: `当前绑定人员 ${selectedId}`,
+      disabled: Boolean(forcedId && String(selectedId) !== forcedId)
+    })
+  }
+  return list.map((item) => ({
+    ...item,
+    disabled: Boolean(item.disabled || (forcedId && item.id !== forcedId && item.id === String(selectedId)))
+  }))
+}
+
+const csOptions = computed(() => buildAssignOptions('CS', form.matchedCsId))
+const stationOptions = computed(() => buildAssignOptions('CAREGIVER', form.matchedStationId))
 
 const hospitalOptions = computed(() => {
   const area = (dict.value.areas || []).find((item) => item.name === form.region)
@@ -149,7 +202,39 @@ const onCityVisibleChange = (visible) => {
 
 const resetForm = () => {
   Object.assign(form, createDefaultForm())
+  initialServiceIds.CS = ''
+  initialServiceIds.CAREGIVER = ''
+  if (assignmentPolicy.forcedStaffId('CS')) form.matchedCsId = assignmentPolicy.forcedStaffId('CS')
+  if (assignmentPolicy.forcedStaffId('CAREGIVER')) {
+    form.matchedStationId = assignmentPolicy.forcedStaffId('CAREGIVER')
+  }
   formRef.value?.clearValidate?.()
+}
+
+const loadStaffOptions = async () => {
+  if (!canAssignService.value) return
+  await Promise.allSettled(
+    ['CS', 'CAREGIVER'].map(async (type) => {
+      staffLoading[type] = true
+      try {
+        if (assignmentPolicy.forcedStaffId(type)) {
+          staffOptions[type] = assignmentPolicy.selfStaff ? [{ ...assignmentPolicy.selfStaff }] : []
+          return
+        }
+        const res = await getStaffPage({
+          personType: type,
+          status: 1,
+          page: 1,
+          pageSize: 100
+        })
+        staffOptions[type] = normalizeServiceStaffOptions(res)
+      } catch {
+        staffOptions[type] = []
+      } finally {
+        staffLoading[type] = false
+      }
+    })
+  )
 }
 
 watch(
@@ -158,6 +243,7 @@ watch(
     if (!visible) return
     await loadDict()
     resetForm()
+    void loadStaffOptions()
     await loadCityOptions('')
     if (props.record) {
       const recordId = String(props.record.id || '')
@@ -190,8 +276,20 @@ watch(
         recheckTime: r.recheckTime ? String(r.recheckTime).slice(0, 10) : '',
         precautions: r.precautions || '',
         healthStatus: normalizeHealthStatus(healthStatus || 'GOOD'),
+        serviceStartsAt: r.serviceStartsAt ? String(r.serviceStartsAt).slice(0, 10) : '',
+        serviceExpiresAt: r.serviceExpiresAt ? String(r.serviceExpiresAt).slice(0, 10) : '',
+        matchedCsId: r.matchedCsId ? String(r.matchedCsId) : '',
+        matchedStationId: r.matchedStationId ? String(r.matchedStationId) : '',
         // enableHealthManage: true
       })
+      initialServiceIds.CS = form.matchedCsId
+      initialServiceIds.CAREGIVER = form.matchedStationId
+      if (!form.matchedCsId && assignmentPolicy.forcedStaffId('CS')) {
+        form.matchedCsId = assignmentPolicy.forcedStaffId('CS')
+      }
+      if (!form.matchedStationId && assignmentPolicy.forcedStaffId('CAREGIVER')) {
+        form.matchedStationId = assignmentPolicy.forcedStaffId('CAREGIVER')
+      }
       mergeSelectedCity()
     }
   }
@@ -257,8 +355,20 @@ const handleSubmit = async () => {
     surgeryDate: form.surgeryDate || undefined,
     recheckTime: form.recheckTime || undefined,
     precautions: form.precautions?.trim() || undefined,
-    healthStatus: normalizeHealthStatus(form.healthStatus)
+    healthStatus: normalizeHealthStatus(form.healthStatus),
+    serviceStartsAt: form.serviceStartsAt ? `${form.serviceStartsAt} 00:00:00` : undefined,
+    serviceExpiresAt: form.serviceExpiresAt ? `${form.serviceExpiresAt} 23:59:59` : undefined
     // 「启用健康管理」开关：Patient 暂无对应后端字段，当前不持久化
+  }
+  if (assignmentPolicy.canAssign('CS') && (!isEdit.value || form.matchedCsId !== initialServiceIds.CS)) {
+    payload.matchedCsId = assignmentPolicy.forcedStaffId('CS') || form.matchedCsId || undefined
+  }
+  if (
+    assignmentPolicy.canAssign('CAREGIVER') &&
+    (!isEdit.value || form.matchedStationId !== initialServiceIds.CAREGIVER)
+  ) {
+    payload.matchedStationId =
+      assignmentPolicy.forcedStaffId('CAREGIVER') || form.matchedStationId || undefined
   }
   submitting.value = true
   try {
@@ -280,11 +390,11 @@ const handleSubmit = async () => {
   <el-dialog
     :model-value="visible"
     :title="isEdit ? '编辑用户' : '新增用户'"
-    width="600px"
+    width="760px"
     :close-on-click-modal="false"
     @close="handleClose"
   >
-    <div class="dialog-subtitle">请填写用户基本信息。</div>
+    <div class="dialog-subtitle">请填写用户基本信息和服务关系</div>
     <!-- <el-alert
       v-if="!dict.hospitals.length"
       type="warning"
@@ -446,7 +556,7 @@ const handleSubmit = async () => {
             </el-select>
           </el-form-item>
         </el-col>
-        <el-col :span="24">
+        <el-col :span="12">
           <el-form-item label="注意事项（陪诊/上门服务快速查看）" prop="precautions">
             <el-input
               v-model="form.precautions"
@@ -457,6 +567,55 @@ const handleSubmit = async () => {
               placeholder="请输入陪诊或上门服务时需要快速查看的注意事项"
             />
           </el-form-item>
+        </el-col>
+        <el-col :span="12">
+          <el-form-item label="合同开始时间" prop="serviceStartsAt">
+            <el-date-picker v-model="form.serviceStartsAt" type="date" value-format="YYYY-MM-DD"
+              placeholder="请选择合同开始时间" class="full-width" />
+          </el-form-item>
+        </el-col>
+        <el-col :span="12">
+          <el-form-item label="合同到期时间" prop="serviceExpiresAt">
+            <el-date-picker v-model="form.serviceExpiresAt" type="date" value-format="YYYY-MM-DD"
+              placeholder="请选择合同到期时间" class="full-width" />
+          </el-form-item>
+        </el-col>
+        <el-col v-if="canAssignService" :span="24">
+          <section class="service-relation-section">
+            <div class="service-relation-head">
+              <el-icon><Connection /></el-icon>
+              <div>
+                <strong>服务关系</strong>
+                <p>{{ serviceDescription }}</p>
+              </div>
+            </div>
+            <el-row :gutter="16">
+              <el-col :span="12">
+                <el-form-item label="服务客服">
+                  <el-select v-model="form.matchedCsId" class="full-width" filterable
+                    :loading="staffLoading.CS"
+                    :disabled="!assignmentPolicy.canAssign('CS')"
+                    :clearable="!assignmentPolicy.isSelfLocked('CS')" placeholder="请选择服务客服">
+                    <el-option v-for="item in csOptions" :key="item.id" :label="item.name" :value="item.id"
+                      :disabled="item.disabled" />
+                    <template #empty><span>暂无可选客服</span></template>
+                  </el-select>
+                </el-form-item>
+              </el-col>
+              <el-col :span="12">
+                <el-form-item label="服务驻点">
+                  <el-select v-model="form.matchedStationId" class="full-width" filterable
+                    :loading="staffLoading.CAREGIVER"
+                    :disabled="!assignmentPolicy.canAssign('CAREGIVER')"
+                    :clearable="!assignmentPolicy.isSelfLocked('CAREGIVER')" placeholder="请选择服务驻点">
+                    <el-option v-for="item in stationOptions" :key="item.id" :label="item.name" :value="item.id"
+                      :disabled="item.disabled" />
+                    <template #empty><span>暂无可选驻点人员</span></template>
+                  </el-select>
+                </el-form-item>
+              </el-col>
+            </el-row>
+          </section>
         </el-col>
         <!-- <el-col :span="24">
           <el-form-item label="健康管理">
@@ -475,8 +634,8 @@ const handleSubmit = async () => {
 
 <style scoped>
 .dialog-subtitle {
-  margin-bottom: 16px;
-  font-size: 13px;
+  margin: -4px 0 22px;
+  font-size: 15px;
   color: #9ca3af;
 }
 
@@ -501,5 +660,46 @@ const handleSubmit = async () => {
 .field-hint {
   font-size: 12px;
   color: #9ca3af;
+}
+
+.service-relation-section {
+  width: 100%;
+  padding: 18px 18px 2px;
+  background: #f5f9ff;
+  border: 1px solid #dbeafe;
+  border-radius: 14px;
+}
+
+.service-relation-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 16px;
+  color: #2563eb;
+}
+
+.service-relation-head > .el-icon {
+  margin-top: 3px;
+  font-size: 20px;
+}
+
+.service-relation-head strong {
+  display: block;
+  font-size: 16px;
+  color: #1f2937;
+}
+
+.service-relation-head p {
+  margin: 5px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #8a94a6;
+}
+
+.service-relation-section :deep(.el-form-item__label) {
+  padding-bottom: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #374151;
 }
 </style>

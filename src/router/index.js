@@ -46,7 +46,7 @@ import DietPlanView from '../views/dietPlan/index.vue'
 
 
 
-import { useAuthStore } from '../stores/auth'
+import { getHomePath, useAuthStore } from '../stores/auth'
 import { tokenStore } from '../api/frontApikit.js'
 
 export const placeholderRoutes = []
@@ -64,11 +64,6 @@ const routes = [
   {
     path: '/',
     component: AdminLayout,
-    redirect: async () => {
-      const auth = useAuthStore()
-      if (tokenStore.getToken() && !auth.sessionRestored) await auth.restore()
-      return resolveHomePath(auth)
-    },
     children: [
       {
         path: '/dashboard',
@@ -637,19 +632,38 @@ const canAccessRoute = (record, auth) => {
 
 function resolveHomePath(auth) {
   const rootRoute = routes.find((record) => record.path === '/')
-  const homeRoute = rootRoute.children.find(
-    (record) =>
-      !record.meta?.hidden &&
-      canAccessRoute(record, auth) &&
-      (!record.meta?.menuPermission || auth.can(record.meta.menuPermission))
+  const canEnterHome = (record) =>
+    !record.meta?.hidden &&
+    canAccessRoute(record, auth) &&
+    (!record.meta?.menuPermission || auth.can(record.meta.menuPermission))
+  const preferredPath = getHomePath(auth.role)
+  const preferredRoute = rootRoute.children.find(
+    (record) => record.path === preferredPath && canEnterHome(record)
   )
-  if (!tokenStore.getToken()) return '/dashboard'
+  if (preferredRoute) return preferredRoute.path
+
+  const homeRoute = rootRoute.children.find(
+    (record) => canEnterHome(record)
+  )
   return homeRoute?.path || '/403'
 }
 
 router.beforeEach(async (to) => {
   const auth = useAuthStore()
 
+  // ========== 新增：访问根路径 /，在这里动态决定首页 ==========
+  if (to.path === '/') {
+    if (!tokenStore.getToken()) {
+      return { path: '/login' }
+    }
+    if (!auth.sessionRestored) {
+      const ok = await auth.restore()
+      if (!ok) return { path: '/login' }
+    }
+    return { path: resolveHomePath(auth) }
+  }
+
+  // ===== 下面保留你原来全部的 beforeEach 逻辑不变 =====
   // 公开页（登录页）：已登录回首页，否则放行
   if (to.meta.public) {
     if (tokenStore.getToken() && !auth.sessionRestored) {
@@ -680,6 +694,40 @@ router.beforeEach(async (to) => {
 
   return true
 })
+
+// router.beforeEach(async (to) => {
+//   const auth = useAuthStore()
+
+//   // 公开页（登录页）：已登录回首页，否则放行
+//   if (to.meta.public) {
+//     if (tokenStore.getToken() && !auth.sessionRestored) {
+//       const restored = await auth.restore()
+//       if (!restored) return true
+//     }
+//     return auth.isLoggedIn ? { path: resolveHomePath(auth) } : true
+//   }
+
+//   // 无本地 access token：直接跳登录并带回跳地址
+//   if (!tokenStore.getToken()) {
+//     return { path: '/login', query: { redirect: to.fullPath } }
+//   }
+
+//   // 刷新页面后首次进入：GET /auth/me 恢复会话与权限；失败（含 402）清凭证跳登录
+//   if (!auth.sessionRestored) {
+//     const ok = await auth.restore()
+//     if (!ok) {
+//       return { path: '/login', query: { redirect: to.fullPath } }
+//     }
+//   }
+
+//   // 配置页面权限码后以权限码为准；未配置的历史页面继续使用原角色判断。
+//   if (!canAccessRoute(to, auth)) {
+//     if (to.path === '/403') return true
+//     return { path: '/403' }
+//   }
+
+//   return true
+// })
 
 router.afterEach((to) => {
   document.title = `${to.meta.title || '后台管理'} - 卫君后台管理系统`

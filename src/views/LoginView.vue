@@ -88,7 +88,7 @@ const form = ref({
 const roleDialogVisible = ref(false)
 const roleList = ref([])
 
-const demoAccounts = 'pc_test_admin/oeb9ovYV61I-L_c82a0Gh4hAeUzgl11w（公司管理）；pc_test_multi/YBejxtP7EZBnJoaT0Y8rMBDSUD1ckPw8（多角色选择演示）；admin/1（客服）；admin3/1（驻点）；dev-hospital/1（医院）；deptadmin/1（科室）'
+const demoAccounts = 'pc_test_admin/WvBxKG3b6fevak8w30pFI-oJVnud（公司管理）；pc_test_multi/YBejxtP7EZBnJoaT0Y8rMBDSUD1ckPw8（多角色选择演示）；admin/1（客服）；admin3/1（驻点）；dev-hospital/1（医院）；deptadmin/1（科室）'
 
 const rules = {
   username: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
@@ -109,7 +109,19 @@ const pickPcRoles = (list) =>
 
 const redirectAfterLogin = () => {
   const target = typeof route.query.redirect === 'string' ? route.query.redirect : ''
-  router.replace(target && target.startsWith('/') ? target : '/')
+  const isSafeInternalPath = target.startsWith('/') && !target.startsWith('//')
+  if (isSafeInternalPath) {
+    const resolved = router.resolve(target)
+    const meta = resolved.meta || {}
+    const canAccess = meta.permission
+      ? auth.can(meta.permission)
+      : auth.hasRole(meta.roles)
+    if (resolved.name !== 'forbidden' && canAccess) {
+      router.replace(target)
+      return
+    }
+  }
+  router.replace('/')
 }
 
 // 两步式登录第一步：pcLogin 拿 loginTicket/roles/user

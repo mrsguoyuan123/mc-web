@@ -13,10 +13,18 @@ import {
 import {
   deletePatientsMatchByrelationTypeById,
   getPatientServiceRelationsById,
+  getPatientsHealthGroupStaffOptionsById,
   getStaffPage,
   updatePatientMatchById
 } from '../../../api/index.js'
-import { RELATION_TYPE_TEXT, displayText, formatTime } from '../../../utils/index.js'
+import {
+  RELATION_TYPE_TEXT,
+  displayText,
+  formatTime,
+  getServiceAssignmentPolicy,
+  normalizeServiceStaffOptions
+} from '../../../utils/index.js'
+import { useAuthStore } from '../../../stores/auth.js'
 import VisitServiceRecordDialog from './VisitServiceRecordDialog.vue'
 
 const props = defineProps({
@@ -25,6 +33,8 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['update:visible', 'changed', 'view-communications'])
+const auth = useAuthStore()
+const assignmentPolicy = getServiceAssignmentPolicy(auth)
 
 const loading = ref(false)
 const staffLoading = ref(false)
@@ -158,7 +168,15 @@ const logBeforeText = (row) => resolveLogName(row.beforeId, row.beforeName)
 const logAfterText = (row) => resolveLogName(row.afterId, row.afterName)
 
 const assignTitle = computed(() => (assignType.value === 'CS' ? '更换服务客服' : '更换服务陪诊师'))
-const currentAssignOptions = computed(() => staffOptions.value[assignType.value] || [])
+const currentAssignOptions = computed(() => {
+  const list = staffOptions.value[assignType.value] || []
+  const forcedId = assignmentPolicy.forcedStaffId(assignType.value)
+  if (!forcedId) return list
+  if (list.some((item) => item.id === forcedId)) return list
+  return assignmentPolicy.selfStaff ? [assignmentPolicy.selfStaff, ...list] : list
+})
+const assignLockedToSelf = computed(() => assignmentPolicy.isSelfLocked(assignType.value))
+const canManageRelation = (type) => assignmentPolicy.canAssign(type)
 
 const resetState = () => {
   relations.value = { current: null, logs: [] }
@@ -190,18 +208,43 @@ const loadRelations = async () => {
 const loadStaffOptions = async () => {
   staffLoading.value = true
   try {
-    const [csResult, caregiverResult] = await Promise.allSettled([
-      getStaffPage({ personType: 'CS', status: 1, page: 1, pageSize: 100 }),
-      getStaffPage({ personType: 'CAREGIVER', status: 1, page: 1, pageSize: 100 })
-    ])
-    const csList =
-      csResult.status === 'fulfilled' && Array.isArray(csResult.value?.list) ? csResult.value.list : []
-    const caregiverList =
-      caregiverResult.status === 'fulfilled' && Array.isArray(caregiverResult.value?.list)
-        ? caregiverResult.value.list
-        : []
+    const types = ['CS', 'CAREGIVER']
+    const lists = await Promise.all(
+      types.map(async (type) => {
+        const forcedId = assignmentPolicy.forcedStaffId(type)
+        if (forcedId) return assignmentPolicy.selfStaff ? [assignmentPolicy.selfStaff] : []
+        try {
+          let res
+          if (assignmentPolicy.isCs || assignmentPolicy.isStation) {
+            if (!patientId.value) return []
+            res = await getPatientsHealthGroupStaffOptionsById(patientId.value, {
+              role: type,
+              page: 1,
+              pageSize: 100
+            })
+          } else {
+            res = await getStaffPage({ personType: type, status: 1, page: 1, pageSize: 100 })
+          }
+          return normalizeServiceStaffOptions(res)
+        } catch {
+          try {
+            const fallback = await getStaffPage({
+              personType: type,
+              status: 1,
+              page: 1,
+              pageSize: 100
+            })
+            return normalizeServiceStaffOptions(fallback)
+          } catch {
+            return []
+          }
+        }
+      })
+    )
+    const csList = lists[0]
+    const caregiverList = lists[1]
     staffOptions.value = { CS: csList, CAREGIVER: caregiverList }
-      ;[...csList, ...caregiverList].forEach((item) => {
+    ;[...csList, ...caregiverList].forEach((item) => {
         if (item?.id !== undefined && item?.id !== null) {
           staffNameMap.value[String(item.id)] = item.name || item.username || `人员 ${item.id}`
         }
@@ -213,7 +256,10 @@ const loadStaffOptions = async () => {
 
 const openAssign = (type) => {
   assignType.value = type
-  assignStaffId.value = relationCards.value.find((item) => item.key === type)?.person?.id || ''
+  assignStaffId.value =
+    assignmentPolicy.forcedStaffId(type) ||
+    relationCards.value.find((item) => item.key === type)?.person?.id ||
+    ''
   assignVisible.value = true
 }
 
@@ -224,10 +270,12 @@ const submitAssign = async () => {
   }
   assignSubmitting.value = true
   try {
+    const forcedId = assignmentPolicy.forcedStaffId(assignType.value)
+    const targetStaffId = forcedId || String(assignStaffId.value)
     const params =
       assignType.value === 'CS'
-        ? { csId: String(assignStaffId.value) }
-        : { stationId: String(assignStaffId.value) }
+        ? { csId: String(targetStaffId) }
+        : { stationId: String(targetStaffId) }
     await updatePatientMatchById(patientId.value, params)
     ElMessage.success(assignType.value === 'CS' ? '客服更换成功' : '陪诊师更换成功')
     assignVisible.value = false
@@ -335,13 +383,14 @@ const onClose = () => emit('update:visible', false)
         </div>
 
         <div class="panel-actions">
-          <el-button v-can="'patient:assign'" class="replace-btn" @click="openAssign(card.key)">
+          <el-button v-if="canManageRelation(card.key)" class="replace-btn" @click="openAssign(card.key)">
             <el-icon>
               <Refresh />
             </el-icon>
-            更换{{ card.shortLabel }}
+            {{ assignmentPolicy.isSelfLocked(card.key) ? '绑定本人' : `更换${card.shortLabel}` }}
           </el-button>
-          <el-button v-can="'patient:assign'" plain  type="danger" :disabled="!cardBound(card)" @click="onUnbind(card)">
+          <el-button v-if="canManageRelation(card.key) && !assignmentPolicy.isSelfLocked(card.key)" plain
+            type="danger" :disabled="!cardBound(card)" @click="onUnbind(card)">
             <el-icon>
               <Delete />
             </el-icon>
@@ -393,8 +442,9 @@ const onClose = () => emit('update:visible', false)
       <el-form label-position="top">
         <el-form-item :label="assignType === 'CS' ? '服务客服' : '服务陪诊师'" required>
           <el-select v-model="assignStaffId" class="full-width" filterable :loading="staffLoading"
+            :disabled="assignLockedToSelf"
             :placeholder="assignType === 'CS' ? '请选择客服人员' : '请选择陪诊师'">
-            <el-option v-for="item in currentAssignOptions" :key="String(item.id)"
+            <el-option v-for="item in currentAssignOptions" :key="String(item.id)" :disabled="item.disabled"
               :label="item.name || item.username || `人员 ${item.id}`" :value="String(item.id)" />
             <template #empty>
               <span class="empty-text">暂无可选人员</span>
@@ -404,8 +454,8 @@ const onClose = () => emit('update:visible', false)
       </el-form>
       <template #footer>
         <el-button @click="assignVisible = false">取消</el-button>
-          <el-button v-can="'patient:assign'" type="primary" :loading="assignSubmitting" @click="submitAssign">
-          确认更换
+          <el-button type="primary" :loading="assignSubmitting" @click="submitAssign">
+          {{ assignLockedToSelf ? '确认绑定' : '确认更换' }}
         </el-button>
       </template>
     </el-dialog>

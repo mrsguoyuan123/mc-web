@@ -144,7 +144,9 @@ export function getCsFaq(params = {}) {
 export function createCsCallRecordById(id, data) {
   return http.post(`/cs/patients/${encodeURIComponent(String(id))}/calls`, data)
 }
-
+export function getCsCallRecordById(id, data) {
+  return http.get(`/cs/patients/${encodeURIComponent(String(id))}/calls`, data)
+}
 /**
  * 保存电话回访工作流草稿
  * 路径：PUT /cs/patients/{id}/calls/draft
@@ -199,6 +201,7 @@ export default {
   getCsPatientPhoneStatusById,
   getCsFaq,
   createCsCallRecordById,
+  getCsCallRecordById,
   saveCsCallDraftById,
   getCsCallDraftById,
   clearCsCallDraftById,

@@ -12,7 +12,8 @@ import {
   Moon,
   Refresh,
   RefreshRight,
-  Timer
+  Timer,
+  Delete as DeleteIcon
 } from '@element-plus/icons-vue'
 import {
   getLatestSleepAssessmentByPatientId,
@@ -51,8 +52,7 @@ const questionFormRef = ref()
 const questionForm = reactive(createDefaultQuestionForm())
 const questionRules = {
   content: [{ required: true, message: '请输入题目内容', trigger: 'blur' }],
-  dimension: [{ required: true, message: '请选择评估维度', trigger: 'change' }],
-  type: [{ required: true, message: '请选择题目类型', trigger: 'change' }]
+  dimensions: [{ required: true, validator: validateQuestionDimensions, trigger: 'change' }]
 }
 const adviceEditing = ref(false)
 const adviceDraft = ref('')
@@ -111,7 +111,53 @@ function toArray(response) {
 }
 
 function createDefaultQuestionForm() {
-  return { localId: '', id: '', content: '', dimension: DIMENSION_OPTIONS[0], type: 'single', active: true }
+  return { localId: '', id: '', content: '', dimensions: [''], type: 'single', active: true }
+}
+
+function validateQuestionDimensions(rule, value, callback) {
+  const dimensions = normalizeDimensionList(value)
+  if (!dimensions.length) {
+    callback(new Error('请至少填写一个评估维度'))
+    return
+  }
+  if (dimensions.some((dimension) => dimension.length > 64)) {
+    callback(new Error('每个评估维度不能超过 64 个字符'))
+    return
+  }
+  if (dimensions.join(',').length > 64) {
+    callback(new Error('评估维度总长度不能超过 64 个字符，请精简维度内容'))
+    return
+  }
+  callback()
+}
+
+function normalizeDimensionList(value) {
+  let source = value
+  if (source === undefined || source === null || source === '') return []
+  if (typeof source === 'string') {
+    const parsed = safeParseJson(source, null)
+    if (Array.isArray(parsed)) source = parsed
+    else source = source.split(/[,，、;；\r\n]+/)
+  }
+  if (!Array.isArray(source)) source = [source]
+  const result = []
+  source.forEach((entry) => {
+    if (entry && typeof entry === 'object') {
+      entry = entry.name ?? entry.label ?? entry.dimensionName ?? entry.value ?? ''
+    }
+    String(entry ?? '')
+      .split(/[,，、;；\r\n]+/)
+      .forEach((part) => {
+        const dimension = part.trim()
+        if (dimension && !result.includes(dimension)) result.push(dimension)
+      })
+  })
+  return result
+}
+
+function questionTypeByDimensions(dimensions, originalType = '') {
+  if (dimensions.length > 1) return 'multi'
+  return normalizeQuestionType(originalType) === 'number' ? 'number' : 'single'
 }
 
 function scoreTierText(score) {
@@ -283,16 +329,28 @@ function normalizeQuestionRequired(item) {
   return !['FALSE', '0', 'NO', 'N', 'OPTIONAL'].includes(String(value).toUpperCase())
 }
 
-function inferDimension(item, content) {
-  const explicit = item.dimension || item.dimensionName || item.evalDimension || item.category || item.groupName
-  if (explicit) return String(explicit)
+function inferDimensions(item, content) {
+  const explicit =
+    item.dimensions ??
+    item.dimensionList ??
+    item.dimensionNames ??
+    item.evalDimensions ??
+    item.dimension ??
+    item.dimensionName ??
+    item.evalDimension ??
+    item.category ??
+    item.groupName
+  const dimensions = normalizeDimensionList(explicit)
+  if (dimensions.length) return dimensions
   const text = `${content} ${item.questionCode || item.code || item.key || ''}`
-  return DIMENSION_OPTIONS.find((dimension) => text.includes(dimension)) || DIMENSION_OPTIONS[0]
+  const inferred = DIMENSION_OPTIONS.find((dimension) => text.includes(dimension))
+  return [inferred || DIMENSION_OPTIONS[0]]
 }
 
 function normalizeQuestion(item, index) {
   const content = pickFirst(item, ['content', 'title', 'questionText', 'label', 'name']) || `PSQI 题目 ${index + 1}`
   const type = normalizeQuestionType(item.type || item.questionType || item.inputType || item.answerType)
+  const dimensions = inferDimensions(item, String(content))
   const id = asId(item.id ?? item.questionId ?? item.key) || `local-question-${index}-${Date.now()}`
   // 启停字段以后端 active 为准，兼容 enabled/statusEnabled/status 历史口径
   const activeSource = item.active ?? item.enabled ?? item.statusEnabled
@@ -306,7 +364,8 @@ function normalizeQuestion(item, index) {
     id,
     localId: id,
     content: String(content),
-    dimension: inferDimension(item, String(content)),
+    dimensions,
+    dimension: dimensions.join(','),
     type,
     typeText: questionTypeText(type),
     active,
@@ -514,7 +573,7 @@ function openEditQuestion(row) {
     localId: row.localId,
     id: row.id,
     content: row.content,
-    dimension: row.dimension,
+    dimensions: row.dimensions?.length ? [...row.dimensions] : [''],
     type: row.type,
     active: row.active
   })
@@ -522,14 +581,25 @@ function openEditQuestion(row) {
   nextTick(() => questionFormRef.value?.clearValidate?.())
 }
 
+function addQuestionDimension() {
+  questionForm.dimensions.push('')
+}
+
+function removeQuestionDimension(index) {
+  questionForm.dimensions.splice(index, 1)
+  nextTick(() => questionFormRef.value?.validateField?.('dimensions').catch(() => {}))
+}
+
 // 组装上送题目：保留服务端字段与真实 id，剔除本地占位 id 与纯展示字段；数组顺序即排序
 function buildQuestionPayloads(list) {
   return list.map((item) => {
     const payload = { ...item }
     delete payload.localId
+    delete payload.dimensions
     delete payload.typeText
     delete payload.viewOptions
     delete payload.viewRequired
+    payload.dimension = normalizeDimensionList(payload.dimension).join(',')
     // 后端要求 required 非 null：统一按必填归一化口径转布尔（PSQI 标准题默认必填）
     payload.required = normalizeQuestionRequired(item)
     // 后端要求每题 id 非空：历史 local- 占位或缺失时补临时 Long 型数字 ID（保存后由权威 id 覆盖）
@@ -571,11 +641,14 @@ async function persistQuestions(nextList, successMessage) {
 async function submitQuestion() {
   const valid = await questionFormRef.value?.validate?.().catch(() => false)
   if (!valid) return
+  const dimensions = normalizeDimensionList(questionForm.dimensions)
+  const nextType = questionTypeByDimensions(dimensions, questionForm.type)
   const fields = {
     content: questionForm.content.trim(),
-    dimension: questionForm.dimension,
-    type: questionForm.type,
-    typeText: questionTypeText(questionForm.type),
+    dimensions,
+    dimension: dimensions.join(','),
+    type: nextType,
+    typeText: questionTypeText(nextType),
     active: questionForm.active
   }
   if (questionDialogIsCreate.value) {
@@ -862,7 +935,9 @@ onMounted(loadAll)
           <div class="question-body">
             <p class="question-title">{{ row.content }}</p>
             <div class="question-tags">
-              <span class="q-tag q-tag-dim">{{ row.dimension }}</span>
+              <span v-for="dimension in row.dimensions" :key="dimension" class="q-tag q-tag-dim">
+                {{ dimension }}
+              </span>
               <span v-if="row.viewRequired" class="q-tag q-tag-required">必填</span>
               <span class="q-tag q-tag-type">{{ row.typeText }}</span>
             </div>
@@ -889,36 +964,43 @@ onMounted(loadAll)
       </div>
     </el-card>
 
-    <el-dialog v-model="questionDialogVisible" :title="questionDialogIsCreate ? '新增题目' : '编辑题目'" width="620px"
-      append-to-body destroy-on-close class="question-dialog">
-      <el-form ref="questionFormRef" :model="questionForm" :rules="questionRules" label-position="top">
-        <el-form-item label="题目内容" prop="content">
-          <el-input v-model="questionForm.content" type="textarea" :rows="4" maxlength="300" show-word-limit
-            resize="none" placeholder="请输入题目内容" />
+    <el-dialog v-model="questionDialogVisible" width="500px" append-to-body destroy-on-close
+      class="question-dialog">
+      <template #header>
+        <h2 class="question-dialog-title">{{ questionDialogIsCreate ? '新增题目' : '编辑题目' }}</h2>
+      </template>
+      <el-form ref="questionFormRef" :model="questionForm" :rules="questionRules" label-position="top"
+        hide-required-asterisk class="question-form">
+        <el-form-item label="题目内容" prop="content" class="question-content-item">
+          <el-input v-model="questionForm.content" type="textarea" :rows="4" maxlength="512" resize="none"
+            placeholder="请输入题目内容" />
         </el-form-item>
-        <div class="dialog-form-grid">
-          <el-form-item label="评估维度" prop="dimension">
-            <el-select v-model="questionForm.dimension" placeholder="请选择评估维度" class="full-control">
-              <el-option v-for="dimension in DIMENSION_OPTIONS" :key="dimension" :label="dimension"
-                :value="dimension" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="题目类型" prop="type">
-            <el-select v-model="questionForm.type" placeholder="请选择题目类型" class="full-control">
-              <el-option v-for="type in QUESTION_TYPE_OPTIONS" :key="type.value" :label="type.label"
-                :value="type.value" />
-            </el-select>
-          </el-form-item>
-        </div>
-        <el-form-item>
-          <el-switch v-model="questionForm.active" active-text="启用" inactive-text="停用" />
+        <el-form-item prop="dimensions" class="question-dimensions-item">
+          <template #label>
+            <div class="dimension-form-label">
+              <span>评估维度 <em class="dimension-required">*</em></span>
+              <span class="dimension-type-hint">1 个维度为单选，多个维度为多选</span>
+            </div>
+          </template>
+          <div class="dimension-editor">
+            <div v-for="(dimension, index) in questionForm.dimensions" :key="index" class="dimension-input-row">
+              <el-input v-model="questionForm.dimensions[index]" :placeholder="`请输入评估维度 ${index + 1}`"
+                maxlength="64" @input="questionFormRef?.validateField?.('dimensions').catch(() => {})" />
+              <el-button class="dimension-delete-button" text :icon="Delete" :aria-label="`删除评估维度 ${index + 1}`"
+                @click="removeQuestionDimension(index)" />
+            </div>
+            <button type="button" class="add-dimension-button" @click="addQuestionDimension">
+              <el-icon><Plus /></el-icon>
+              <span>添加评估维度</span>
+            </button>
+          </div>
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="questionDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="questionSaving" @click="submitQuestion">
-          {{ questionDialogIsCreate ? '确认新增' : '确认保存' }}
-        </el-button>
+        <div class="question-dialog-footer">
+          <el-button class="question-cancel-button" @click="questionDialogVisible = false">取消</el-button>
+          <el-button class="question-save-button" type="primary" :loading="questionSaving" @click="submitQuestion">保存</el-button>
+        </div>
       </template>
     </el-dialog>
   </div>
@@ -1276,15 +1358,191 @@ onMounted(loadAll)
   gap: 4px;
 }
 
-.dialog-form-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 14px;
+.question-dialog-title {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.35;
+  font-weight: 700;
+  color: #111827;
 }
 
-.full-control,
-.question-dialog :global(.el-select) {
+.question-form :deep(.el-form-item__label) {
   width: 100%;
+  /* padding: 0 0 10px; */
+  line-height: 1.5;
+  font-size: 16px;
+  /* font-weight: 600; */
+  color: #1f2937;
+}
+
+.question-content-item {
+  margin-bottom: 24px;
+}
+
+.question-content-item :deep(.el-textarea__inner) {
+  min-height: 124px !important;
+  padding:15px  20px;
+  color: #374151;
+  font-size: 17px;
+  line-height: 1.65;
+  background: #f4f5f7;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  box-shadow: none;
+}
+
+.question-content-item :deep(.el-textarea__inner:focus) {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  box-shadow: 0 0 0 1px #cbd5e1;
+}
+
+.question-dimensions-item {
+  margin-bottom: 0;
+}
+
+.dimension-form-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+}
+
+.dimension-required {
+  margin-left: 3px;
+  color: #ef4444;
+  font-style: normal;
+}
+
+.dimension-type-hint {
+  font-size: 13px;
+  font-weight: 400;
+  color: #9ca3af;
+}
+
+.dimension-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+
+.dimension-input-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.dimension-input-row :deep(.el-input) {
+  flex: 1;
+  min-width: 0;
+}
+
+.dimension-input-row :deep(.el-input__wrapper) {
+  height: 40px;
+  padding: 0 18px;
+  background: #f4f5f7;
+  border-radius: 5px;
+  box-shadow: none;
+  transition: background 0.2s, box-shadow 0.2s;
+}
+
+.dimension-input-row :deep(.el-input__wrapper:hover) {
+  background: #eef0f3;
+}
+
+.dimension-input-row :deep(.el-input__wrapper.is-focus) {
+  background: #ffffff;
+  box-shadow: 0 0 0 2px #d1d5db;
+}
+
+.dimension-input-row :deep(.el-input__inner) {
+  height: 52px;
+  font-size: 16px;
+  color: #1f2937;
+}
+
+.dimension-delete-button {
+  flex: 0 0 36px;
+  width: 36px;
+  height: 40px;
+  margin: 0;
+  padding: 0;
+  color: #a8b0bd;
+  font-size: 21px;
+}
+
+.dimension-delete-button:hover,
+.dimension-delete-button:focus {
+  color: #dc2626;
+  background: #fef2f2;
+}
+
+.add-dimension-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  height: 40px;
+  padding: 10px 16px;
+  color: #374151;
+  font-size: 15px;
+  cursor: pointer;
+  background: #ffffff;
+  border: 1px dashed #dfe3e8;
+  border-radius: 10px;
+  transition: color 0.2s, border-color 0.2s, background 0.2s;
+}
+
+.add-dimension-button .el-icon {
+  font-size: 18px;
+}
+
+.add-dimension-button:hover {
+  color: #2563eb;
+  background: #f8fbff;
+  border-color: #93c5fd;
+}
+
+.question-dialog-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+.question-dialog-footer .el-button {
+  min-width: 84px;
+  /* height: 40px; */
+  margin-left: 0;
+  padding: 0 22px;
+  font-size: 16px;
+  border-radius: 10px;
+}
+
+.question-cancel-button {
+  color: #374151;
+  background: #ffffff;
+  border-color: #e5e7eb;
+}
+
+/* .question-save-button {
+  color: #ffffff;
+  background: #070b1a;
+  border-color: #070b1a;
+} */
+
+.question-save-button:hover,
+.question-save-button:focus {
+  color: #ffffff;
+  background: #1f2937;
+  border-color: #1f2937;
+}
+
+.question-form :deep(.el-form-item__error) {
+  padding-top: 5px;
 }
 
 .score-overview {
@@ -1462,9 +1720,41 @@ onMounted(loadAll)
   font-weight: 700;
 }
 
-:global(.sleep-panel .question-dialog .el-dialog) {
-  border-radius: 10px;
+:global(.question-dialog.el-dialog) {
+  padding: 0;
   overflow: hidden;
+  background: #ffffff;
+  border-radius: 16px;
+  box-shadow: 0 24px 70px rgba(15, 23, 42, 0.22);
+}
+
+:global(.question-dialog .el-dialog__header) {
+  padding: 26px 30px 10px;
+  margin-right: 0;
+}
+
+:global(.question-dialog .el-dialog__headerbtn) {
+  top: 24px;
+  right: 26px;
+  width: 32px;
+  height: 32px;
+}
+
+:global(.question-dialog .el-dialog__close) {
+  color: #6b7280;
+  font-size: 22px;
+}
+
+:global(.question-dialog .el-dialog__body) {
+  padding: 14px 30px 10px;
+}
+
+:global(.question-dialog .el-dialog__footer) {
+  padding: 20px 30px 26px;
+}
+
+:global(.question-dialog .el-dialog__headerbtn:hover .el-dialog__close) {
+  color: #111827;
 }
 
 .sleep-top-grid :deep(.el-tag__content) {
@@ -1492,9 +1782,14 @@ onMounted(loadAll)
   }
 
   .dimension-grid,
-  .device-info-grid,
-  .dialog-form-grid {
+  .device-info-grid {
     grid-template-columns: 1fr;
+  }
+
+  .dimension-form-label {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 5px;
   }
 }
 </style>

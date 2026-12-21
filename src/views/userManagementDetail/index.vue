@@ -21,11 +21,17 @@ import {
   getPatientProfileById,
   updatePatientProfileById,
   recognizePatientAttachment,
+  getPatientsHealthGroupStaffOptionsById,
   getStaffPage,
   updatePatientMatchById,
 } from '../../api/index.js'
 import { BASE_URL } from '../../api/frontApikit.js'
-import { displayText } from '../../utils/index.js'
+import {
+  displayText,
+  getServiceAssignmentPolicy,
+  normalizeServiceStaffOptions
+} from '../../utils/index.js'
+import { useAuthStore } from '../../stores/auth.js'
 import EditPatientDoctorDialog from '../userManagement/components/EditPatientDoctorDialog.vue'
 import AttachmentPanel from './components/AttachmentPanel.vue'
 import DietAnalysisPanel from './components/DietAnalysisPanel.vue'
@@ -40,6 +46,8 @@ import CheckReportPanel from './components/CheckReportPanel.vue'
 
 const route = useRoute()
 const router = useRouter()
+const auth = useAuthStore()
+const assignmentPolicy = getServiceAssignmentPolicy(auth)
 
 // URL 通过 query.id 携带患者 id（雪花 ID 字符串）
 const patientId = computed(() => (route.query.id ? String(route.query.id) : ''))
@@ -388,6 +396,7 @@ const roleCards = computed(() => [
         ['matchedCsName', 'csName', 'serviceCsName']
       ) || '未指定',
     action: '指定',
+    canAssign: assignmentPolicy.canAssign('CS'),
     onClick: () => openAssign('CS')
   },
   {
@@ -401,6 +410,7 @@ const roleCards = computed(() => [
         ['matchedCaregiverName', 'caregiverName', 'stationName']
       ) || '未指定',
     action: '指定',
+    canAssign: assignmentPolicy.canAssign('CAREGIVER'),
     onClick: () => openAssign('CAREGIVER')
   }
 ])
@@ -555,15 +565,56 @@ const assignOptions = ref([])
 const assignForm = reactive({ staffId: '' })
 
 const assignTitle = computed(() => (assignType.value === 'CS' ? '指定服务客服' : '指定服务陪诊师'))
+const assignLockedToSelf = computed(() => assignmentPolicy.isSelfLocked(assignType.value))
+
+function currentAssignedStaffId(type) {
+  const keys = type === 'CS'
+    ? ['csId', 'serviceCsId', 'customerServiceId']
+    : ['caregiverId', 'stationId', 'matchedCaregiverId']
+  const nestedKeys = type === 'CS' ? ['customerService', 'cs'] : ['caregiver', 'caregiverInfo', 'station']
+  for (const key of keys) {
+    const value = currentRelation.value?.[key] ?? rawBase.value?.[type === 'CS' ? 'matchedCsId' : 'matchedStationId']
+    if (value !== undefined && value !== null && value !== '') return String(value)
+  }
+  for (const key of nestedKeys) {
+    const value = currentRelation.value?.[key]?.id ?? currentRelation.value?.[key]?.userId
+    if (value !== undefined && value !== null && value !== '') return String(value)
+  }
+  const fallbackKey = type === 'CS' ? 'matchedCsId' : 'matchedStationId'
+  return rawBase.value?.[fallbackKey] ? String(rawBase.value[fallbackKey]) : ''
+}
 
 async function openAssign(type) {
+  if (!assignmentPolicy.canAssign(type)) return
+  const forcedId = assignmentPolicy.forcedStaffId(type)
+  const selectedId = forcedId || currentAssignedStaffId(type)
   assignType.value = type
-  assignForm.staffId = ''
+  assignForm.staffId = selectedId
   assignVisible.value = true
   assignLoading.value = true
   try {
-    const res = await getStaffPage({ personType: type, status: 1, page: 1, pageSize: 100 })
-    assignOptions.value = Array.isArray(res?.list) ? res.list : []
+    let list = []
+    if (forcedId) {
+      list = assignmentPolicy.selfStaff ? [assignmentPolicy.selfStaff] : []
+    } else {
+      try {
+        const res = assignmentPolicy.isCs || assignmentPolicy.isStation
+          ? await getPatientsHealthGroupStaffOptionsById(patientId.value, {
+              role: type,
+              page: 1,
+              pageSize: 100
+            })
+          : await getStaffPage({ personType: type, status: 1, page: 1, pageSize: 100 })
+        list = normalizeServiceStaffOptions(res)
+      } catch {
+        const fallback = await getStaffPage({ personType: type, status: 1, page: 1, pageSize: 100 })
+        list = normalizeServiceStaffOptions(fallback)
+      }
+    }
+    if (selectedId && !list.some((item) => item.id === selectedId)) {
+      list.unshift({ id: selectedId, name: `当前绑定人员 ${selectedId}` })
+    }
+    assignOptions.value = list
   } catch {
     assignOptions.value = []
   } finally {
@@ -578,10 +629,12 @@ const submitAssign = async () => {
   }
   assignSubmitting.value = true
   try {
+    const forcedId = assignmentPolicy.forcedStaffId(assignType.value)
+    const targetStaffId = forcedId || String(assignForm.staffId)
     const params =
       assignType.value === 'CS'
-        ? { csId: String(assignForm.staffId) }
-        : { stationId: String(assignForm.staffId) }
+        ? { csId: targetStaffId }
+        : { stationId: targetStaffId }
     await updatePatientMatchById(patientId.value, params)
     ElMessage.success('指定成功')
     assignVisible.value = false
@@ -802,7 +855,7 @@ onMounted(() => {
               <span class="role-name">{{ card.name }}</span>
             </div>
           </div>
-          <el-button link type="primary" @click="card.onClick">{{ card.action }}</el-button>
+          <el-button v-if="card.canAssign !== false" link type="primary" @click="card.onClick">{{ card.action }}</el-button>
         </div>
       </section>
       <div class="flex-start card-yellow">
@@ -820,7 +873,8 @@ onMounted(() => {
 
       <el-tabs v-model="activeTab" :before-leave="beforeTabLeave" class="detail-tabs">
         <el-tab-pane v-for="tab in TABS" :key="tab.key" :label="tab.label" :name="tab.key">
-          <ServiceRecordPanel v-if="tab.key === 'service'" :patient-id="patientId" />
+          <ServiceRecordPanel v-if="tab.key === 'service'" :patient-id="patientId"
+            :patient-name="rawBase.name" :patient-no="rawBase.medicalRecordNo" />
 
           <AttachmentPanel v-else-if="tab.key === 'attachment'" :patient-id="patientId" />
           <DietAnalysisPanel v-else-if="tab.key === 'diet'" :patient-id="patientId" />
@@ -1268,7 +1322,7 @@ onMounted(() => {
               <section class="info-card">
                 <h2 class="card-title"><el-icon>
                     <ChatLineSquare />
-                  </el-icon>随访记录（查看各项指标汇总）</h2>
+                  </el-icon>复查指标（查看各项指标汇总）</h2>
                 <el-row :gutter="16">
                   <el-col v-for="item in [
                     { key: 'followupDigestive', label: '消化道与营养评估' },
@@ -1326,6 +1380,7 @@ onMounted(() => {
       <el-form label-position="top">
         <el-form-item :label="assignType === 'CS' ? '服务客服' : '服务陪诊师'" required>
           <el-select v-model="assignForm.staffId" class="full-width" filterable :loading="assignLoading"
+            :disabled="assignLockedToSelf"
             :placeholder="assignType === 'CS' ? '请选择客服人员' : '请选择陪诊师'">
             <el-option v-for="item in assignOptions" :key="String(item.id)"
               :label="item.name || item.username || `人员 ${item.id}`" :value="String(item.id)" />

@@ -122,7 +122,7 @@ const genderAge = computed(() => {
             <h3>用户完整资料</h3>
             <el-tag size="small" type="primary" effect="plain">数据来源：用户管理仓</el-tag>
           </div>
-          <!-- 接口未提供：Patient/CsPatientDetail 均无用户编号字段，待后端补 patientCode -->
+        
           <p class="title-sub">
             {{ fieldText(summary.name) }}
             · 用户编号

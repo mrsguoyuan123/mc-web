@@ -1485,7 +1485,7 @@ onBeforeUnmount(() => {
   padding: 40px 0;
 }
 
-/* 通用缺失值（红色「接口未提供」，0 值不受影响） */
+
 .missing-text {
   color: #ef4444;
   font-size: 12px;

@@ -28,15 +28,16 @@ import {
   HEALTH_STATUS_TAG_TYPE,
   displayText,
   formatTime,
+  getServiceAssignmentPolicy,
   toPage,
   healthStatusText,
   normalizeHealthStatus
 } from '../../../utils/index.js'
 import VisitServiceRecordDialog from './VisitServiceRecordDialog.vue'
+import CallDialog from './callDialog.vue'
 import { useAuthStore } from '../../../stores/auth'
 
 const PREVIEW_PAGE_SIZE = 3
-const DIALOG_PAGE_SIZE = 5
 const QUOTA_LOG_PAGE_SIZE = 10
 
 const CALL_STATUS_TEXT = {
@@ -171,6 +172,7 @@ const emit = defineEmits([
   'openEscortServiceRecord'
 ])
 const auth = useAuthStore()
+const assignmentPolicy = getServiceAssignmentPolicy(auth)
 
 const loading = ref({
   risk: false,
@@ -180,7 +182,6 @@ const loading = ref({
   callRecord: false,
   escortService: false
 })
-const callDialogLoading = ref(false)
 const riskAlerts = ref([])
 const communications = ref([])
 const serviceRelations = ref({ current: null, logs: [] })
@@ -197,8 +198,6 @@ const createRecordPage = (pageSize = PREVIEW_PAGE_SIZE) => ({
 })
 const callRecordPage = ref(createRecordPage())
 const visitRecordPage = ref(createRecordPage())
-const callDialogPage = ref(createRecordPage(DIALOG_PAGE_SIZE))
-const dialogLoading = ref({ call: false, visit: false })
 const callDialogVisible = ref(false)
 const visitDialogVisible = ref(false)
 const quotaDialogVisible = ref(false)
@@ -441,16 +440,12 @@ const unreadCount = computed(() => {
   return Number(count) || 0
 })
 
-const callRecordList = computed(() => callRecordPage.value.list)
-const callRecordTotal = computed(() => callRecordPage.value.total)
+const callRecordList = computed(() => callRecordPage.value.list.slice(0, 1))
 const escortServiceList = computed(() => visitRecordPage.value.list)
 const escortServiceTotal = computed(() => visitRecordPage.value.total)
-const callDialogList = computed(() => callDialogPage.value.list)
-const callDialogTotal = computed(() => callDialogPage.value.total)
 const quotaLogList = computed(() => quotaLogPage.value.list)
 const quotaLogTotal = computed(() => quotaLogPage.value.total)
 
-const latestCallRecord = computed(() => (callRecordUnSupport ? null : callRecordList.value[0] || null))
 const latestEscortService = computed(() =>
   escortServiceUnSupport ? null : escortServiceList.value[0] || null
 )
@@ -472,8 +467,6 @@ const resetAll = () => {
   quotaLogs.value = []
   callRecordPage.value = createRecordPage()
   visitRecordPage.value = createRecordPage()
-  callDialogPage.value = createRecordPage(DIALOG_PAGE_SIZE)
-  dialogLoading.value = { call: false, visit: false }
   callDialogVisible.value = false
   visitDialogVisible.value = false
   quotaDialogVisible.value = false
@@ -486,7 +479,6 @@ const resetAll = () => {
   quotaForm.quota = ''
   quotaForm.reason = ''
   quotaFormRef.value?.clearValidate?.()
-  callDialogLoading.value = false
   loading.value = {
     risk: false,
     metric: false,
@@ -539,8 +531,6 @@ const loadDetail = async () => {
   callDialogVisible.value = false
   visitDialogVisible.value = false
   quotaLogDialogVisible.value = false
-  callDialogPage.value = createRecordPage(DIALOG_PAGE_SIZE)
-  dialogLoading.value = { call: false, visit: false }
   quotaLogPage.value = createRecordPage(QUOTA_LOG_PAGE_SIZE)
   loading.value = {
     risk: true,
@@ -596,26 +586,6 @@ watch(patientId, loadDetail, { immediate: true })
 watch(quotaDialogVisible, (visible) => {
   if (visible) resetQuotaForm()
 })
-
-const loadDialogRecordPage = async (isCall, page = 1) => {
-  if (!patientId.value) return
-  const currentId = patientId.value
-  const state = callDialogPage
-  dialogLoading.value.call = true
-  try {
-    const res = await getPatientsServiceRecordsById(currentId, {
-      type: 'CALL',
-      page,
-      pageSize: state.value.pageSize
-    })
-    if (currentId !== patientId.value) return
-    applyRecordPage(state, res?.callRecords ?? res)
-  } catch {
-    if (currentId === patientId.value) applyRecordPage(state, createRecordPage(state.value.pageSize))
-  } finally {
-    if (currentId === patientId.value) dialogLoading.value.call = false
-  }
-}
 
 const loadQuotaLogs = async (page = 1) => {
   if (!patientId.value) return
@@ -722,8 +692,6 @@ const onOpenCallRecord = () => {
   emit('openCallRecord', patient.value)
   if (callRecordUnSupport) return
   callDialogVisible.value = true
-  callDialogPage.value = createRecordPage(DIALOG_PAGE_SIZE)
-  loadDialogRecordPage(true, 1)
 }
 const onOpenEscortServiceRecord = () => {
   emit('openEscortServiceRecord', patient.value)
@@ -732,14 +700,11 @@ const onOpenEscortServiceRecord = () => {
 }
 const onCallDialogClose = () => {
   callDialogVisible.value = false
-  callDialogPage.value = createRecordPage(DIALOG_PAGE_SIZE)
 }
 const onVisitDialogClose = () => {
   visitDialogVisible.value = false
 }
-const onCallPageChange = (page) => loadServiceRecordPage('CALL', page)
 const onVisitPageChange = (page) => loadServiceRecordPage('VISIT', page)
-const onCallDialogPageChange = (page) => loadDialogRecordPage(true, page)
 
 const callStatusText = (status) => CALL_STATUS_TEXT[status] || displayText(status)
 const callStatusType = (status) => {
@@ -871,12 +836,16 @@ const footerActions = [
 const footerPermissionMap = {
   'edit-doctor': 'doctor:patients',
   'group-manage': ['patient:assign', 'chat:assign'],
-  'service-relation': 'patient:assign',
   'view-communications': 'patient:communication',
   'attachment-manage': 'patient:attachment'
 }
 const visibleFooterActions = computed(() =>
-  footerActions.filter((action) => !footerPermissionMap[action.key] || auth.can(footerPermissionMap[action.key]))
+  footerActions.filter((action) => {
+    if (action.key === 'service-relation') {
+      return assignmentPolicy.canAssign('CS') || assignmentPolicy.canAssign('CAREGIVER')
+    }
+    return !footerPermissionMap[action.key] || auth.can(footerPermissionMap[action.key])
+  })
 )
 const onFooter = (action) => emit(action.key, patient.value)
 </script>
@@ -997,6 +966,7 @@ const onFooter = (action) => emit(action.key, patient.value)
                 </el-icon>
                 电话回访记录
               </h3>
+                 <el-button size="small" link @click="onOpenCallRecord">查看全部</el-button>
               <!-- <el-tooltip v-if="callRecordUnSupport" content="当前模块暂无后端接口" placement="top">
                 <span>
                   <el-button size="small" link disabled>查看全部</el-button>
@@ -1004,7 +974,7 @@ const onFooter = (action) => emit(action.key, patient.value)
               </el-tooltip>
               <el-button v-else size="small" link @click="onOpenCallRecord">查看全部</el-button> -->
             </div>
-            <div v-if="callRecordUnSupport" class="unsupport-tip">【接口未提供】</div>
+            <div v-if="callRecordUnSupport" class="unsupport-tip">【暂无】</div>
             <template v-else-if="callRecordList.length">
               <div v-for="item in callRecordList" :key="String(item.id)" class="record-item">
                 <div class="record-topline">
@@ -1021,9 +991,6 @@ const onFooter = (action) => emit(action.key, patient.value)
                 </div>
                 <div v-if="item.failReason" class="record-subline">失败原因：{{ callFailText(item.failReason) }}</div>
               </div>
-              <el-pagination v-if="callRecordTotal > callRecordPage.pageSize" small background
-                layout="total, prev, pager, next" :total="callRecordTotal" :current-page="callRecordPage.page"
-                :page-size="callRecordPage.pageSize" :pager-count="5" @current-change="onCallPageChange" />
             </template>
             <div v-else class="empty-tip">暂无电话回访记录</div>
           </div>
@@ -1038,12 +1005,8 @@ const onFooter = (action) => emit(action.key, patient.value)
                 </el-icon>
                 驻点陪诊 / 上门服务
               </h3>
-              <el-tooltip v-if="escortServiceUnSupport" content="当前模块暂无后端接口" placement="top">
-                <span>
-                  <el-button size="small" link disabled>查看全部</el-button>
-                </span>
-              </el-tooltip>
-              <el-button v-else size="small" link @click="onOpenEscortServiceRecord">查看全部</el-button>
+
+              <el-button  size="small" link @click="onOpenEscortServiceRecord">查看全部</el-button>
             </div>
             <div v-if="escortServiceUnSupport" class="unsupport-tip">【接口未提供】</div>
             <template v-else-if="escortServiceList.length">
@@ -1084,44 +1047,15 @@ const onFooter = (action) => emit(action.key, patient.value)
       </el-button>
     </footer>
 
-    <el-dialog v-model="callDialogVisible" class="service-record-dialog call-record-dialog"
-      :title="`电话回访记录 · ${patientName}`" width="720px" append-to-body @close="onCallDialogClose">
-      <div v-loading="dialogLoading.call" class="dialog-body">
-        <template v-if="callDialogList.length">
-          <article v-for="item in callDialogList" :key="String(item.id)" class="dialog-record-card call-dialog-card">
-            <div class="dialog-card-head">
-              <div class="dialog-title-wrap">
-                <el-icon class="dialog-title-icon">
-                  <Phone />
-                </el-icon>
-                <div>
-                  <h4>电话回访记录</h4>
-                  <p>{{ formatTime(item.createTime, true) }}</p>
-                </div>
-              </div>
-              <el-tag :type="callStatusType(item.callStatus)" effect="light" size="small">
-                {{ callStatusText(item.callStatus) }}
-              </el-tag>
-            </div>
-            <el-descriptions :column="2" border size="small" class="record-descriptions">
-              <el-descriptions-item v-for="row in callDialogRows(item)" :key="row.label" :label="row.label"
-                :span="row.wide ? 2 : 1">
-                {{ row.value }}
-              </el-descriptions-item>
-            </el-descriptions>
-          </article>
-        </template>
-        <el-empty v-else description="暂无电话回访记录" :image-size="80" />
-      </div>
-      <template #footer>
-        <div class="dialog-footer-bar">
-          <el-pagination v-if="callDialogTotal > DIALOG_PAGE_SIZE" small background layout="total, prev, pager, next"
-            :total="callDialogTotal" :current-page="callDialogPage.page" :page-size="callDialogPage.pageSize"
-            :pager-count="5" @current-change="onCallDialogPageChange" />
-          <el-button type="primary" plain @click="callDialogVisible = false">关闭</el-button>
-        </div>
-      </template>
-    </el-dialog>
+    <CallDialog
+      v-model:visible="callDialogVisible"
+      :patient-id="patientId"
+      :patient-name="patientName"
+      :patient-no="patient.medicalRecordNo || patient.patientNo"
+      :record-id="callRecordList[0]?.id"
+      :cs-name="csName"
+      @close="onCallDialogClose"
+    />
 
     <VisitServiceRecordDialog v-model:visible="visitDialogVisible" :record="patient" />
 

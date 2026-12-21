@@ -654,8 +654,7 @@ const handleSave = async () => {
 </script>
 
 <template>
-  <el-drawer v-model="drawerVisible" :size="600" :close-on-click-modal="false" append-to-body
-    class="role-edit-drawer">
+  <el-drawer v-model="drawerVisible" :size="600" :close-on-click-modal="false" append-to-body class="role-edit-drawer">
     <template #header>
       <div class="drawer-head">
         <span class="head-icon"><el-icon>
@@ -682,8 +681,8 @@ const handleSave = async () => {
       </el-tabs>
 
       <!-- 基本信息 -->
-        <el-form v-if="currentTab === 'basic'" ref="formRef" :model="form" :rules="rules" :disabled="!canSaveCurrentTab" label-position="top"
-        class="role-form">
+      <el-form v-if="currentTab === 'basic'" ref="formRef" :model="form" :rules="rules" :disabled="!canSaveCurrentTab"
+        label-position="top" class="role-form">
         <div v-if="isEdit && isSystem" class="lock-tip">
           <el-icon>
             <Lock />
@@ -787,7 +786,8 @@ const handleSave = async () => {
           </button>
         </div>
 
-        <el-alert type="warning" :closable="false" show-icon title="权限保存为全量覆盖：未勾选的权限将被收回。" class="perm-alert mini-alert" />
+        <el-alert type="warning" :closable="false" show-icon title="权限保存为全量覆盖：未勾选的权限将被收回。"
+          class="perm-alert mini-alert" />
 
         <el-empty v-if="!permLoading && !filteredPermTree.length" description="暂无权限数据" :image-size="80" />
         <el-tree v-else ref="treeRef" :data="filteredPermTree" node-key="code" show-checkbox highlight-current
@@ -824,24 +824,27 @@ const handleSave = async () => {
 
         <!-- 自定义范围：按医院 / 科室 / 驻点 / 人员组合授权，结果写入 scopeJson -->
         <div v-if="dataScopeForm.dataScope === 'CUSTOM'" v-loading="customOptionsLoading" class="custom-scope">
-          <el-alert type="info" :closable="false" show-icon
-            title="支持按医院、科室、驻点和人员组合授权，均可多选；选中结果会保存到 scopeJson。" class="custom-alert  mini-alert" />
+          <el-alert type="info" :closable="false" show-icon title="支持按医院、科室、驻点和人员组合授权，均可多选；选中结果会保存到 scopeJson。"
+            class="custom-alert  mini-alert" />
           <div class="custom-fields">
-            <el-select v-model="customScopeForm.hospitalIds" multiple filterable clearable collapse-tags collapse-tags-tooltip
-              class="custom-field" placeholder="选择医院" @change="syncScopeJson">
-              <el-option v-for="item in hospitalOptions" :key="String(item.id)" :label="item.name" :value="String(item.id)" />
+            <el-select v-model="customScopeForm.hospitalIds" multiple filterable clearable collapse-tags
+              collapse-tags-tooltip class="custom-field" placeholder="选择医院" @change="syncScopeJson">
+              <el-option v-for="item in hospitalOptions" :key="String(item.id)" :label="item.name"
+                :value="String(item.id)" />
             </el-select>
-            <el-select v-model="customScopeForm.departmentIds" multiple filterable clearable collapse-tags collapse-tags-tooltip
-              class="custom-field" placeholder="选择科室" @change="syncScopeJson">
-              <el-option v-for="item in departmentOptions" :key="String(item.id)" :label="item.name" :value="String(item.id)" />
+            <el-select v-model="customScopeForm.departmentIds" multiple filterable clearable collapse-tags
+              collapse-tags-tooltip class="custom-field" placeholder="选择科室" @change="syncScopeJson">
+              <el-option v-for="item in departmentOptions" :key="String(item.id)" :label="item.name"
+                :value="String(item.id)" />
             </el-select>
-            <el-select v-model="customScopeForm.stationIds" multiple filterable clearable collapse-tags collapse-tags-tooltip
-              class="custom-field" placeholder="选择驻点" @change="syncScopeJson">
+            <el-select v-model="customScopeForm.stationIds" multiple filterable clearable collapse-tags
+              collapse-tags-tooltip class="custom-field" placeholder="选择驻点" @change="syncScopeJson">
               <el-option v-for="name in stationOptions" :key="name" :label="name" :value="name" />
             </el-select>
-            <el-select v-model="customScopeForm.staffIds" multiple filterable clearable collapse-tags collapse-tags-tooltip
-              class="custom-field" placeholder="选择人员" @change="syncScopeJson">
-              <el-option v-for="item in staffOptions" :key="String(item.id)" :label="item.name" :value="String(item.id)" />
+            <el-select v-model="customScopeForm.staffIds" multiple filterable clearable collapse-tags
+              collapse-tags-tooltip class="custom-field" placeholder="选择人员" @change="syncScopeJson">
+              <el-option v-for="item in staffOptions" :key="String(item.id)" :label="item.name"
+                :value="String(item.id)" />
             </el-select>
           </div>
           <div v-if="formattedScopeJson && hasCustomSelection" class="scope-json-box">
@@ -891,8 +894,8 @@ const handleSave = async () => {
           </el-table-column>
           <el-table-column label="账号状态" min-width="90" align="center">
             <template #default="{ row }">
-              <el-tag v-if="!statusField(row).missing && !isMissing(row.status)" :type="statusField(row).enabled ? 'success' : 'info'"
-                size="small" effect="light">
+              <el-tag v-if="!statusField(row).missing && !isMissing(row.status)"
+                :type="statusField(row).enabled ? 'success' : 'info'" size="small" effect="light">
                 {{ statusField(row).text }}
               </el-tag>
               <span v-else :class="{ missing: statusField(row).missing }">{{ statusField(row).text }}</span>
@@ -913,8 +916,8 @@ const handleSave = async () => {
     <template #footer>
       <div class="drawer-footer">
         <el-button @click="drawerVisible = false">取消</el-button>
-        <el-button v-if="currentTab !== 'staff' && canSaveCurrentTab" type="primary" class="save-btn" :loading="submitting"
-          @click="handleSave">
+        <el-button v-if="currentTab !== 'staff' && canSaveCurrentTab" type="primary" class="save-btn"
+          :loading="submitting" @click="handleSave">
           {{ saveButtonText }}
         </el-button>
       </div>
@@ -927,6 +930,7 @@ const handleSave = async () => {
   display: flex;
   align-items: center;
   gap: 12px;
+  padding-bottom: 10px;
 }
 
 .head-icon {
@@ -973,6 +977,7 @@ const handleSave = async () => {
   margin-bottom: 16px;
   /* font-size: 13px; */
 }
+
 .mini-alert :deep(.el-alert__title) {
   font-size: 12px !important;
   font-weight: 400 !important;
@@ -1057,10 +1062,10 @@ const handleSave = async () => {
   gap: 10px;
 }
 
-.save-btn.el-button {
+/* .save-btn.el-button {
   background: #111827;
   border-color: #111827;
-}
+} */
 
 .save-btn.el-button:hover,
 .save-btn.el-button:focus {
@@ -1345,6 +1350,4 @@ const handleSave = async () => {
   color: #ef4444;
   font-size: 13px;
 }
-
-
 </style>

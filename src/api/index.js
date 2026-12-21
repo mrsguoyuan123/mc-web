@@ -25,7 +25,7 @@ export { getConsultationPage, createConsultation, getConsultationById, getConsul
 export { getConversationPage, getConversationWorkspaceById, getConversationAiAnalysisById, getConversationById, getConversationStats, getMyConversations, getEnabledReplyTemplates, createReplyTemplate, getReplyTemplatePage, updateReplyTemplateById, deleteReplyTemplateById, updateReplyTemplateStatusById, updateReplyTemplateBatchStatus, updateReplyTemplateBatchDiseases, recordReplyTemplateUseById, getReplyTemplateUsageLogsById, getReplyTemplateCreatorOptions, updateConversationStatusById, updateConversationPriorityById, getConversationMessagesById, sendConversationMessageById, editConversationMessageById, auditConversationById, markConversationReadById, requestManualServiceById, evaluateConversationById, sendMyConversationMessageById, submitMyConversationEvaluationById, requestMyManualServiceById, getManualServiceRequests, acceptManualServiceRequestById, getConversations, getConversationsStats, getConversationsById, auditConversationsById, getConversationsDoctorsById, updateConversationsDoctorsById, createConversationsEvaluationById, createConversationsManualServiceById, getConversationsMessagesById, createConversationsMessagesById, updateConversationsMessagesBymessageIdById, updateConversationsPriorityById, createConversationsReadById, updateConversationsStatusById, getConversationsWorkspaceById, updateManualServiceRequestsById, getMeConversations, createMeConversationsEvaluationById, createMeConversationsManualServiceById, createMeConversationsMessagesById, getReplyTemplates, createReplyTemplates, getReplyTemplatesAll, updateReplyTemplatesBatchStatus, deleteReplyTemplatesById, updateReplyTemplatesById, updateReplyTemplatesStatusById, getReplyTemplatesUsageLogsById, createReplyTemplatesUseById } from './modules/conversation.js'
 
 /* 客服模块（9 个） */
-export { getCsPatientPage, getCsStats, getCsPatientById, getCsPatientAiSummaryById, getCsPatientAiPredictionById, getCsPatientPhoneStatusById, getCsFaq, createCsCallRecordById, saveCsCallDraftById, getCsCallDraftById, clearCsCallDraftById, startCsCallById, getCsPatients, getCsPatientsById, getCsPatientsAiPredictionById, getCsPatientsAiSummaryById, createCsPatientsCallById, createCsPatientsCallsById, getCsPatientsPhoneStatusById,getCsCallAssigneesById } from './modules/cs.js'
+export { getCsPatientPage, getCsStats, getCsPatientById, getCsPatientAiSummaryById, getCsPatientAiPredictionById, getCsPatientPhoneStatusById, getCsFaq, createCsCallRecordById,getCsCallRecordById, saveCsCallDraftById, getCsCallDraftById, clearCsCallDraftById, startCsCallById, getCsPatients, getCsPatientsById, getCsPatientsAiPredictionById, getCsPatientsAiSummaryById, createCsPatientsCallById, createCsPatientsCallsById, getCsPatientsPhoneStatusById,getCsCallAssigneesById } from './modules/cs.js'
 
 /* 数据看板模块（18 个） */
 export { getDashboardOverview, getDashboardServiceTrend, getDashboardServiceActivity, getDashboardKnowledgeGraph, getDashboardFocusNode, getDashboardAnomalies, getDashboardLiveEvents, getDashboardFilters, getHospitalDashboardSummary, getHospitalDashboardTrends, getHospitalDepartmentDistribution, getHospitalDailyActivity, getHospitalEfficiency, getDepartmentDashboardSummary, getDepartmentDashboardTrends, getDepartmentDailyConsultations, getDepartmentHourlyDistribution, getDepartmentEfficiency, getDepartmentDashboardDailyConsultations, getDepartmentDashboardEfficiency, getDepartmentDashboardHourlyDistribution, getHospitalDashboardDailyActivity, getHospitalDashboardDepartments, getHospitalDashboardEfficiency } from './modules/dashboard.js'
@@ -86,8 +86,14 @@ export {
   getDietSixMeals,
   saveDietSixMeals,
   resetDietSixMeals,
-  uploadDietSixMealMedia
+  uploadDietSixMealMedia,
+  getMeDietSixMeals,
+  uploadAppArticlesMedia,
+  updateAppArticlesFirstEducationById
 } from './modules/app.js'
+
+/* 患者归档与恢复 */
+export { archivePatientById, restorePatientById } from './modules/patient.js'
 
 /* 睡眠评估建议重新生成 */
 export { regenerateSleepAssessmentAdviceById } from './modules/health.js'

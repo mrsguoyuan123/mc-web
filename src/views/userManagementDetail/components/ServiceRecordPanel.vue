@@ -5,6 +5,7 @@ import {
   Camera,
   ChatLineSquare,
   Clock,
+  FirstAidKit,
   Location,
   Phone,
   Picture,
@@ -23,12 +24,34 @@ import {
   safeParseJson,
   toPage
 } from '../../../utils/index.js'
+import CallDialog from '../../userManagement/components/callDialog.vue'
 
 const FILTER_OPTIONS = [
   { label: '全部', value: 'ALL' },
   { label: '电话回访', value: 'CALL' },
-  { label: '上门服务', value: 'VISIT' }
+  { label: '上门服务', value: 'VISIT' },
+  { label: '院内陪诊', value: 'ESCORT' }
 ]
+
+const ESCORT_SERVICE_TYPE_TEXT = {
+  HOSPITAL_ESCORT: '院内陪诊',
+  FOLLOW_UP_ESCORT: '复诊陪诊',
+  EXAM_ESCORT: '检查陪同',
+  MEDICATION_PICKUP: '取药陪同'
+}
+
+const ESCORT_PERIOD_TEXT = {
+  MORNING: '上午',
+  AFTERNOON: '下午',
+  FULLDAY: '全天'
+}
+
+const OTHER_SITUATION_TEXT = {
+  NORMAL: '正常',
+  EMPTY_NESTER: '空巢老人',
+  MOBILITY_IMPAIRED: '行动不便',
+  OTHER: '其他'
+}
 
 const CALL_STATUS_TEXT = {
   SUCCESS: '已接通',
@@ -54,6 +77,14 @@ const props = defineProps({
   patientId: {
     type: [String, Number],
     default: ''
+  },
+  patientName: {
+    type: String,
+    default: ''
+  },
+  patientNo: {
+    type: [String, Number],
+    default: ''
   }
 })
 
@@ -61,20 +92,26 @@ const activeType = ref('ALL')
 const loading = ref(false)
 const callList = ref([])
 const visitList = ref([])
+const escortList = ref([])
 const callTotal = ref(0)
 const visitTotal = ref(0)
+const escortTotal = ref(0)
 const viewerVisible = ref(false)
 const viewerUrls = ref([])
 const viewerIndex = ref(0)
+const callWorkflowVisible = ref(false)
+const activeCallRecord = ref(null)
 let requestSeq = 0
 
 const showCallSection = computed(() => ['ALL', 'CALL'].includes(activeType.value))
 const showVisitSection = computed(() => ['ALL', 'VISIT'].includes(activeType.value))
+const showEscortSection = computed(() => ['ALL', 'ESCORT'].includes(activeType.value))
 const unifiedEmpty = computed(() => {
   if (loading.value) return false
   if (activeType.value === 'CALL') return !callList.value.length
   if (activeType.value === 'VISIT') return !visitList.value.length
-  return !callList.value.length && !visitList.value.length
+  if (activeType.value === 'ESCORT') return !escortList.value.length
+  return !callList.value.length && !visitList.value.length && !escortList.value.length
 })
 
 const firstDefined = (...values) => values.find((value) => value !== undefined)
@@ -194,6 +231,45 @@ const visitTimeValue = (item) => {
 
 const visitContentValue = (item) => firstDefined(item.content, item.remark, item.note)
 
+const escortServiceType = (item) =>
+  firstPresent(
+    item.serviceTypeText,
+    item.booking?.serviceTypeText,
+    item.booking?.serviceType,
+    item.serviceType
+  )
+
+const escortDepartment = (item) =>
+  firstPresent(item.booking?.departmentName, item.departmentName)
+
+const escortServiceDate = (item) =>
+  firstPresent(item.booking?.serviceDate, item.serviceDate, item.checkoutAt, item.createTime)
+
+const escortPeriod = (item) => {
+  const period = firstPresent(item.booking?.period, item.period)
+  return period ? enumText(ESCORT_PERIOD_TEXT, period) : ''
+}
+
+const escortOtherSituation = (item) => enumText(OTHER_SITUATION_TEXT, item.otherSituation)
+
+const escortFeedback = (item) =>
+  firstPresent(item.recoveryDescription, item.specialFeedback, item.content)
+
+const escortRemark = (item) => firstPresent(item.booking?.remark, item.remark)
+
+const escortPhotos = (item) => {
+  const originalPhotos = item.photoCheck?.originalPhotos
+  if (Array.isArray(originalPhotos) && originalPhotos.length) {
+    return normalizePhotoList(originalPhotos)
+  }
+  const photos = item.photoCheck?.photos
+  if (Array.isArray(photos) && photos.length) return normalizePhotoList(photos)
+  return normalizePhotoList(item.checkins || [])
+}
+
+const checkinTimeText = (checkin) =>
+  fieldText(firstPresent(checkin?.capturedAt, checkin?.createTime), formatTime)
+
 const hasLeftTrace = (item) => !!item.leftTrace
 
 const calcServiceDurationMin = (item) => {
@@ -231,8 +307,10 @@ async function loadRecords() {
   if (!props.patientId) {
     callList.value = []
     visitList.value = []
+    escortList.value = []
     callTotal.value = 0
     visitTotal.value = 0
+    escortTotal.value = 0
     return
   }
 
@@ -249,16 +327,21 @@ async function loadRecords() {
 
     const callPage = toPage(res?.callRecords)
     const visitPage = toPage(res?.visitRecords)
-    callList.value = activeType.value === 'VISIT' ? [] : callPage.list
-    visitList.value = activeType.value === 'CALL' ? [] : visitPage.list
-    callTotal.value = activeType.value === 'VISIT' ? 0 : callPage.total
-    visitTotal.value = activeType.value === 'CALL' ? 0 : visitPage.total
+    const escortPage = toPage(res?.escortRecords)
+    callList.value = ['VISIT', 'ESCORT'].includes(activeType.value) ? [] : callPage.list
+    visitList.value = ['CALL', 'ESCORT'].includes(activeType.value) ? [] : visitPage.list
+    escortList.value = ['CALL', 'VISIT'].includes(activeType.value) ? [] : escortPage.list
+    callTotal.value = ['VISIT', 'ESCORT'].includes(activeType.value) ? 0 : callPage.total
+    visitTotal.value = ['CALL', 'ESCORT'].includes(activeType.value) ? 0 : visitPage.total
+    escortTotal.value = ['CALL', 'VISIT'].includes(activeType.value) ? 0 : escortPage.total
   } catch (err) {
     if (seq === requestSeq && id === String(props.patientId)) {
       callList.value = []
       visitList.value = []
+      escortList.value = []
       callTotal.value = 0
       visitTotal.value = 0
+      escortTotal.value = 0
       ElMessage.error(err?.message || '服务记录加载失败')
     }
   } finally {
@@ -275,6 +358,11 @@ function openPhotos(urls) {
   viewerVisible.value = true
 }
 
+const openCallWorkflow = (item) => {
+  activeCallRecord.value = item
+  callWorkflowVisible.value = true
+}
+
 watch(() => props.patientId, () => loadRecords())
 watch(activeType, () => loadRecords())
 onMounted(loadRecords)
@@ -287,7 +375,7 @@ onMounted(loadRecords)
         <span class="title">服务记录</span>
         <span class="tip">超级管理员可查看全部记录；客服和驻点仅能看到其负责用户的记录。</span>
       </div>
-      <el-radio-group v-model="activeType" size="small">
+      <el-radio-group v-model="activeType">
         <el-radio-button v-for="opt in FILTER_OPTIONS" :key="opt.value" :label="opt.value">
           {{ opt.label }}
         </el-radio-button>
@@ -348,6 +436,10 @@ onMounted(loadRecords)
                 {{ fieldText(item.followUpDemand) }}
               </p>
             </div>
+          </div>
+          <div class="card-footer flex-between">
+            <div class="font-info">问题处理：部分解决 · 再次回访：需要</div>
+            <el-button type="primary" plain @click="openCallWorkflow(item)">查看完整工作流</el-button>
           </div>
         </div>
       </div>
@@ -415,6 +507,88 @@ onMounted(loadRecords)
         </div>
       </div>
     </section>
+
+    <!-- 院内陪诊列表 -->
+    <section v-if="showEscortSection && escortList.length" class="record-section">
+      <div class="section-title">
+        <el-icon>
+          <FirstAidKit />
+        </el-icon>
+        <span>院内陪诊记录</span>
+        <span class="count">（{{ escortTotal }} 条）</span>
+      </div>
+      <div class="record-card-list">
+        <div v-for="item in escortList" :key="recordId(item)" class="record-card escort-card">
+          <div class="card-head">
+            <div class="head-left">
+              <div>
+                <el-icon class="icon-escort">
+                  <FirstAidKit />
+                </el-icon>
+                <span class="staff-name">{{ fieldText(visitCaregiverValue(item)) }}</span>
+                <el-tag :type="visitStatusType(item.taskCompleted)" size="small">
+                  {{ enumText(TASK_COMPLETED_TEXT, item.taskCompleted) }}
+                </el-tag>
+                <el-tag v-if="escortServiceType(item)" type="primary" effect="plain" size="small">
+                  {{ enumText(ESCORT_SERVICE_TYPE_TEXT, escortServiceType(item)) }}
+                </el-tag>
+              </div>
+              <div class="font-info">
+                <span>{{ formatTime(item.createTime) }}</span>
+                <span v-if="escortDepartment(item)">{{ escortDepartment(item) }}</span>
+                <span v-if="calcServiceDurationMin(item) !== null && calcServiceDurationMin(item) !== undefined">
+                  服务 {{ formatDuration(calcServiceDurationMin(item)) }}
+                </span>
+              </div>
+            </div>
+            <div class="head-right">
+              <span class="time">{{ fieldText(escortServiceDate(item), formatTime) }}</span>
+              <span v-if="escortPeriod(item)" class="area">· {{ escortPeriod(item) }}</span>
+              <el-tag v-if="item.traceComplete" size="small" type="warning" effect="plain">已留痕</el-tag>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="escort-info">
+              <span>就诊科室：{{ fieldText(escortDepartment(item)) }}</span>
+              <span>其他情况：{{ escortOtherSituation(item) }}</span>
+              <span v-if="item.booking?.meetingPoint">集合地点：{{ item.booking.meetingPoint }}</span>
+            </div>
+            <div class="visit-row">
+              <div class="checkin-block">
+                <div class="checkin-title">打卡记录</div>
+                <div v-for="ck in checkinsOf(item)" :key="ck.id ?? ck.capturedAt" class="checkin-item">
+                  <span>{{ checkinTimeText(ck) }}</span>
+                  <span>{{ fieldText(ck.address) }}</span>
+                </div>
+              </div>
+              <div v-if="escortPhotos(item).length" class="photo-block">
+                <div class="photo-title">现场拍照</div>
+                <div class="photo-action" @click="openPhotos(escortPhotos(item))">
+                  {{ escortPhotos(item).length }} 张照片已归档
+                  <el-icon>
+                    <Picture />
+                  </el-icon>
+                </div>
+              </div>
+            </div>
+            <p v-if="escortFeedback(item)" class="content">
+              服务反馈：{{ fieldText(escortFeedback(item)) }}
+            </p>
+            <p v-if="escortRemark(item)" class="follow">预约备注：{{ fieldText(escortRemark(item)) }}</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <CallDialog
+      v-model:visible="callWorkflowVisible"
+      :patient-id="patientId"
+      :patient-name="patientName"
+      :patient-no="patientNo"
+      :record-id="activeCallRecord?.id"
+      :initial-record="activeCallRecord"
+      :cs-name="activeCallRecord?.csName || activeCallRecord?.operatorName || ''"
+    />
 
     <!-- 图片预览 -->
     <el-image-viewer v-if="viewerVisible" :url-list="viewerUrls" :initial-index="viewerIndex"
@@ -523,6 +697,11 @@ onMounted(loadRecords)
   margin-right: 5px;
 }
 
+.icon-escort {
+  color: #16a34a;
+  margin-right: 5px;
+}
+
 .staff-name {
   font-weight: 500;
 }
@@ -578,6 +757,15 @@ onMounted(loadRecords)
   margin-bottom: 4px;
 }
 
+.escort-info {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-bottom: 10px;
+  color: #555;
+  font-size: 13px;
+}
+
 .checkin-item {
   font-size: 13px;
   color: #444;
@@ -602,5 +790,9 @@ onMounted(loadRecords)
   gap: 10px;
   color: #666;
   font-size: 13px;
+}
+.card-footer{
+  padding-top: 10px;
+  border-top: 1px solid #eee;
 }
 </style>

@@ -6,10 +6,12 @@ import {
   deleteAppArticlesById,
   getAppArticlesAll,
   getDictDepartments,
+  updateAppArticlesFirstEducationById,
   updateAppArticlesById,
-  uploadFile
+  uploadAppArticlesMedia
 } from '../../api/index.js'
-import { formatDate } from '../../utils/index.js'
+import { formatDate, resolveFileUrl } from '../../utils/index.js'
+import RichTextEditor from '../../components/RichTextEditor.vue'
 
 const ARTICLE_TYPE = 'ARTICLE'
 const SUMMARY_PREFIX = '【摘要】'
@@ -95,6 +97,7 @@ function departmentNameOf(article, map) {
 function buildArticlePayload(form, original) {
   const origin = { ...(original || {}) }
   delete origin.id
+  delete origin.firstEducation
   return {
     ...origin,
     type: ARTICLE_TYPE,
@@ -107,6 +110,10 @@ function buildArticlePayload(form, original) {
     enabled: Number(form.enabled) === 0 ? 0 : 1,
     publishDate: form.publishDate || today()
   }
+}
+
+function isFirstEducation(article) {
+  return article?.firstEducation === true || article?.firstEducation === 1 || article?.firstEducation === '1'
 }
 
 function createEmptyForm() {
@@ -145,13 +152,22 @@ function validateCover(_rule, value, callback) {
   const url = String(value || '').trim()
   if (!url) {
     callback(new Error('请填写或上传封面图片 URL'))
-  } else if (!/^https?:\/\//i.test(url)) {
-    callback(new Error('封面地址必须以 http 或 https 开头'))
+  } else if (!/^https?:\/\//i.test(url) && (!url.startsWith('/') || url.startsWith('//'))) {
+    callback(new Error('请输入 http(s) 地址或以 / 开头的文件路径'))
   } else if (/\.svg(?:\?|#|$)/i.test(url)) {
     callback(new Error('建议使用 png、jpg 等小程序兼容图片，不使用 svg'))
   } else {
     callback()
   }
+}
+
+function validateBody(_rule, value, callback) {
+  const template = document.createElement('template')
+  template.innerHTML = String(value || '')
+  const hasText = Boolean(template.content.textContent?.trim())
+  const hasMedia = Boolean(template.content.querySelector('img, video'))
+  if (!hasText && !hasMedia) callback(new Error('请输入宣教正文'))
+  else callback()
 }
 
 function buildPreviewModel(form, map) {
@@ -206,13 +222,6 @@ const stats = computed(() => [
   { label: '展示中文章', value: articles.value.filter((item) => Number(item.enabled) === 1).length, icon: 'View' },
   { label: '停用文章', value: articles.value.filter((item) => Number(item.enabled) === 0).length, icon: 'Hide' }
 ])
-const globalFirstEnabledId = computed(() => {
-  const enabledList = articles.value.filter(item => Number(item.enabled) === 1)
-  if (!enabledList.length) return null
-  enabledList.sort((a, b) => sortNumberOf(a) - sortNumberOf(b))
-  return String(enabledList[0].id)
-})
-
 async function fetchAll() {
   loading.value = true
   try {
@@ -261,13 +270,46 @@ async function toggleEnabled(row, value) {
   if (togglingId.value) return
   togglingId.value = String(row.id)
   try {
-    await updateAppArticlesById(String(row.id), { ...row, enabled: value ? 1 : 0 })
+    const payload = { ...row, enabled: value ? 1 : 0 }
+    delete payload.firstEducation
+    await updateAppArticlesById(String(row.id), payload)
     ElMessage.success(value ? '已开启展示' : '已关闭展示')
     await fetchAll()
   } catch (error) {
     ElMessage.error(error?.message || '状态更新失败')
   } finally {
     togglingId.value = ''
+  }
+}
+
+const firstEducationSavingId = ref('')
+
+async function toggleFirstEducation(row) {
+  const nextValue = !isFirstEducation(row)
+  if (nextValue && !String(row.surgeryType || '').trim()) {
+    ElMessage.warning('请先编辑并填写与患者档案一致的具体术式，再设为首位宣教')
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      nextValue
+        ? `确定将“${row.title}”设为该术式的唯一首位宣教吗？同术式原有首位文章将自动替换。`
+        : `确定取消“${row.title}”的首位宣教标识吗？取消后仍按原排序规则展示。`,
+      nextValue ? '设为首位宣教？' : '取消首位宣教？',
+      { type: 'warning', confirmButtonText: '确认', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  firstEducationSavingId.value = String(row.id)
+  try {
+    await updateAppArticlesFirstEducationById(String(row.id), nextValue)
+    ElMessage.success(nextValue ? '已设为首位宣教' : '已取消首位宣教')
+    await fetchAll()
+  } catch (error) {
+    ElMessage.error(error?.message || '首位宣教设置失败')
+  } finally {
+    firstEducationSavingId.value = ''
   }
 }
 
@@ -298,6 +340,7 @@ const editingArticle = ref(null)
 const previewVisible = ref(false)
 const previewRow = ref(null)
 const uploadingCover = ref(false)
+const richTextRef = ref(null)
 const formRef = ref()
 const form = reactive(createEmptyForm())
 
@@ -305,7 +348,7 @@ const formRules = {
   title: [{ required: true, message: '请输入宣教标题', trigger: 'blur' }],
   summary: [{ required: true, message: '请输入宣教摘要', trigger: 'blur' }],
   coverUrl: [{ required: true, validator: validateCover, trigger: 'change' }],
-  body: [{ required: true, message: '请输入宣教正文', trigger: 'blur' }]
+  body: [{ required: true, validator: validateBody, trigger: 'change' }]
 }
 
 const isEdit = computed(() => Boolean(editingArticle.value?.id))
@@ -363,6 +406,11 @@ function openFormPreview() {
   previewVisible.value = true
 }
 
+function handleBodyChange() {
+  if (!formRef.value) return
+  Promise.resolve(formRef.value.validateField('body')).catch(() => {})
+}
+
 async function handleCoverUpload(option) {
   const file = option?.file
   if (!file) return ''
@@ -377,11 +425,12 @@ async function handleCoverUpload(option) {
   }
   uploadingCover.value = true
   try {
-    const url = await uploadFile(file, 'common')
+    const result = await uploadAppArticlesMedia(file)
     ElMessage.success('封面已上传')
-    const result = typeof url === 'string' ? url : url?.url || url?.data?.url || ''
-    if (result) form.coverUrl = result
-    return result
+    const url = typeof result === 'string' ? result : result?.url || ''
+    if (!url) throw new Error('上传成功但未返回封面地址')
+    form.coverUrl = url
+    return url
   } catch (error) {
     ElMessage.error(error?.message || '封面上传失败')
     return ''
@@ -391,6 +440,14 @@ async function handleCoverUpload(option) {
 }
 
 async function handleSave() {
+  if (uploadingCover.value) {
+    ElMessage.warning('封面仍在上传，请稍候')
+    return
+  }
+  if (richTextRef.value?.uploading) {
+    ElMessage.warning('正文媒体仍在上传，请稍候')
+    return
+  }
   try {
     await formRef.value.validate()
   } catch {
@@ -448,7 +505,7 @@ onMounted(fetchAll)
       <div v-if="filteredFirstArticles.length" class="edu-card-grid">
         <article v-for="(article, index) in filteredFirstArticles" :key="String(article.id)" class="edu-article-card">
           <div class="edu-card-cover" :class="`tone-${index % 4}`">
-            <el-image v-if="article.coverUrl" :src="article.coverUrl" fit="cover">
+            <el-image v-if="article.coverUrl" :src="resolveFileUrl(article.coverUrl)" fit="cover">
               <template #error>
                 <div class="edu-cover-fallback">
                   <el-icon>
@@ -464,7 +521,7 @@ onMounted(fetchAll)
               </el-icon>
               <span>术后健康宣教</span>
             </div>
-            <div v-if="article.id == globalFirstEnabledId" class="edu-first-badge">首位宣教</div>
+            <div v-if="isFirstEducation(article)" class="edu-first-badge">首位宣教</div>
 
           </div>
 
@@ -506,6 +563,11 @@ onMounted(fetchAll)
                   </el-icon><span>编辑</span>
                 </el-button>
 
+                <el-button v-can="'miniapp:banner:update'" class="btn-mini" :type="isFirstEducation(article) ? 'warning' : 'success'"
+                  :loading="firstEducationSavingId === String(article.id)" @click="toggleFirstEducation(article)">
+                  <span>{{ isFirstEducation(article) ? '取消首位' : '设为首位' }}</span>
+                </el-button>
+
                 <el-button v-can="'miniapp:banner:delete'" class="btn-mini" type="danger" @click="removeArticle(article)">
                   <el-icon style="font-size: 15px;">
                     <Delete />
@@ -531,7 +593,7 @@ onMounted(fetchAll)
     </div>
 
     <!-- 新增 / 编辑宣教 -->
-    <el-dialog v-model="articleDialogVisible" :title="dialogTitle" width="500px" class="edu-article-dialog">
+    <el-dialog v-model="articleDialogVisible" :title="dialogTitle" width="780px" class="edu-article-dialog">
       <el-form ref="formRef" :model="form" :rules="formRules" label-position="top">
         <div class="edu-form-grid">
           <el-form-item label="术后分类" prop="departmentId">
@@ -548,43 +610,46 @@ onMounted(fetchAll)
             </div>
           </el-form-item>
 
-          <!-- <el-form-item label="术式（自由文本，不作为分组键）">
-            <el-input v-model="form.surgeryType" placeholder="如：支架手术，可留空" />
+          <el-form-item label="术式（设为首位时必填）">
+            <el-input v-model="form.surgeryType" placeholder="请输入与患者档案一致的具体术式" />
           </el-form-item>
 
+          <!--
           <el-form-item label="排序号">
             <el-input-number v-model="form.sortNo" :min="0" controls-position="right" class="edu-full" />
-          </el-form-item> -->
+          </el-form-item>
+          -->
         </div>
 
         <el-form-item label="宣教标题 *" prop="title">
           <el-input v-model="form.title" maxlength="80" show-word-limit placeholder="请输入宣教标题" />
         </el-form-item>
 
-        <el-form-item label="宣教摘要 *" prop="content">
-          <el-input v-model="form.content" type="textarea" :rows="3" maxlength="120" show-word-limit
+        <el-form-item label="宣教摘要 *" prop="summary">
+          <el-input v-model="form.summary" type="textarea" :rows="3" maxlength="120" show-word-limit
             placeholder="请填写摘要" />
         </el-form-item>
 
         <el-form-item label="封面图片 URL *" prop="coverUrl">
           <div class="edu-upload-row">
-            <el-input v-model="form.coverUrl" placeholder="https://example.com/cover.jpg" />
-            <!-- <el-upload :show-file-list="false" :http-request="handleCoverUpload" accept=".png,.jpg,.jpeg,.webp,.gif">
+            <el-input v-model="form.coverUrl" placeholder="https://example.com/cover.jpg 或 /files/education/cover.jpg" />
+            <el-upload :show-file-list="false" :http-request="handleCoverUpload" accept=".png,.jpg,.jpeg,.webp,.gif">
               <el-button v-can="isEdit ? 'miniapp:banner:update' : 'miniapp:banner:create'" :loading="uploadingCover">
                 <el-icon><Upload /></el-icon>上传封面
               </el-button>
-            </el-upload> -->
+            </el-upload>
           </div>
         </el-form-item>
 
-        <el-image v-if="form.coverUrl" :src="form.coverUrl" fit="cover" class="edu-cover-preview">
+        <el-image v-if="form.coverUrl" :src="resolveFileUrl(form.coverUrl)" fit="cover" class="edu-cover-preview">
           <template #error>
             <div class="edu-cover-fallback edu-cover-fallback-flat">封面加载失败，请检查 URL</div>
           </template>
         </el-image>
 
         <el-form-item label="宣教正文 *" prop="body">
-          <el-input v-model="form.body" type="textarea" :rows="3" placeholder="请输入宣教正文" />
+          <RichTextEditor ref="richTextRef" v-model="form.body" :upload-handler="uploadAppArticlesMedia"
+            placeholder="请输入宣教正文，可插入图片或视频" @update:model-value="handleBodyChange" />
         </el-form-item>
 
         <!-- <el-form-item label="发布日期">
@@ -614,7 +679,7 @@ onMounted(fetchAll)
       <div v-if="previewModel" class="mini-card-preview">
         <div class="mini-card-left">
           <div class="mini-card-cover">
-            <img v-if="previewModel.coverUrl" :src="previewModel.coverUrl" alt="宣教封面" />
+            <img v-if="previewModel.coverUrl" :src="resolveFileUrl(previewModel.coverUrl)" alt="宣教封面" />
             <div v-else class="mini-card-fallback">
               <el-icon>
                 <FirstAidKit />

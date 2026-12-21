@@ -17,6 +17,8 @@ import {
 import {
   getPatientPage,
   deletePatientById,
+  archivePatientById,
+  restorePatientById,
   exportPatients,
   exportSelectedPatients,
   batchArchivePatients,
@@ -73,6 +75,7 @@ const query = reactive({
   doctorId: '',
   disease: '',
   healthStatus: '',
+  serviceStatus: '',
   dataScope: '',
   tag: '',
   id: ''
@@ -156,9 +159,10 @@ const buildParams = () => {
   const diseaseVal = query.disease?.trim()
   if (diseaseVal) params.disease = diseaseVal
   if (query.healthStatus) params.healthStatus = query.healthStatus
+  if (query.serviceStatus) params.serviceStatus = query.serviceStatus
   if (query.dataScope) params.dataScope = query.dataScope
   if (query.tag) params.tag = query.tag
-  if (query.id) params.id = String(query.id)
+  if (query.id) params.patientId = String(query.id)
   return params
 }
 
@@ -314,6 +318,7 @@ const handleReset = () => {
   query.doctorId = ''
   query.disease = ''
   query.healthStatus = ''
+  query.serviceStatus = ''
   query.dataScope = ''
   query.tag = ''
   query.id = ''
@@ -487,11 +492,10 @@ const handleBatchArchive = async () => {
   const archiveIds = [...selectedIds.value]
   try {
     await batchArchivePatients({ patientIds: archiveIds })
-    tableData.value = tableData.value.filter((row) => !archiveIds.includes(String(row.id)))
-    total.value = Math.max(total.value - archiveIds.length, 0)
     if (expandedId.value && archiveIds.includes(String(expandedId.value))) expandedId.value = ''
     ElMessage.success('已归档')
     clearSelection()
+    await fetchList()
     fetchAlerts()
   } catch (err) {
     ElMessage.error(err?.message || '归档失败，请稍后重试')
@@ -541,6 +545,8 @@ const openHealthGroup = (row) => {
 
 const archivingId = ref('')
 
+const isArchived = (row) => row?.serviceStatus === 'EXPIRED_ARCHIVED'
+
 const handleArchive = async (row) => {
   try {
     await ElMessageBox.confirm(
@@ -557,14 +563,72 @@ const handleArchive = async (row) => {
   }
   archivingId.value = String(row.id)
   try {
-    await deletePatientById(String(row.id))
+    await archivePatientById(String(row.id))
     ElMessage.success('该用户已归档')
+    if (expandedId.value === String(row.id)) expandedId.value = ''
+    if (query.serviceStatus === 'IN_SERVICE' && tableData.value.length === 1 && page.value > 1) {
+      page.value -= 1
+    }
+    fetchList()
+    fetchAlerts()
+  } catch (err) {
+    ElMessage.error(err?.message || '归档失败，请稍后重试')
+  } finally {
+    archivingId.value = ''
+  }
+}
+
+const handleRestore = async (row) => {
+  try {
+    await ElMessageBox.confirm(
+      '恢复服务后，该用户将重新出现在“服务中”列表，历史服务记录和健康数据保持不变。',
+      '恢复该用户服务？',
+      { type: 'info', confirmButtonText: '确认恢复', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  archivingId.value = String(row.id)
+  try {
+    await restorePatientById(String(row.id))
+    ElMessage.success('已恢复服务')
+    if (query.serviceStatus === 'EXPIRED_ARCHIVED' && tableData.value.length === 1 && page.value > 1) {
+      page.value -= 1
+    }
+    fetchList()
+    fetchAlerts()
+  } catch (err) {
+    ElMessage.error(err?.message || '恢复服务失败，请稍后重试')
+  } finally {
+    archivingId.value = ''
+  }
+}
+
+const handleLogicalDelete = async (row) => {
+  try {
+    await ElMessageBox.confirm(
+      '逻辑删除后该用户将从常规列表移除，档案及历史关联数据仍会保留。此操作不同于归档。',
+      '确认逻辑删除该用户？',
+      {
+        type: 'warning',
+        confirmButtonText: '确认删除',
+        cancelButtonText: '取消',
+        confirmButtonClass: 'el-button--danger'
+      }
+    )
+  } catch {
+    return
+  }
+  archivingId.value = String(row.id)
+  try {
+    await deletePatientById(String(row.id))
+    ElMessage.success('该用户已删除')
     if (expandedId.value === String(row.id)) expandedId.value = ''
     if (tableData.value.length === 1 && page.value > 1) page.value -= 1
     fetchList()
     fetchAlerts()
   } catch (err) {
-    ElMessage.error(err?.message || '归档失败，请稍后重试')
+    ElMessage.error(err?.message || '删除失败，请稍后重试')
   } finally {
     archivingId.value = ''
   }
@@ -657,7 +721,10 @@ const onRowClick = (row, column) => {
   toggleExpand(row)
 }
 
-const rowClassName = () => 'clickable-row'
+const rowClassName = ({ row }) => [
+  'clickable-row',
+  isArchived(row) ? 'archived-row' : ''
+]
 
 onMounted(() => {
   const newid = route.query.id
@@ -781,6 +848,11 @@ watch(expandedId, () => {
             <el-option v-for="item in HEALTH_STATUS_SELECT_OPTIONS" :key="item.value" :label="item.label"
               :value="item.value" />
           </el-select>
+          <el-select @change="handleSearch" v-model="query.serviceStatus" class="filter-select" size="" clearable
+            placeholder="服务状态">
+            <el-option label="服务中" value="IN_SERVICE" />
+            <el-option label="超期已归档" value="EXPIRED_ARCHIVED" />
+          </el-select>
           <!-- <el-select v-model="query.dataScope" class="filter-select" size="" clearable placeholder="数据范围">
           <el-option
             v-for="item in DATA_SCOPE_OPTIONS"
@@ -809,8 +881,8 @@ watch(expandedId, () => {
           <span>已选择 {{ selectedIds.length }} 位用户</span>
         </div>
         <div class="batch-actions">
-          <el-button v-can="'patient:assign'" type="primary" plain @click="openAssignDialog">批量分配客服</el-button>
-          <el-button v-can="'patient:delete'" type="danger" plain @click="handleBatchArchive">
+          <!-- <el-button v-can="'patient:assign'" type="primary" plain @click="openAssignDialog">批量分配客服</el-button> -->
+          <el-button v-if="query.serviceStatus !== 'EXPIRED_ARCHIVED'" v-can="'patient:delete'" type="danger" plain @click="handleBatchArchive">
             <el-icon>
               <FolderOpened />
             </el-icon>批量归档
@@ -835,7 +907,7 @@ watch(expandedId, () => {
         </el-table-column>
         <el-table-column type="selection" width="30" align="center" reserve-selection />
 
-        <el-table-column label="用户姓名" min-width="250">
+        <el-table-column label="用户姓名" min-width="350">
           <template #default="{ row }">
             <div class="name-cell">
               <!-- <el-avatar :size="34">{{ (row.name || '-').slice(0, 1) }}</el-avatar> -->
@@ -844,9 +916,10 @@ watch(expandedId, () => {
                   {{ displayText(row.name) }}
                   <el-tag v-if="isAbnormal(row)" type="danger" effect="dark" size="small" class="status-tag">警告</el-tag>
                   <el-tag v-else-if="isAttention(row)" type="warning" size="small" class="status-tag">关注</el-tag>
+                  <el-tag v-if="isArchived(row)" type="primary"  size="small" class="status-tag">已归档</el-tag>
                   <el-tag v-if="isExerciseMissing(row)" type="danger" effect="plain" size="small"
                     class="exercise-tag">运动方案未配置</el-tag>
-                  <el-tag v-if="isRecheckReminder(row)" type="danger" effect="plain" size="small"
+                  <el-tag v-if="isRecheckReminder(row)" type="warning" effect="plain" size="small"
                     class="exercise-tag">待复查提醒</el-tag>
                 </span>
               </div>
@@ -882,7 +955,7 @@ watch(expandedId, () => {
         <el-table-column label="剩余陪诊次数" min-width="110" align="center">
           <template #default="{ row }">{{ row.escortQuota ?? 0 }} 次</template>
         </el-table-column>
-        <el-table-column label="操作" width="110" fixed="right" label-class-name="operation-header-cell">
+        <el-table-column label="操作" width="155" fixed="right" label-class-name="operation-header-cell">
           <template #default="{ row }">
             <el-tooltip content="编辑" placement="top">
               <el-button v-can="'patient:update'" type="primary" link @click.stop="openEdit(row)"><el-icon>
@@ -897,8 +970,21 @@ watch(expandedId, () => {
 
               </el-button>
             </el-tooltip>
-            <el-tooltip content="删除" placement="top">
-              <el-button v-can="'patient:delete'" type="danger" link @click.stop="handleArchive(row)"><el-icon>
+            <el-tooltip v-if="isArchived(row)" content="恢复服务" placement="top">
+              <el-button v-can="'patient:update'" type="success" link :loading="archivingId === String(row.id)"
+                @click.stop="handleRestore(row)"><el-icon>
+                  <RefreshLeft />
+                </el-icon></el-button>
+            </el-tooltip>
+            <el-tooltip v-else content="归档" placement="top">
+              <el-button v-can="'patient:delete'" type="warning" link :loading="archivingId === String(row.id)"
+                @click.stop="handleArchive(row)"><el-icon>
+                  <FolderOpened />
+                </el-icon></el-button>
+            </el-tooltip>
+            <el-tooltip content="逻辑删除" placement="top">
+              <el-button v-can="'patient:delete'" type="danger" link :disabled="archivingId === String(row.id)"
+                @click.stop="handleLogicalDelete(row)"><el-icon>
                   <Delete />
                 </el-icon></el-button>
             </el-tooltip>
@@ -1177,6 +1263,23 @@ watch(expandedId, () => {
 
 :deep(.clickable-row) {
   cursor: pointer;
+}
+
+.user-table :deep(.archived-row > td.el-table__cell) {
+  background-color: #f3f4f6 !important;
+  color: #9ca3af;
+}
+
+.user-table :deep(.archived-row:hover > td.el-table__cell) {
+  background-color: #e9edf2 !important;
+}
+
+.user-table :deep(.archived-row .name-text) {
+  color: #6b7280;
+}
+
+.user-table :deep(.archived-row > td.el-table__cell:first-child) {
+  box-shadow: inset 3px 0 #9ca3af;
 }
 
 .row-detail-wrap {
