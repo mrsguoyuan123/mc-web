@@ -44,6 +44,7 @@ const createDefaultForm = () => ({
   address: '',
   emergencyContactTitle: '',
   emergencyContactPhone: '',
+  hospitalNo: '',
   region: '',
   areaId: '',
   hospitalId: '',
@@ -88,7 +89,6 @@ const rules = {
 
 const staffOptions = reactive({ CS: [], CAREGIVER: [] })
 const staffLoading = reactive({ CS: false, CAREGIVER: false })
-const initialServiceIds = reactive({ CS: '', CAREGIVER: '' })
 const canAssignService = computed(
   () => assignmentPolicy.canAssign('CS') || assignmentPolicy.canAssign('CAREGIVER')
 )
@@ -202,8 +202,6 @@ const onCityVisibleChange = (visible) => {
 
 const resetForm = () => {
   Object.assign(form, createDefaultForm())
-  initialServiceIds.CS = ''
-  initialServiceIds.CAREGIVER = ''
   if (assignmentPolicy.forcedStaffId('CS')) form.matchedCsId = assignmentPolicy.forcedStaffId('CS')
   if (assignmentPolicy.forcedStaffId('CAREGIVER')) {
     form.matchedStationId = assignmentPolicy.forcedStaffId('CAREGIVER')
@@ -265,6 +263,7 @@ watch(
         address: r.address || '',
         emergencyContactTitle: r.emergencyContactTitle || '',
         emergencyContactPhone: r.emergencyContactPhone || '',
+        hospitalNo: r.hospitalNo || '',
         region: r.region || area?.name || '',
         areaId: r.areaId ? String(r.areaId) : '',
         hospitalId: r.hospitalId ? String(r.hospitalId) : '',
@@ -275,15 +274,13 @@ watch(
         surgeryDate: r.surgeryDate ? String(r.surgeryDate).slice(0, 10) : '',
         recheckTime: r.recheckTime ? String(r.recheckTime).slice(0, 10) : '',
         precautions: r.precautions || '',
-        healthStatus: normalizeHealthStatus(healthStatus || 'GOOD'),
+        healthStatus: normalizeHealthStatus(healthStatus || 'NORMAL'),
         serviceStartsAt: r.serviceStartsAt ? String(r.serviceStartsAt).slice(0, 10) : '',
         serviceExpiresAt: r.serviceExpiresAt ? String(r.serviceExpiresAt).slice(0, 10) : '',
         matchedCsId: r.matchedCsId ? String(r.matchedCsId) : '',
         matchedStationId: r.matchedStationId ? String(r.matchedStationId) : '',
         // enableHealthManage: true
       })
-      initialServiceIds.CS = form.matchedCsId
-      initialServiceIds.CAREGIVER = form.matchedStationId
       if (!form.matchedCsId && assignmentPolicy.forcedStaffId('CS')) {
         form.matchedCsId = assignmentPolicy.forcedStaffId('CS')
       }
@@ -345,6 +342,7 @@ const handleSubmit = async () => {
     address: form.address.trim() || undefined,
     emergencyContactTitle: form.emergencyContactTitle.trim() || undefined,
     emergencyContactPhone: form.emergencyContactPhone.trim() || undefined,
+    hospitalNo: form.hospitalNo.trim() || undefined,
     region: form.region,
     areaId: form.areaId ? String(form.areaId) : undefined,
     hospitalId: form.hospitalId ? String(form.hospitalId) : undefined,
@@ -356,19 +354,12 @@ const handleSubmit = async () => {
     recheckTime: form.recheckTime || undefined,
     precautions: form.precautions?.trim() || undefined,
     healthStatus: normalizeHealthStatus(form.healthStatus),
-    serviceStartsAt: form.serviceStartsAt ? `${form.serviceStartsAt} 00:00:00` : undefined,
-    serviceExpiresAt: form.serviceExpiresAt ? `${form.serviceExpiresAt} 23:59:59` : undefined
-    // 「启用健康管理」开关：Patient 暂无对应后端字段，当前不持久化
-  }
-  if (assignmentPolicy.canAssign('CS') && (!isEdit.value || form.matchedCsId !== initialServiceIds.CS)) {
-    payload.matchedCsId = assignmentPolicy.forcedStaffId('CS') || form.matchedCsId || undefined
-  }
-  if (
-    assignmentPolicy.canAssign('CAREGIVER') &&
-    (!isEdit.value || form.matchedStationId !== initialServiceIds.CAREGIVER)
-  ) {
-    payload.matchedStationId =
+    serviceStartsAt: form.serviceStartsAt ? `${form.serviceStartsAt}T00:00:00` : undefined,
+    serviceExpiresAt: form.serviceExpiresAt ? `${form.serviceExpiresAt}T23:59:59` : undefined,
+    matchedCsId: assignmentPolicy.forcedStaffId('CS') || form.matchedCsId || undefined,
+    matchedStationId:
       assignmentPolicy.forcedStaffId('CAREGIVER') || form.matchedStationId || undefined
+    // 「启用健康管理」开关：Patient 暂无对应后端字段，当前不持久化
   }
   submitting.value = true
   try {
@@ -442,6 +433,11 @@ const handleSubmit = async () => {
         <el-col :span="12">
           <el-form-item label="紧急联系人电话">
             <el-input v-model="form.emergencyContactPhone" placeholder="请输入紧急联系人电话" maxlength="20" clearable />
+          </el-form-item>
+        </el-col>
+        <el-col :span="12">
+          <el-form-item label="住院号" prop="hospitalNo">
+            <el-input v-model="form.hospitalNo" placeholder="请输入住院号" clearable />
           </el-form-item>
         </el-col>
         <el-col :span="12">
@@ -556,18 +552,7 @@ const handleSubmit = async () => {
             </el-select>
           </el-form-item>
         </el-col>
-        <el-col :span="12">
-          <el-form-item label="注意事项（陪诊/上门服务快速查看）" prop="precautions">
-            <el-input
-              v-model="form.precautions"
-              type="textarea"
-              :rows="4"
-              maxlength="1024"
-              show-word-limit
-              placeholder="请输入陪诊或上门服务时需要快速查看的注意事项"
-            />
-          </el-form-item>
-        </el-col>
+       
         <el-col :span="12">
           <el-form-item label="合同开始时间" prop="serviceStartsAt">
             <el-date-picker v-model="form.serviceStartsAt" type="date" value-format="YYYY-MM-DD"
@@ -578,6 +563,18 @@ const handleSubmit = async () => {
           <el-form-item label="合同到期时间" prop="serviceExpiresAt">
             <el-date-picker v-model="form.serviceExpiresAt" type="date" value-format="YYYY-MM-DD"
               placeholder="请选择合同到期时间" class="full-width" />
+          </el-form-item>
+        </el-col>
+         <el-col :span="12">
+          <el-form-item label="注意事项（陪诊/上门服务快速查看）" prop="precautions">
+            <el-input
+              v-model="form.precautions"
+              type="textarea"
+              :rows="4"
+              maxlength="1024"
+              show-word-limit
+              placeholder="请输入陪诊或上门服务时需要快速查看的注意事项"
+            />
           </el-form-item>
         </el-col>
         <el-col v-if="canAssignService" :span="24">

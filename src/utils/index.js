@@ -254,7 +254,7 @@ export function normalizePhotoList(value) {
 /*  健康状态（用户管理 / 医生管理共用）                                          */
 /* -------------------------------------------------------------------------- */
 
-export const HEALTH_STATUS_OPTIONS = ['GOOD', 'ATTENTION', 'ABNORMAL']
+export const HEALTH_STATUS_OPTIONS = ['NORMAL', 'ATTENTION', 'ABNORMAL']
 
 // el-select 选项：value 为后端英文码值，label 为中文文案
 export const HEALTH_STATUS_SELECT_OPTIONS = [
@@ -267,7 +267,7 @@ export const HEALTH_STATUS_SELECT_OPTIONS = [
 export function normalizeHealthStatus(status) {
   if (isMissing(status)) return status
   const normalized = String(status).trim().toUpperCase()
-  if (status === '良好' || normalized === 'GOOD' || normalized === 'NORMAL') return 'GOOD'
+  if (status === '良好' || normalized === 'GOOD' || normalized === 'NORMAL') return 'NORMAL'
   if (status === '关注' || normalized === 'ATTENTION') return 'ATTENTION'
   if (
     status === '警告' ||
