@@ -565,7 +565,7 @@ const handleSubmit = async () => {
               placeholder="请选择合同到期时间" class="full-width" />
           </el-form-item>
         </el-col>
-         <el-col :span="12">
+         <el-col :span="24">
           <el-form-item label="注意事项（陪诊/上门服务快速查看）" prop="precautions">
             <el-input
               v-model="form.precautions"

@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite --configLoader native",
     "build": "vite build --configLoader native",
+    "build:test": "vite build --mode test --configLoader native",
     "preview": "vite preview --configLoader native"
   },
   "dependencies": {

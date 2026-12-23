@@ -30,8 +30,21 @@
           登录系统
         </el-button>
       </el-form>
-
-      <el-alert class="demo-tip" type="info" :closable="false" title="演示账号" :description="demoAccounts" />
+     
+      <!-- <el-alert class="demo-tip" type="info" :closable="false" title="演示账号" :description="demoAccounts" /> -->
+<el-alert
+  class="demo-tip"
+  type="info"
+  :closable="false"
+  title="演示账号"
+>
+  <div>pc_test_admin/WvBxKG3b6fevak8w30pFI-oJVnud（公司管理）</div>
+  <div>pc_test_multi/YBejxtP7EZBnJoaT0Y8rMBDSUD1ckPw8（多角色选择演示）</div>
+  <div>admin/1（客服）</div>
+  <div>admin3/1（驻点）</div>
+  <div>dev-hospital/1（医院）</div>
+  <div>deptadmin/1（科室）</div>
+</el-alert>
 
       <!-- dev 免登调试面板：仅开发环境展示，生产环境不渲染，且后端该接口在生产不可用 -->
       <div v-if="isDev" class="dev-login">
@@ -337,5 +350,8 @@ const handleDevLogin = async (key) => {
   .login-card {
     margin: 24px auto;
   }
+}
+.demo-tip :deep(.el-alert__description) {
+  white-space: pre-line;
 }
 </style>
